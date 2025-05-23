@@ -84,6 +84,42 @@ func (h *APIHandler) CreateWorkflow(w http.ResponseWriter, r *http.Request) {
 	logging.LogInfo("CreateWorkflow for %s completed successfully.", req.Definition.WorkflowID)
 }
 
+// GetWorkflowByID handles the GET /workflows/{workflow_id} endpoint
+func (h *APIHandler) GetWorkflowByID(w http.ResponseWriter, r *http.Request) {
+	workflowID := chi.URLParam(r, "workflow_id")
+	logging.LogInfo("Received GetWorkflowByID request for workflow: %s", workflowID)
+
+	if workflowID == "" {
+		logging.LogError("GetWorkflowByID failed: Workflow ID cannot be empty in path")
+		http.Error(w, "Workflow ID cannot be empty in path", http.StatusBadRequest)
+		return
+	}
+
+	// WorkflowManager.GetWorkflow now returns *types.WorkflowDefinition directly
+	apiDefinition, err := h.WorkflowManager.GetWorkflow(r.Context(), workflowID)
+	if err != nil {
+		if err.Error() == fmt.Sprintf("workflow with ID '%s' not found in database", workflowID) { // Check specific error from manager
+			logging.LogInfo("Workflow with ID '%s' not found for GetWorkflowByID", workflowID)
+			http.Error(w, err.Error(), http.StatusNotFound)
+		} else {
+			logging.LogError("Failed to get workflow '%s': %v", workflowID, err)
+			http.Error(w, fmt.Sprintf("Failed to retrieve workflow: %v", err), http.StatusInternalServerError)
+		}
+		return
+	}
+
+	// No longer need a separate conversion step here as GetWorkflow returns the API definition
+
+	// Create a response structure if needed, or directly send apiDefinition
+	// Assuming we send the apiDefinition directly as per CreateWorkflow input structure.
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	if err := json.NewEncoder(w).Encode(apiDefinition); err != nil {
+		logging.LogError("Failed to encode GetWorkflowByID response for ID %s: %v", workflowID, err)
+	}
+	logging.LogInfo("GetWorkflowByID for '%s' completed successfully.", workflowID)
+}
+
 // TriggerWorkflow handles the POST /workflows/{workflow_id}/trigger endpoint
 func (h *APIHandler) TriggerWorkflow(w http.ResponseWriter, r *http.Request) {
 	workflowID := chi.URLParam(r, "workflow_id") // Use chi.URLParam

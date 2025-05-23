@@ -28,6 +28,7 @@ func StartHTTPServer(port int, wm *workflow_manager.Manager) error {
 	router.Use(middleware.Timeout(60 * time.Second))
 
 	router.Post("/workflows", handler.CreateWorkflow)
+	router.Get("/workflows/{workflow_id}", handler.GetWorkflowByID)
 	router.Post("/workflows/{workflow_id}/trigger", handler.TriggerWorkflow)
 	router.Get("/instances/{instance_id}/status", handler.GetWorkflowStatus)
 

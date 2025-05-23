@@ -169,6 +169,45 @@ func (m *Manager) convertModelsToInternalWorkflow(workflowMetaDB *types.Workflow
 	return internalWorkflow, nil
 }
 
+// --- Private Helper: Conversion from In-Memory Workflow to API Definition --- //
+func (m *Manager) convertInternalToAPIDefinition(internalWF *types.Workflow) (*types.WorkflowDefinition, error) {
+	apiDef := &types.WorkflowDefinition{
+		WorkflowID:        internalWF.ID,
+		Name:              internalWF.Name,
+		Description:       internalWF.Description,
+		UserID:            internalWF.UserID,
+		GlobalPipPackages: internalWF.GlobalPipPackages, // Assuming direct copy is fine
+		Tasks:             make([]types.TaskDefinition, 0, len(internalWF.Tasks)),
+	}
+
+	// Iterate over the map of tasks in a consistent order if possible (e.g., by TaskID)
+	// though map iteration order is not guaranteed in Go. For API stability, sorting might be good.
+	// For now, direct iteration is used.
+	for _, internalTask := range internalWF.Tasks {
+		apiTask := types.TaskDefinition{
+			TaskID:           internalTask.ID,
+			Type:             internalTask.Type,
+			FunctionName:     internalTask.FunctionName,
+			InitialInputs:    internalTask.InitialInputs,    // Assuming direct copy is fine
+			DataDependencies: internalTask.DataDependencies, // Assuming direct copy is fine
+			NextTasks:        internalTask.NextTasks,        // Assuming direct copy is fine
+		}
+
+		if internalTask.Type == "python" && !internalTask.PythonCode.IsEmpty() {
+			pyCode, err := internalTask.PythonCode.String() // Decompress
+			if err != nil {
+				return nil, fmt.Errorf("failed to decompress python_code for task '%s' in workflow '%s': %w", internalTask.ID, internalWF.ID, err)
+			}
+			apiTask.PythonCode = pyCode
+		} else {
+			apiTask.PythonCode = "" // Ensure it's an empty string if not python or no code
+		}
+		apiDef.Tasks = append(apiDef.Tasks, apiTask)
+	}
+	// TODO: Consider sorting apiDef.Tasks by TaskID for consistent API output order.
+	return apiDef, nil
+}
+
 // CreateWorkflow takes an API WorkflowDefinition, validates it,
 // converts it to internal types, and stores it persistently across new tables.
 func (m *Manager) CreateWorkflow(ctx context.Context, apiDef *types.WorkflowDefinition) (*types.Workflow, error) {
@@ -228,10 +267,10 @@ func (m *Manager) CreateWorkflow(ctx context.Context, apiDef *types.WorkflowDefi
 	return internalWorkflow, nil // Return the validated in-memory representation
 }
 
-// GetWorkflow retrieves a workflow definition by its ID from the database.
-func (m *Manager) GetWorkflow(ctx context.Context, workflowID string) (*types.Workflow, error) {
+// GetWorkflow retrieves a workflow definition by its ID from the database
+// and returns it as an API-ready WorkflowDefinition.
+func (m *Manager) GetWorkflow(ctx context.Context, workflowID string) (*types.WorkflowDefinition, error) {
 	var workflowMetaDB types.WorkflowMetadataDB
-	// Preload Tasks associated with this WorkflowMetadataDB
 	if err := m.db.WithContext(ctx).Preload("Tasks").First(&workflowMetaDB, "id = ?", workflowID).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, fmt.Errorf("workflow with ID '%s' not found in database", workflowID)
@@ -239,14 +278,20 @@ func (m *Manager) GetWorkflow(ctx context.Context, workflowID string) (*types.Wo
 		return nil, fmt.Errorf("failed to retrieve workflow metadata for '%s' from database: %w", workflowID, err)
 	}
 
-	// tasksDB are preloaded into workflowMetaDB.Tasks
+	// First, convert DB models to the internal, fully-structured Workflow type
 	internalWorkflow, err := m.convertModelsToInternalWorkflow(&workflowMetaDB, workflowMetaDB.Tasks)
 	if err != nil {
 		return nil, fmt.Errorf("failed to convert DB models to internal workflow for '%s': %w", workflowID, err)
 	}
 
-	logging.LogInfo("Workflow '%s' retrieved from database.", workflowID)
-	return internalWorkflow, nil
+	// Then, convert the internal Workflow to the API-facing WorkflowDefinition
+	apiDefinition, err := m.convertInternalToAPIDefinition(internalWorkflow)
+	if err != nil {
+		return nil, fmt.Errorf("failed to convert internal workflow to API definition for '%s': %w", workflowID, err)
+	}
+
+	logging.LogInfo("Workflow '%s' retrieved and prepared for API response.", workflowID)
+	return apiDefinition, nil
 }
 
 // GetTaskCode retrieves the Python code for a specific task within a workflow.
