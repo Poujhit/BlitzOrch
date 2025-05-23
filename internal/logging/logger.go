@@ -42,3 +42,8 @@ func Info(msg string, fields ...zap.Field) {
 func LogInfo(msg string, args ...any) {
 	Logger.WithOptions(zap.AddCallerSkip(1)).Sugar().Infof(msg, args...)
 }
+
+// LogError logs an error message with any additional regular variables.
+func LogError(msg string, args ...any) {
+	Logger.WithOptions(zap.AddCallerSkip(1)).Sugar().Errorf(msg, args...)
+}

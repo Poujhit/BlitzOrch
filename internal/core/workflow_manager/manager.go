@@ -1,0 +1,284 @@
+package workflow_manager
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	"BlitzOrch/internal/core/types"
+	"BlitzOrch/internal/logging"
+
+	"gorm.io/driver/sqlite"
+	"gorm.io/gorm"
+)
+
+// Manager handles the storage, validation, and retrieval of workflow definitions.
+type Manager struct {
+	db *gorm.DB
+}
+
+// NewManager creates and returns a new Workflow Manager.
+func NewManager(dbPath string) (*Manager, error) {
+	db, err := gorm.Open(sqlite.Open(dbPath), &gorm.Config{})
+	if err != nil {
+		return nil, fmt.Errorf("failed to open GORM SQLite database at %s: %w", dbPath, err)
+	}
+
+	m := &Manager{db: db}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	// AutoMigrate the new GORM models
+	if err := m.db.WithContext(ctx).AutoMigrate(&types.WorkflowMetadataDB{}, &types.TaskDB{}); err != nil {
+		return nil, fmt.Errorf("failed to auto-migrate tables: %w", err)
+	}
+	logging.LogInfo("SQLite tables (workflow_metadata, tasks) initialized or already exist at %s.", dbPath)
+
+	return m, nil
+}
+
+// --- Private Helper: Conversion from API to DB Models --- //
+func (m *Manager) convertApiDefinitionToModels(apiDef *types.WorkflowDefinition) (*types.WorkflowMetadataDB, []types.TaskDB, error) {
+	var err error
+	workflowMetaDB := &types.WorkflowMetadataDB{
+		ID:          apiDef.WorkflowID,
+		Name:        apiDef.Name,
+		Description: apiDef.Description,
+		UserID:      apiDef.UserID,
+	}
+
+	if apiDef.GlobalPipPackages != nil {
+		workflowMetaDB.GlobalPipPackagesByteArray, err = json.Marshal(apiDef.GlobalPipPackages)
+		if err != nil {
+			return nil, nil, fmt.Errorf("failed to marshal GlobalPipPackages: %w", err)
+		}
+	}
+
+	tasksDB := make([]types.TaskDB, 0, len(apiDef.Tasks))
+	for _, taskDef := range apiDef.Tasks {
+		taskDB := types.TaskDB{
+			TaskID:       taskDef.TaskID,
+			WorkflowID:   apiDef.WorkflowID, // Link to parent workflow
+			Type:         taskDef.Type,
+			FunctionName: taskDef.FunctionName,
+		}
+
+		if taskDef.Type == "python" && taskDef.PythonCode != "" {
+			cs, compErr := types.NewCompressedString(taskDef.PythonCode)
+			if compErr != nil {
+				return nil, nil, fmt.Errorf("failed to compress python_code for task '%s': %w", taskDef.TaskID, compErr)
+			}
+			taskDB.PythonCode = *cs
+		} else {
+			taskDB.PythonCode = types.CompressedString{} // Ensure it's not nil for DB if no code
+		}
+
+		if taskDef.InitialInputs != nil {
+			taskDB.InitialInputs, err = json.Marshal(taskDef.InitialInputs)
+			if err != nil {
+				return nil, nil, fmt.Errorf("failed to marshal InitialInputs for task '%s': %w", taskDef.TaskID, err)
+			}
+		}
+
+		if taskDef.DataDependencies != nil {
+			taskDB.DataDependencies, err = json.Marshal(taskDef.DataDependencies)
+			if err != nil {
+				return nil, nil, fmt.Errorf("failed to marshal DataDependencies for task '%s': %w", taskDef.TaskID, err)
+			}
+		}
+
+		if taskDef.NextTasks != nil {
+			taskDB.NextTasks, err = json.Marshal(taskDef.NextTasks)
+			if err != nil {
+				return nil, nil, fmt.Errorf("failed to marshal NextTasks for task '%s': %w", taskDef.TaskID, err)
+			}
+		}
+		tasksDB = append(tasksDB, taskDB)
+	}
+	return workflowMetaDB, tasksDB, nil
+}
+
+// --- Private Helper: Conversion from DB Models to In-Memory Workflow --- //
+func (m *Manager) convertModelsToInternalWorkflow(workflowMetaDB *types.WorkflowMetadataDB, tasksDB []types.TaskDB) (*types.Workflow, error) {
+	internalWorkflow := &types.Workflow{
+		ID:          workflowMetaDB.ID,
+		Name:        workflowMetaDB.Name,
+		Description: workflowMetaDB.Description,
+		UserID:      workflowMetaDB.UserID,
+		Tasks:       make(map[string]*types.Task),
+		StartTasks:  []string{},
+	}
+
+	if workflowMetaDB.GlobalPipPackagesByteArray != nil {
+		if err := json.Unmarshal(workflowMetaDB.GlobalPipPackagesByteArray, &internalWorkflow.GlobalPipPackages); err != nil {
+			return nil, fmt.Errorf("failed to unmarshal GlobalPipPackages for workflow '%s': %w", workflowMetaDB.ID, err)
+		}
+	}
+
+	incomingDependencies := make(map[string]int)
+	for _, taskDB := range tasksDB {
+		internalTask := &types.Task{
+			ID:           taskDB.TaskID,
+			Type:         taskDB.Type,
+			FunctionName: taskDB.FunctionName,
+			PythonCode:   taskDB.PythonCode,
+			PrevTasks:    []string{}, // To be populated next
+		}
+
+		if taskDB.InitialInputs != nil {
+			if err := json.Unmarshal(taskDB.InitialInputs, &internalTask.InitialInputs); err != nil {
+				return nil, fmt.Errorf("failed to unmarshal InitialInputs for task '%s': %w", taskDB.TaskID, err)
+			}
+		}
+		if taskDB.DataDependencies != nil {
+			if err := json.Unmarshal(taskDB.DataDependencies, &internalTask.DataDependencies); err != nil {
+				return nil, fmt.Errorf("failed to unmarshal DataDependencies for task '%s': %w", taskDB.TaskID, err)
+			}
+		}
+		if taskDB.NextTasks != nil {
+			if err := json.Unmarshal(taskDB.NextTasks, &internalTask.NextTasks); err != nil {
+				return nil, fmt.Errorf("failed to unmarshal NextTasks for task '%s': %w", taskDB.TaskID, err)
+			}
+		}
+
+		internalWorkflow.Tasks[internalTask.ID] = internalTask
+		incomingDependencies[internalTask.ID] = 0 // Initialize for StartTasks calculation
+	}
+
+	// Populate PrevTasks and calculate StartTasks
+	for _, task := range internalWorkflow.Tasks {
+		for _, nextTaskID := range task.NextTasks {
+			if nextTask, ok := internalWorkflow.Tasks[nextTaskID]; ok {
+				nextTask.PrevTasks = append(nextTask.PrevTasks, task.ID)
+				incomingDependencies[nextTaskID]++
+			} else {
+				// This should ideally be caught by ValidateDAG later, but good to be defensive
+				return nil, fmt.Errorf("task '%s' in workflow '%s' references non-existent next_task '%s' during internal conversion", task.ID, internalWorkflow.ID, nextTaskID)
+			}
+		}
+	}
+	for taskID, count := range incomingDependencies {
+		if count == 0 {
+			internalWorkflow.StartTasks = append(internalWorkflow.StartTasks, taskID)
+		}
+	}
+
+	return internalWorkflow, nil
+}
+
+// CreateWorkflow takes an API WorkflowDefinition, validates it,
+// converts it to internal types, and stores it persistently across new tables.
+func (m *Manager) CreateWorkflow(ctx context.Context, apiDef *types.WorkflowDefinition) (*types.Workflow, error) {
+	// 1. Basic API definition validation (presence of critical fields)
+	for _, taskDef := range apiDef.Tasks {
+		if taskDef.Type == "python" && taskDef.PythonCode == "" {
+			return nil, fmt.Errorf("task '%s' of type 'python' is missing 'python_code' in the definition", taskDef.TaskID)
+		}
+		if taskDef.FunctionName == "" {
+			return nil, fmt.Errorf("task '%s' is missing a 'function_name'", taskDef.TaskID)
+		}
+	}
+
+	// 2. Check for existing workflow metadata
+	var existingMeta types.WorkflowMetadataDB
+	if err := m.db.WithContext(ctx).First(&existingMeta, "id = ?", apiDef.WorkflowID).Error; err == nil {
+		return nil, fmt.Errorf("workflow with ID '%s' already exists", apiDef.WorkflowID)
+	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, fmt.Errorf("failed to check for existing workflow '%s': %w", apiDef.WorkflowID, err)
+	}
+
+	// 3. Convert API definition to DB models
+	workflowMetaDB, tasksDB, err := m.convertApiDefinitionToModels(apiDef)
+	if err != nil {
+		return nil, fmt.Errorf("failed to convert API definition to DB models for workflow '%s': %w", apiDef.WorkflowID, err)
+	}
+
+	// 4. Convert DB models to in-memory Workflow for validation
+	// This step is crucial as ValidateDAG operates on the fully connected in-memory Workflow struct.
+	internalWorkflow, err := m.convertModelsToInternalWorkflow(workflowMetaDB, tasksDB)
+	if err != nil {
+		return nil, fmt.Errorf("failed to convert DB models to internal workflow for validation '%s': %w", apiDef.WorkflowID, err)
+	}
+
+	// 5. Validate the internal workflow (DAG, dependencies, etc.)
+	if err := internalWorkflow.ValidateDAG(); err != nil {
+		return nil, fmt.Errorf("workflow definition validation failed for '%s': %w", apiDef.WorkflowID, err)
+	}
+
+	// 6. Store in database within a transaction
+	err = m.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(workflowMetaDB).Error; err != nil {
+			return fmt.Errorf("failed to save workflow metadata for '%s': %w", workflowMetaDB.ID, err)
+		}
+		if len(tasksDB) > 0 {
+			if err := tx.Create(&tasksDB).Error; err != nil {
+				return fmt.Errorf("failed to save tasks for workflow '%s': %w", workflowMetaDB.ID, err)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err // Error from transaction
+	}
+
+	logging.LogInfo("Workflow '%s' and its tasks created and stored persistently.", internalWorkflow.ID)
+	return internalWorkflow, nil // Return the validated in-memory representation
+}
+
+// GetWorkflow retrieves a workflow definition by its ID from the database.
+func (m *Manager) GetWorkflow(ctx context.Context, workflowID string) (*types.Workflow, error) {
+	var workflowMetaDB types.WorkflowMetadataDB
+	// Preload Tasks associated with this WorkflowMetadataDB
+	if err := m.db.WithContext(ctx).Preload("Tasks").First(&workflowMetaDB, "id = ?", workflowID).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, fmt.Errorf("workflow with ID '%s' not found in database", workflowID)
+		}
+		return nil, fmt.Errorf("failed to retrieve workflow metadata for '%s' from database: %w", workflowID, err)
+	}
+
+	// tasksDB are preloaded into workflowMetaDB.Tasks
+	internalWorkflow, err := m.convertModelsToInternalWorkflow(&workflowMetaDB, workflowMetaDB.Tasks)
+	if err != nil {
+		return nil, fmt.Errorf("failed to convert DB models to internal workflow for '%s': %w", workflowID, err)
+	}
+
+	logging.LogInfo("Workflow '%s' retrieved from database.", workflowID)
+	return internalWorkflow, nil
+}
+
+// GetTaskCode retrieves the Python code for a specific task within a workflow.
+func (m *Manager) GetTaskCode(ctx context.Context, workflowID, taskIDInWorkflow string) (string, error) {
+	var taskDB types.TaskDB
+	if err := m.db.WithContext(ctx).Where("workflow_id = ? AND task_id = ?", workflowID, taskIDInWorkflow).First(&taskDB).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return "", fmt.Errorf("task '%s' not found in workflow '%s'", taskIDInWorkflow, workflowID)
+		}
+		return "", fmt.Errorf("failed to retrieve task '%s' for workflow '%s': %w", taskIDInWorkflow, workflowID, err)
+	}
+
+	if taskDB.Type != "python" {
+		return "", fmt.Errorf("task '%s' in workflow '%s' is of type '%s', not 'python'", taskIDInWorkflow, workflowID, taskDB.Type)
+	}
+
+	if taskDB.PythonCode.IsEmpty() {
+		return "", fmt.Errorf("task '%s' in workflow '%s' has no python_code content", taskIDInWorkflow, workflowID)
+	}
+
+	code, err := taskDB.PythonCode.String()
+	if err != nil {
+		return "", fmt.Errorf("failed to decompress python_code for task '%s' in workflow '%s': %w", taskIDInWorkflow, workflowID, err)
+	}
+	return code, nil
+}
+
+// Close closes the GORM database connection.
+func (m *Manager) Close() error {
+	sqlDB, err := m.db.DB()
+	if err != nil {
+		return fmt.Errorf("failed to get underlying sql.DB from GORM: %w", err)
+	}
+	return sqlDB.Close()
+}

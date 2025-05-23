@@ -9,6 +9,7 @@ import (
 	"syscall"
 	"time"
 
+	"BlitzOrch/internal/core/workflow_manager"
 	"BlitzOrch/internal/logging"
 
 	"github.com/go-chi/chi/v5"
@@ -16,8 +17,8 @@ import (
 )
 
 // StartHTTPServer initializes and starts the HTTP server.
-func StartHTTPServer(port int) error {
-	// handler := NewAPIHandler()
+func StartHTTPServer(port int, wm *workflow_manager.Manager) error {
+	handler := NewAPIHandler(wm)
 	router := chi.NewRouter() // Use chi.NewRouter()
 
 	router.Use(middleware.RequestID)
@@ -26,9 +27,9 @@ func StartHTTPServer(port int) error {
 	router.Use(middleware.Recoverer)
 	router.Use(middleware.Timeout(60 * time.Second))
 
-	// router.Post("/workflows", handler.CreateWorkflow)
-	// router.Post("/workflows/{workflow_id}/trigger", handler.TriggerWorkflow)
-	// router.Get("/instances/{instance_id}/status", handler.GetWorkflowStatus)
+	router.Post("/workflows", handler.CreateWorkflow)
+	router.Post("/workflows/{workflow_id}/trigger", handler.TriggerWorkflow)
+	router.Get("/instances/{instance_id}/status", handler.GetWorkflowStatus)
 
 	// Health check endpoint
 	router.Get("/health", func(w http.ResponseWriter, r *http.Request) {
