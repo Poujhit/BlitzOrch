@@ -22,7 +22,6 @@
 
 # IDE and editor specific files
 .idea/
-.vscode/
 *.sublime-project
 *.sublime-workspace
 
