@@ -5,6 +5,7 @@ import (
 	"BlitzOrch/internal/config"
 	"BlitzOrch/internal/core/workflow_manager"
 	"BlitzOrch/internal/logging"
+	"BlitzOrch/internal/state_manager"
 	"os"
 )
 
@@ -32,8 +33,11 @@ func main() {
 	}()
 	logging.Info("Workflow Manager initialized.")
 
+	stm := state_manager.NewManager(wm)
+	logging.Info("State Manager initialized.")
+
 	// --- Start HTTP Server (passing WM as dependency) ---
-	if err := http.StartHTTPServer(cfg.HTTPServerPort, wm); err != nil {
+	if err := http.StartHTTPServer(cfg.HTTPServerPort, wm, stm); err != nil {
 		logging.Fatal("Failed to start HTTP server", err)
 		os.Exit(1)
 	}

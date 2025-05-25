@@ -294,6 +294,27 @@ func (m *Manager) GetWorkflow(ctx context.Context, workflowID string) (*types.Wo
 	return apiDefinition, nil
 }
 
+// GetInternalWorkflowWithCompressedCode retrieves a workflow from the database
+// and returns it as an internal Workflow struct with compressed Python code (direct output of convertModelsToInternalWorkflow).
+func (m *Manager) GetInternalWorkflowWithCompressedCode(ctx context.Context, workflowID string) (*types.Workflow, error) {
+	var workflowMetaDB types.WorkflowMetadataDB
+	if err := m.db.WithContext(ctx).Preload("Tasks").First(&workflowMetaDB, "id = ?", workflowID).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, fmt.Errorf("workflow with ID '%s' not found in database", workflowID)
+		}
+		return nil, fmt.Errorf("failed to retrieve workflow metadata for '%s' from database: %w", workflowID, err)
+	}
+
+	// Convert DB models to the internal, fully-structured Workflow type with compressed code
+	internalWorkflow, err := m.convertModelsToInternalWorkflow(&workflowMetaDB, workflowMetaDB.Tasks)
+	if err != nil {
+		return nil, fmt.Errorf("failed to convert DB models to internal workflow for '%s': %w", workflowID, err)
+	}
+
+	logging.LogInfo("Internal workflow '%s' with compressed code retrieved from database.", workflowID)
+	return internalWorkflow, nil
+}
+
 // GetTaskCode retrieves the Python code for a specific task within a workflow.
 func (m *Manager) GetTaskCode(ctx context.Context, workflowID, taskIDInWorkflow string) (string, error) {
 	var taskDB types.TaskDB

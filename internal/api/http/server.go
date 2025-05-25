@@ -11,21 +11,22 @@ import (
 
 	"BlitzOrch/internal/core/workflow_manager"
 	"BlitzOrch/internal/logging"
+	"BlitzOrch/internal/state_manager"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 )
 
 // StartHTTPServer initializes and starts the HTTP server.
-func StartHTTPServer(port int, wm *workflow_manager.Manager) error {
-	handler := NewAPIHandler(wm)
+func StartHTTPServer(port int, wm *workflow_manager.Manager, stm *state_manager.Manager) error {
+	handler := NewAPIHandler(wm, stm)
 	router := chi.NewRouter() // Use chi.NewRouter()
 
 	router.Use(middleware.RequestID)
 	router.Use(middleware.RealIP)
 	router.Use(middleware.Logger)
 	router.Use(middleware.Recoverer)
-	router.Use(middleware.Timeout(60 * time.Second))
+	router.Use(middleware.Timeout(2260 * time.Second))
 
 	router.Post("/workflows", handler.CreateWorkflow)
 	router.Get("/workflows/{workflow_id}", handler.GetWorkflowByID)

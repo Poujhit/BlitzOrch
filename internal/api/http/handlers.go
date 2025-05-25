@@ -10,6 +10,7 @@ import (
 	"BlitzOrch/internal/core/types"
 	"BlitzOrch/internal/core/workflow_manager"
 	"BlitzOrch/internal/logging"
+	"BlitzOrch/internal/state_manager"
 
 	"github.com/go-chi/chi/v5"
 )
@@ -18,13 +19,14 @@ import (
 type APIHandler struct {
 	// Add dependencies here as core services are built, e.g.:
 	WorkflowManager *workflow_manager.Manager
-	// StateManager    *state_manager.Manager
+	StateManager    *state_manager.Manager
 }
 
 // NewAPIHandler creates a new APIHandler instance
-func NewAPIHandler(wm *workflow_manager.Manager) *APIHandler {
+func NewAPIHandler(wm *workflow_manager.Manager, sm *state_manager.Manager) *APIHandler {
 	return &APIHandler{
 		WorkflowManager: wm,
+		StateManager:    sm,
 	}
 }
 
@@ -122,35 +124,57 @@ func (h *APIHandler) GetWorkflowByID(w http.ResponseWriter, r *http.Request) {
 
 // TriggerWorkflow handles the POST /workflows/{workflow_id}/trigger endpoint
 func (h *APIHandler) TriggerWorkflow(w http.ResponseWriter, r *http.Request) {
-	workflowID := chi.URLParam(r, "workflow_id") // Use chi.URLParam
-	logging.Info(fmt.Sprintf("Received TriggerWorkflow request for workflow: %s", workflowID))
+	workflowID := chi.URLParam(r, "workflow_id")
+	logging.LogInfo("Received TriggerWorkflow request for workflow: %s", workflowID)
 
 	var req types.TriggerWorkflowRequest
-	body, err := io.ReadAll(r.Body)
-	if err != nil {
-		http.Error(w, "Failed to read request body", http.StatusBadRequest)
-		return
-	}
-	if err := json.Unmarshal(body, &req); err != nil {
-		if err.Error() != "EOF" {
-			http.Error(w, "Invalid request payload", http.StatusBadRequest)
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		// Allow empty body for trigger if InitialContext is optional and UserID is provided, or if no body is expected.
+		// EOF means empty body, which could be valid if all info is in path or defaults are used.
+		if err != io.EOF {
+			logging.LogError("Failed to decode TriggerWorkflow request body for %s: %v", workflowID, err)
+			http.Error(w, "Invalid request payload: "+err.Error(), http.StatusBadRequest)
 			return
 		}
+		// If body is empty (EOF), req will be zero-valued. UserID might be missing.
 	}
-	req.WorkflowID = workflowID // Ensure workflow_id from path is used
+	defer r.Body.Close()
 
-	// --- Placeholder logic for the API layer ---
-	instanceID := fmt.Sprintf("%s-%d", workflowID, time.Now().UnixNano())
+	// UserID is mandatory for creating an instance via StateManager
+	if req.UserID == "" { // Assuming UserID comes from request body
+		logging.LogError("TriggerWorkflow failed for %s: UserID is missing in request body", workflowID)
+		http.Error(w, "UserID is required in the request body", http.StatusBadRequest)
+		return
+	}
+
+	instance, err := h.StateManager.CreateWorkflowInstance(r.Context(), workflowID, req.UserID, req.InitialContext)
+	if err != nil {
+		// Determine appropriate error code based on err from StateManager
+		// e.g., if workflow definition not found by StateManager (which calls WorkflowManager)
+		logging.LogError("Failed to create workflow instance for workflow '%s': %v", workflowID, err)
+		// Check if the error indicates the workflow definition was not found.
+		// This requires StateManager or WorkflowManager to return distinguishable errors.
+		if err.Error() == fmt.Sprintf("failed to get workflow definition '%s': workflow with ID '%s' not found in database", workflowID, workflowID) ||
+			err.Error() == fmt.Sprintf("workflow with ID '%s' not found in database", workflowID) { // Simpler check if GetWorkflow returns this directly
+			http.Error(w, fmt.Sprintf("Workflow definition '%s' not found", workflowID), http.StatusNotFound)
+		} else {
+			http.Error(w, fmt.Sprintf("Failed to trigger workflow: %v", err), http.StatusInternalServerError)
+		}
+		return
+	}
 
 	resp := types.TriggerWorkflowResponse{
-		InstanceID: instanceID,
+		InstanceID: instance.InstanceID,
 		Success:    true,
-		Message:    "Workflow trigger received (placeholder success)",
+		Message:    fmt.Sprintf("Workflow instance '%s' created and queued successfully.", instance.InstanceID),
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(resp)
-	logging.Info(fmt.Sprintf("TriggerWorkflow for %s (instance %s) completed", workflowID, instanceID))
+	w.WriteHeader(http.StatusAccepted) // 202 Accepted is more appropriate for async operations
+	if err := json.NewEncoder(w).Encode(resp); err != nil {
+		logging.LogError("Failed to encode TriggerWorkflow response for instance %s: %v", instance.InstanceID, err)
+	}
+	logging.LogInfo("TriggerWorkflow for %s (instance %s) completed successfully.", workflowID, instance.InstanceID)
 }
 
 // GetWorkflowStatus handles the GET /instances/{instance_id}/status endpoint
