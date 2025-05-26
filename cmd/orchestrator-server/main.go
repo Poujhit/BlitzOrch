@@ -3,6 +3,8 @@ package main
 import (
 	"BlitzOrch/internal/api/http"
 	"BlitzOrch/internal/config"
+	"BlitzOrch/internal/core/agent_hook"
+	"BlitzOrch/internal/core/execution_coordinator"
 	"BlitzOrch/internal/core/workflow_manager"
 	"BlitzOrch/internal/logging"
 	"BlitzOrch/internal/state_manager"
@@ -33,8 +35,24 @@ func main() {
 	}()
 	logging.Info("Workflow Manager initialized.")
 
-	stm := state_manager.NewManager(wm)
-	logging.Info("State Manager initialized.")
+	ah := agent_hook.NewSimpleAgentHook()
+	logging.Info("Agent Hook (Simple) initialized.")
+
+	stm := state_manager.NewManager(wm, nil)
+	logging.Info("State Manager (partially initialized)")
+
+	ec, err := execution_coordinator.NewManager(
+		cfg.WorkerPoolSize,
+		stm, // stm implements the StateUpdater interface
+		ah,
+	)
+	if err != nil {
+		logging.Fatal("Failed to initialize Execution Coordinator", err)
+	}
+	defer ec.Shutdown()
+
+	stm.SetExecutionCoordinator(ec)
+	logging.Info("State Manager: Execution Coordinator has been set and fully initialized")
 
 	// --- Start HTTP Server (passing WM as dependency) ---
 	if err := http.StartHTTPServer(cfg.HTTPServerPort, wm, stm); err != nil {

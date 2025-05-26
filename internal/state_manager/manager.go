@@ -7,28 +7,34 @@ import (
 	"sync"
 	"time"
 
+	"BlitzOrch/internal/core/execution_coordinator"
 	"BlitzOrch/internal/core/types"
 	"BlitzOrch/internal/core/workflow_manager"
 	"BlitzOrch/internal/logging"
-	// "orchestrator/internal/core/execution_coordinator" // Future import
 )
 
 // Manager maintains the in-memory state of all active workflow instances
 // and coordinates with the internal scheduler to dispatch tasks.
 type Manager struct {
-	instances   map[string]*types.WorkflowInstance // InstanceID -> WorkflowInstance
-	instancesMu sync.RWMutex                       // Mutex for the instances map
-	workflowMgr *workflow_manager.Manager          // To fetch definitions and task code
-	// execCoordinator *execution_coordinator.Manager // Future: To dispatch tasks
+	instances       map[string]*types.WorkflowInstance // InstanceID -> WorkflowInstance
+	instancesMu     sync.RWMutex                       // Mutex for the instances map
+	workflowMgr     *workflow_manager.Manager          // To fetch definitions and task code
+	execCoordinator *execution_coordinator.Manager     // Future: To dispatch tasks
 }
 
 // NewManager creates a new State Manager.
-func NewManager(wm *workflow_manager.Manager /*, ec *execution_coordinator.Manager */) *Manager {
+func NewManager(wm *workflow_manager.Manager, ec *execution_coordinator.Manager) *Manager {
 	return &Manager{
-		instances:   make(map[string]*types.WorkflowInstance),
-		workflowMgr: wm,
-		// execCoordinator: ec,
+		instances:       make(map[string]*types.WorkflowInstance),
+		workflowMgr:     wm,
+		execCoordinator: ec, // can be nil initially, set later
 	}
+}
+
+// SetExecutionCoordinator allows setting the EC after STM initialization to break circular deps.
+func (sm *Manager) SetExecutionCoordinator(ec *execution_coordinator.Manager) {
+	sm.execCoordinator = ec
+	logging.LogInfo("StateManager: ExecutionCoordinator has been set.")
 }
 
 // CreateWorkflowInstance initializes a new workflow instance in memory and triggers initial scheduling.
@@ -163,8 +169,7 @@ func (sm *Manager) GetWorkflowInstanceStatus(ctx context.Context, instanceID str
 	return resp, nil
 }
 
-// UpdateTaskStatus is called by the Execution Coordinator (or internal logic)
-// to update a task's state. It then triggers the scheduler.
+// UpdateTaskStatus is called by the Execution Coordinator
 func (sm *Manager) UpdateTaskStatus(ctx context.Context, instanceID, taskID string, newStatus types.TaskInstanceStatus, message string, output interface{}) error {
 	sm.instancesMu.RLock()
 	instance, exists := sm.instances[instanceID]
@@ -184,8 +189,8 @@ func (sm *Manager) UpdateTaskStatus(ctx context.Context, instanceID, taskID stri
 
 	oldStatus := taskInstance.Status
 	taskInstance.Status = newStatus
-	// taskInstance.UpdatedAt = time.Now() // Assuming TaskInstance has UpdatedAt
-	taskInstance.ErrorMessage = "" // Clear previous error on new status
+	// taskInstance.UpdatedAt should be part of types.TaskInstance if needed and updated here
+	taskInstance.ErrorMessage = ""
 
 	event := fmt.Sprintf("%s: Task '%s' status changed from %s to %s.", time.Now().Format(time.RFC3339), taskID, oldStatus, newStatus)
 	if message != "" {
@@ -225,25 +230,15 @@ func (sm *Manager) UpdateTaskStatus(ctx context.Context, instanceID, taskID stri
 	// so that scheduleAndDispatchTasks sees the consistent state.
 	sm.checkWorkflowCompletionLocked(instance) // Use a locked version
 
-	// If the workflow is not yet terminal, try to schedule next tasks
-	if instance.Status != types.InstanceStatusCompleted && instance.Status != types.InstanceStatusFailed {
-		// Important: scheduleAndDispatchTasks will acquire its own locks if needed
-		// or operate on the already locked instance. For now, we pass the locked instance.
-		// This needs careful design to avoid deadlocks if scheduler calls back into STM for updates.
-		// Let's assume scheduler is called after main lock release for now or handles its own.
-		// For this refactor, scheduleAndDispatchTasks will be called after releasing the instance lock
-		// to avoid re-entrant locking complexity for now.
-		// The instance lock is released before calling the scheduler.
-		shouldSchedule := (newStatus == types.TaskStatusInstanceCompleted)
-		instance.Mu.Unlock() // Unlock instance before potentially long-running scheduling/dispatch
+	shouldSchedule := (newStatus == types.TaskStatusInstanceCompleted)
+	instance.Mu.Unlock() // Unlock before scheduling
 
-		if shouldSchedule {
+	if shouldSchedule && instance.Status != types.InstanceStatusCompleted && instance.Status != types.InstanceStatusFailed {
+		if sm.execCoordinator == nil {
+			logging.LogError(fmt.Sprintf("Instance '%s', task '%s' completed, but ExecutionCoordinator is not set. Cannot schedule next tasks.", instanceID, taskID))
+		} else {
 			sm.scheduleAndDispatchTasks(ctx, instanceID)
 		}
-
-	} else {
-		instance.Mu.Unlock() // Unlock if workflow is terminal
 	}
-
 	return nil
 }

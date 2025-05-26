@@ -40,7 +40,6 @@ func NewManager(dbPath string) (*Manager, error) {
 	return m, nil
 }
 
-// --- Private Helper: Conversion from API to DB Models --- //
 func (m *Manager) convertApiDefinitionToModels(apiDef *types.WorkflowDefinition) (*types.WorkflowMetadataDB, []types.TaskDB, error) {
 	var err error
 	workflowMetaDB := &types.WorkflowMetadataDB{
@@ -49,23 +48,20 @@ func (m *Manager) convertApiDefinitionToModels(apiDef *types.WorkflowDefinition)
 		Description: apiDef.Description,
 		UserID:      apiDef.UserID,
 	}
-
 	if apiDef.GlobalPipPackages != nil {
 		workflowMetaDB.GlobalPipPackagesByteArray, err = json.Marshal(apiDef.GlobalPipPackages)
 		if err != nil {
 			return nil, nil, fmt.Errorf("failed to marshal GlobalPipPackages: %w", err)
 		}
 	}
-
 	tasksDB := make([]types.TaskDB, 0, len(apiDef.Tasks))
 	for _, taskDef := range apiDef.Tasks {
 		taskDB := types.TaskDB{
 			TaskID:       taskDef.TaskID,
-			WorkflowID:   apiDef.WorkflowID, // Link to parent workflow
+			WorkflowID:   apiDef.WorkflowID,
 			Type:         taskDef.Type,
 			FunctionName: taskDef.FunctionName,
 		}
-
 		if taskDef.Type == "python" && taskDef.PythonCode != "" {
 			cs, compErr := types.NewCompressedString(taskDef.PythonCode)
 			if compErr != nil {
@@ -75,21 +71,18 @@ func (m *Manager) convertApiDefinitionToModels(apiDef *types.WorkflowDefinition)
 		} else {
 			taskDB.PythonCode = types.CompressedString{} // Ensure it's not nil for DB if no code
 		}
-
 		if taskDef.InitialInputs != nil {
 			taskDB.InitialInputs, err = json.Marshal(taskDef.InitialInputs)
 			if err != nil {
 				return nil, nil, fmt.Errorf("failed to marshal InitialInputs for task '%s': %w", taskDef.TaskID, err)
 			}
 		}
-
 		if taskDef.DataDependencies != nil {
 			taskDB.DataDependencies, err = json.Marshal(taskDef.DataDependencies)
 			if err != nil {
 				return nil, nil, fmt.Errorf("failed to marshal DataDependencies for task '%s': %w", taskDef.TaskID, err)
 			}
 		}
-
 		if taskDef.NextTasks != nil {
 			taskDB.NextTasks, err = json.Marshal(taskDef.NextTasks)
 			if err != nil {
@@ -101,7 +94,6 @@ func (m *Manager) convertApiDefinitionToModels(apiDef *types.WorkflowDefinition)
 	return workflowMetaDB, tasksDB, nil
 }
 
-// --- Private Helper: Conversion from DB Models to In-Memory Workflow --- //
 func (m *Manager) convertModelsToInternalWorkflow(workflowMetaDB *types.WorkflowMetadataDB, tasksDB []types.TaskDB) (*types.Workflow, error) {
 	internalWorkflow := &types.Workflow{
 		ID:          workflowMetaDB.ID,
@@ -111,13 +103,11 @@ func (m *Manager) convertModelsToInternalWorkflow(workflowMetaDB *types.Workflow
 		Tasks:       make(map[string]*types.Task),
 		StartTasks:  []string{},
 	}
-
-	if workflowMetaDB.GlobalPipPackagesByteArray != nil {
+	if len(workflowMetaDB.GlobalPipPackagesByteArray) > 0 {
 		if err := json.Unmarshal(workflowMetaDB.GlobalPipPackagesByteArray, &internalWorkflow.GlobalPipPackages); err != nil {
 			return nil, fmt.Errorf("failed to unmarshal GlobalPipPackages for workflow '%s': %w", workflowMetaDB.ID, err)
 		}
 	}
-
 	incomingDependencies := make(map[string]int)
 	for _, taskDB := range tasksDB {
 		internalTask := &types.Task{
@@ -125,25 +115,23 @@ func (m *Manager) convertModelsToInternalWorkflow(workflowMetaDB *types.Workflow
 			Type:         taskDB.Type,
 			FunctionName: taskDB.FunctionName,
 			PythonCode:   taskDB.PythonCode,
-			PrevTasks:    []string{}, // To be populated next
+			PrevTasks:    []string{},
 		}
-
-		if taskDB.InitialInputs != nil {
+		if len(taskDB.InitialInputs) > 0 {
 			if err := json.Unmarshal(taskDB.InitialInputs, &internalTask.InitialInputs); err != nil {
 				return nil, fmt.Errorf("failed to unmarshal InitialInputs for task '%s': %w", taskDB.TaskID, err)
 			}
 		}
-		if taskDB.DataDependencies != nil {
+		if len(taskDB.DataDependencies) > 0 {
 			if err := json.Unmarshal(taskDB.DataDependencies, &internalTask.DataDependencies); err != nil {
 				return nil, fmt.Errorf("failed to unmarshal DataDependencies for task '%s': %w", taskDB.TaskID, err)
 			}
 		}
-		if taskDB.NextTasks != nil {
+		if len(taskDB.NextTasks) > 0 {
 			if err := json.Unmarshal(taskDB.NextTasks, &internalTask.NextTasks); err != nil {
 				return nil, fmt.Errorf("failed to unmarshal NextTasks for task '%s': %w", taskDB.TaskID, err)
 			}
 		}
-
 		internalWorkflow.Tasks[internalTask.ID] = internalTask
 		incomingDependencies[internalTask.ID] = 0 // Initialize for StartTasks calculation
 	}
@@ -155,7 +143,6 @@ func (m *Manager) convertModelsToInternalWorkflow(workflowMetaDB *types.Workflow
 				nextTask.PrevTasks = append(nextTask.PrevTasks, task.ID)
 				incomingDependencies[nextTaskID]++
 			} else {
-				// This should ideally be caught by ValidateDAG later, but good to be defensive
 				return nil, fmt.Errorf("task '%s' in workflow '%s' references non-existent next_task '%s' during internal conversion", task.ID, internalWorkflow.ID, nextTaskID)
 			}
 		}
@@ -165,18 +152,16 @@ func (m *Manager) convertModelsToInternalWorkflow(workflowMetaDB *types.Workflow
 			internalWorkflow.StartTasks = append(internalWorkflow.StartTasks, taskID)
 		}
 	}
-
 	return internalWorkflow, nil
 }
 
-// --- Private Helper: Conversion from In-Memory Workflow to API Definition --- //
 func (m *Manager) convertInternalToAPIDefinition(internalWF *types.Workflow) (*types.WorkflowDefinition, error) {
 	apiDef := &types.WorkflowDefinition{
 		WorkflowID:        internalWF.ID,
 		Name:              internalWF.Name,
 		Description:       internalWF.Description,
 		UserID:            internalWF.UserID,
-		GlobalPipPackages: internalWF.GlobalPipPackages, // Assuming direct copy is fine
+		GlobalPipPackages: internalWF.GlobalPipPackages,
 		Tasks:             make([]types.TaskDefinition, 0, len(internalWF.Tasks)),
 	}
 
@@ -188,30 +173,27 @@ func (m *Manager) convertInternalToAPIDefinition(internalWF *types.Workflow) (*t
 			TaskID:           internalTask.ID,
 			Type:             internalTask.Type,
 			FunctionName:     internalTask.FunctionName,
-			InitialInputs:    internalTask.InitialInputs,    // Assuming direct copy is fine
-			DataDependencies: internalTask.DataDependencies, // Assuming direct copy is fine
-			NextTasks:        internalTask.NextTasks,        // Assuming direct copy is fine
+			InitialInputs:    internalTask.InitialInputs,
+			DataDependencies: internalTask.DataDependencies,
+			NextTasks:        internalTask.NextTasks,
 		}
-
 		if internalTask.Type == "python" && !internalTask.PythonCode.IsEmpty() {
-			pyCode, err := internalTask.PythonCode.String() // Decompress
+			pyCode, err := internalTask.PythonCode.String()
 			if err != nil {
 				return nil, fmt.Errorf("failed to decompress python_code for task '%s' in workflow '%s': %w", internalTask.ID, internalWF.ID, err)
 			}
 			apiTask.PythonCode = pyCode
 		} else {
-			apiTask.PythonCode = "" // Ensure it's an empty string if not python or no code
+			apiTask.PythonCode = ""
 		}
 		apiDef.Tasks = append(apiDef.Tasks, apiTask)
 	}
-	// TODO: Consider sorting apiDef.Tasks by TaskID for consistent API output order.
 	return apiDef, nil
 }
 
 // CreateWorkflow takes an API WorkflowDefinition, validates it,
 // converts it to internal types, and stores it persistently across new tables.
 func (m *Manager) CreateWorkflow(ctx context.Context, apiDef *types.WorkflowDefinition) (*types.Workflow, error) {
-	// 1. Basic API definition validation (presence of critical fields)
 	for _, taskDef := range apiDef.Tasks {
 		if taskDef.Type == "python" && taskDef.PythonCode == "" {
 			return nil, fmt.Errorf("task '%s' of type 'python' is missing 'python_code' in the definition", taskDef.TaskID)
@@ -260,7 +242,7 @@ func (m *Manager) CreateWorkflow(ctx context.Context, apiDef *types.WorkflowDefi
 		return nil
 	})
 	if err != nil {
-		return nil, err // Error from transaction
+		return nil, err
 	}
 
 	logging.LogInfo("Workflow '%s' and its tasks created and stored persistently.", internalWorkflow.ID)
