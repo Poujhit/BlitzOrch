@@ -2,21 +2,30 @@ package execution_coordinator
 
 import (
 	"context"
+	"encoding/json" // For unmarshalling PEP output if it's JSON string
 	"fmt"
 	"sync"
 	"time"
 
 	"BlitzOrch/internal/core/agent_hook"
+	pep_pb "BlitzOrch/internal/core/execution_coordinator/pep_db" // Generated gRPC client
 	"BlitzOrch/internal/core/types"
 	"BlitzOrch/internal/logging"
+
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes" // For checking gRPC error codes
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/status" // For checking gRPC error codes
 )
 
 // Manager orchestrates task execution by distributing work to a pool of workers.
 type Manager struct {
 	taskQueue      chan types.TaskExecutionRequest
 	workerPoolSize int
-	stateManager   StateUpdater // Use the interface
+	stateManager   StateUpdater // Interface for STM
 	agentHook      agent_hook.AgentActuator
+	pepClient      pep_pb.PythonExecutionServiceClient // gRPC client for PEP
+	pepConn        *grpc.ClientConn                    // gRPC connection to PEP
 
 	wg   sync.WaitGroup
 	quit chan struct{}
@@ -25,8 +34,9 @@ type Manager struct {
 // NewManager creates a new ExecutionCoordinator Manager.
 func NewManager(
 	poolSize int,
-	stm StateUpdater, // Accept the interface
+	stm StateUpdater,
 	ah agent_hook.AgentActuator,
+	pepServiceAddress string, // Address for the PEP gRPC server
 ) (*Manager, error) {
 
 	if poolSize <= 0 {
@@ -39,18 +49,35 @@ func NewManager(
 	if ah == nil {
 		return nil, fmt.Errorf("agentHook cannot be nil for ExecutionCoordinator")
 	}
+	if pepServiceAddress == "" {
+		return nil, fmt.Errorf("PEP service address cannot be empty")
+	}
+
+	// --- Connect to PEP gRPC Server ---
+	// For UDS (recommended if on same host/pod): "unix:///tmp/orchestrator_pep.sock"
+	// For TCP: "localhost:50052" or "pep-service:50052"
+	conn, err := grpc.NewClient(pepServiceAddress,
+		grpc.WithTransportCredentials(insecure.NewCredentials()), // Use secure credentials in production!
+	)
+	if err != nil {
+		return nil, fmt.Errorf("failed to connect to Python Execution Plane at %s: %w", pepServiceAddress, err)
+	}
+	pepClient := pep_pb.NewPythonExecutionServiceClient(conn)
+	logging.Info(fmt.Sprintf("Successfully connected to Python Execution Plane at %s", pepServiceAddress))
 
 	ec := &Manager{
 		taskQueue:      make(chan types.TaskExecutionRequest, poolSize*2),
 		workerPoolSize: poolSize,
 		stateManager:   stm,
 		agentHook:      ah,
+		pepClient:      pepClient,
+		pepConn:        conn,
 		quit:           make(chan struct{}),
 	}
 
 	ec.wg.Add(poolSize)
 	for i := range poolSize {
-		go ec.worker(i)
+		go ec.worker(i + 1) // Use 1-based ID for logging
 	}
 	logging.Info(fmt.Sprintf("Execution Coordinator initialized with %d workers.", poolSize))
 	return ec, nil
@@ -79,6 +106,7 @@ func (ec *Manager) ExecuteTask(ctx context.Context, request types.TaskExecutionR
 func (ec *Manager) worker(id int) {
 	defer ec.wg.Done()
 	logging.Info(fmt.Sprintf("EC Worker %d: Started.", id))
+	processingCtx := context.Background() // Base context for task processing
 
 	for {
 		select {
@@ -89,43 +117,52 @@ func (ec *Manager) worker(id int) {
 			}
 			logging.Info(fmt.Sprintf("EC Worker %d: Processing task '%s' (Instance: %s, Type: %s)", id, taskReq.TaskID, taskReq.InstanceID, taskReq.TaskType))
 
-			// Inform STM that task is now RUNNING (important for visibility)
-			// This should happen before long-running task execution.
-			ec.stateManager.UpdateTaskStatus(context.Background(), taskReq.InstanceID, taskReq.TaskID, types.TaskStatusInstanceRunning, "Execution started by worker", nil)
+			// Inform STM that task is now RUNNING.
+			// This is a critical state update.
+			err := ec.stateManager.UpdateTaskStatus(processingCtx, taskReq.InstanceID, taskReq.TaskID, types.TaskStatusInstanceRunning, "Execution started by EC worker", nil)
+			if err != nil {
+				logging.LogError(fmt.Sprintf("EC Worker %d: CRITICAL - Failed to update task '%s' status to RUNNING in STM: %v. Task may not be processed correctly.", id, taskReq.TaskID, err))
+				// Decide how to handle this: retry update? fail task? For now, continue processing.
+			}
 
 			var output interface{}
-			var err error
+			// var err error // Shadowing outer err, be careful. Let's rename.
+			var execErr error
 			var finalStatus types.TaskInstanceStatus
 			var errMsg string
 
-			// Simulate base processing time, then specific task type handling
-			time.Sleep(100 * time.Millisecond)
-
 			switch taskReq.TaskType {
 			case "python":
-				output, err, finalStatus = ec.handlePythonTask(context.Background(), &taskReq)
+				output, execErr, finalStatus = ec.handlePythonTask(processingCtx, &taskReq)
 			case "agentic":
-				agentTaskDef := &types.Task{ID: taskReq.TaskID, FunctionName: taskReq.FunctionName, Type: taskReq.TaskType} // Simplified def for hook
-				output, err, finalStatus = ec.agentHook.ProcessAgenticTask(context.Background(), agentTaskDef, taskReq.ResolvedInputs)
+				// We need the *types.Task for the agent hook.
+				// This info is not directly in TaskExecutionRequest.
+				// Ideally, STM passes the *types.Task pointer, or EC fetches it if needed.
+				// For now, we'll create a minimal one.
+				agentTaskDef := &types.Task{ID: taskReq.TaskID, FunctionName: taskReq.FunctionName, Type: taskReq.TaskType}
+				output, execErr, finalStatus = ec.agentHook.ProcessAgenticTask(processingCtx, agentTaskDef, taskReq.ResolvedInputs)
 			default:
 				errMsg = fmt.Sprintf("Unsupported task type '%s'", taskReq.TaskType)
-				err = fmt.Errorf("%s", errMsg)
+				execErr = fmt.Errorf("%s", errMsg) // Create an error object
 				finalStatus = types.TaskStatusInstanceFailed
 			}
 
-			if err != nil {
-				errMsg = fmt.Sprintf("Task execution failed: %v", err) // Use existing errMsg if already set
+			if execErr != nil {
+				// If errMsg wasn't explicitly set by the handlers, use execErr.Error()
+				if errMsg == "" {
+					errMsg = execErr.Error()
+				}
 				logging.LogError(fmt.Sprintf("EC Worker %d: Error processing task '%s' (Instance: %s): %s", id, taskReq.TaskID, taskReq.InstanceID, errMsg))
-				// Ensure finalStatus is FAILED if an error occurred but status wasn't set.
-				if finalStatus != types.TaskStatusInstanceFailed {
+				// Ensure finalStatus is FAILED if an error occurred but status wasn't explicitly set
+				if finalStatus != types.TaskStatusInstanceFailed && finalStatus != types.TaskStatusInstanceTIMEOUT {
 					finalStatus = types.TaskStatusInstanceFailed
 				}
 			}
 
 			// Report final status back to StateManager
-			updateErr := ec.stateManager.UpdateTaskStatus(context.Background(), taskReq.InstanceID, taskReq.TaskID, finalStatus, errMsg, output)
+			updateErr := ec.stateManager.UpdateTaskStatus(processingCtx, taskReq.InstanceID, taskReq.TaskID, finalStatus, errMsg, output)
 			if updateErr != nil {
-				logging.LogError(fmt.Sprintf("EC Worker %d: Failed to update task status for '%s' (Instance: %s) to STM: %v", id, taskReq.TaskID, taskReq.InstanceID, updateErr))
+				logging.LogError(fmt.Sprintf("EC Worker %d: Failed to update final task status for '%s' (Instance: %s) to STM: %v", id, taskReq.TaskID, taskReq.InstanceID, updateErr))
 			} else {
 				logging.Info(fmt.Sprintf("EC Worker %d: Task '%s' (Instance: %s) final status updated to %s in STM.", id, taskReq.TaskID, taskReq.InstanceID, finalStatus))
 			}
@@ -137,55 +174,133 @@ func (ec *Manager) worker(id int) {
 	}
 }
 
-// handlePythonTask simulates the interaction with a Python Execution Plane.
-func (ec *Manager) handlePythonTask(_ context.Context, req *types.TaskExecutionRequest) (interface{}, error, types.TaskInstanceStatus) {
-	logging.Info(fmt.Sprintf("EC: Simulating Python task execution for '%s', function '%s'.", req.TaskID, req.FunctionName))
-	logging.Info(fmt.Sprintf("EC: Python Code for '%s' (first 100 chars):\n%s...\n---END CODE PREVIEW---", req.TaskID, req.PythonCode[:min(100, len(req.PythonCode))]))
-	logging.Info(fmt.Sprintf("EC: Resolved Inputs for '%s': %+v", req.TaskID, req.ResolvedInputs))
-	logging.Info(fmt.Sprintf("EC: Global PIP Packages for '%s': %+v", req.TaskID, req.GlobalPipPackages))
+// handlePythonTask makes a real gRPC call to the PEP.
+func (ec *Manager) handlePythonTask(ctx context.Context, req *types.TaskExecutionRequest) (interface{}, error, types.TaskInstanceStatus) {
+	logging.Info(fmt.Sprintf("EC: Preparing to execute Python task '%s' via PEP for instance '%s'", req.TaskID, req.InstanceID))
 
-	time.Sleep(time.Duration(200+len(req.PythonCode)%300) * time.Millisecond) // Longer variable sleep
-
-	if time.Now().UnixNano()%20 == 0 { // 5% chance of failure
-		errMsg := "Simulated Python execution error: random infrastructure glitch."
-		logging.LogError(fmt.Sprintf("EC: Python task '%s' SIMULATED FAILURE: %s", req.TaskID, errMsg))
+	resolvedInputsJSON, err := json.Marshal(req.ResolvedInputs)
+	if err != nil {
+		errMsg := fmt.Sprintf("failed to marshal resolved_inputs for PEP: %v", err)
+		logging.LogError(errMsg)
 		return nil, fmt.Errorf("%s", errMsg), types.TaskStatusInstanceFailed
 	}
 
-	// Mock successful output based on a common input pattern if present
-	var resultValue string
-	if urlVal, ok := req.ResolvedInputs["url"].(string); ok {
-		resultValue = fmt.Sprintf("Processed content from %s", urlVal)
-	} else {
-		resultValue = fmt.Sprintf("Processed data for %s", req.TaskID)
+	pepPipPackages := make([]*pep_pb.PipPackageInfo, len(req.GlobalPipPackages))
+	for i, pkg := range req.GlobalPipPackages {
+		pepPipPackages[i] = &pep_pb.PipPackageInfo{
+			Name:    pkg.Name,
+			Version: pkg.Version,
+			Source:  pkg.Source,
+		}
 	}
 
-	mockOutput := map[string]interface{}{
-		"python_task_id":      req.TaskID,
-		"function_executed":   req.FunctionName,
-		"simulated_result":    resultValue,
-		"detail":              "Mock processing complete.",
-		"execution_timestamp": time.Now().UTC().Format(time.RFC3339),
+	// Construct allowed I/O path based on UserID, WorkflowID, TaskID
+	// Ensure these identifiers are filesystem-safe or sanitized before use.
+	// The base path `/mnt/orchestrator_data` should be configured in PEP.
+	allowedIOPath := fmt.Sprintf("%s/%s/%s", req.UserID, req.WorkflowID, req.TaskID)
+	if req.UserID == "" || req.WorkflowID == "" || req.TaskID == "" {
+		// Fallback or error if identifiers are missing for path construction
+		logging.LogError(fmt.Sprintf("EC: Missing identifiers for allowedIOPath construction for task '%s'. UserID: '%s', WorkflowID: '%s', TaskID: '%s'", req.TaskID, req.UserID, req.WorkflowID, req.TaskID))
+		allowedIOPath = "default_task_io_path" // A less specific path, or error out
 	}
-	logging.Info(fmt.Sprintf("EC: Python task '%s' SIMULATED SUCCESS. Output: %+v", req.TaskID, mockOutput))
-	return mockOutput, nil, types.TaskStatusInstanceCompleted
+
+	pepRequest := &pep_pb.ExecutePythonTaskRequest{
+		TaskId:                  req.TaskID,
+		InstanceId:              req.InstanceID,
+		FunctionName:            req.FunctionName,
+		PythonCode:              req.PythonCode,
+		ResolvedInputsJsonStr:   string(resolvedInputsJSON),
+		GlobalPipPackages:       pepPipPackages,
+		UserId:                  req.UserID,
+		WorkflowId:              req.WorkflowID,
+		ExecutionTimeoutSeconds: 300, // TODO: Make this configurable per task/workflow
+		AllowedIoPath:           allowedIOPath,
+	}
+
+	// Timeout for the gRPC call itself, slightly longer than PEP's internal execution timeout
+	callTimeout := time.Duration(pepRequest.ExecutionTimeoutSeconds+15) * time.Second // Add 15s buffer
+	callCtx, cancel := context.WithTimeout(ctx, callTimeout)
+	defer cancel()
+
+	logging.Info(fmt.Sprintf("EC: Sending request to PEP for task '%s', function '%s'. Timeout: %v", req.TaskID, pepRequest.FunctionName, callTimeout))
+	// Avoid logging full PythonCode and ResolvedInputs in production logs unless in debug mode
+	// logging.LogDebug(fmt.Sprintf("EC: PEP Request Details: %+v", pepRequest))
+
+	pepResponse, err := ec.pepClient.ExecuteTask(callCtx, pepRequest)
+
+	if err != nil {
+		// Check for gRPC-specific errors
+		s, ok := status.FromError(err)
+		if ok {
+			errMsg := fmt.Sprintf("gRPC call to PEP failed for task '%s' with status %s: %s", req.TaskID, s.Code(), s.Message())
+			logging.LogError(errMsg)
+			if s.Code() == codes.DeadlineExceeded {
+				return nil, fmt.Errorf("PEP call timed out: %s", s.Message()), types.TaskStatusInstanceTIMEOUT // Or FAILED
+			}
+			return nil, fmt.Errorf("PEP call error: %s", s.Message()), types.TaskStatusInstanceFailed
+		}
+		// Non-gRPC error (e.g., network issue before call)
+		errMsg := fmt.Sprintf("Connection/other error calling PEP for task '%s': %v", req.TaskID, err)
+		logging.LogError(errMsg)
+		return nil, fmt.Errorf("%s", errMsg), types.TaskStatusInstanceFailed
+	}
+
+	logging.Info(fmt.Sprintf("EC: Received response from PEP for task '%s'. PEP Status: %s", req.TaskID, pepResponse.Status))
+	if pepResponse.StdoutLog != "" {
+		logging.LogInfo(fmt.Sprintf("EC: PEP Stdout for task '%s':\n%s", req.TaskID, pepResponse.StdoutLog)) // Log as Debug
+	}
+	if pepResponse.StderrLog != "" {
+		// Stderr often indicates issues, so log as Warn or Error depending on PEP status
+		if pepResponse.Status == pep_pb.Status_FAILED || pepResponse.Status == pep_pb.Status_TIMEOUT {
+			logging.LogError(fmt.Sprintf("EC: PEP Stderr for failed/timeout task '%s':\n%s", req.TaskID, pepResponse.StderrLog))
+		} else {
+			logging.LogInfo(fmt.Sprintf("EC: PEP Stderr for task '%s':\n%s", req.TaskID, pepResponse.StderrLog))
+		}
+	}
+
+	var taskOutput interface{}
+	finalStatus := types.TaskStatusInstanceFailed // Default to failed
+
+	switch pepResponse.Status {
+	case pep_pb.Status_COMPLETED:
+		finalStatus = types.TaskStatusInstanceCompleted
+		if pepResponse.OutputJsonStr != "" {
+			// PEP should return a JSON string representing a dictionary.
+			var outputMap map[string]any
+			if err := json.Unmarshal([]byte(pepResponse.OutputJsonStr), &outputMap); err != nil {
+				errMsg := fmt.Sprintf("failed to unmarshal JSON output from PEP for task '%s': %v. Raw output: %s", req.TaskID, err, pepResponse.OutputJsonStr)
+				logging.LogError(errMsg)
+				return nil, fmt.Errorf("%s", errMsg), types.TaskStatusInstanceFailed
+			}
+			taskOutput = outputMap
+		} else {
+			// Task completed but returned no explicit output string, treat as empty map
+			taskOutput = make(map[string]any)
+		}
+	case pep_pb.Status_FAILED:
+		finalStatus = types.TaskStatusInstanceFailed
+		return nil, fmt.Errorf("PEP reported failure: %s", pepResponse.ErrorMessage), finalStatus
+	case pep_pb.Status_TIMEOUT:
+		finalStatus = types.TaskStatusInstanceTIMEOUT // Use a specific status for timeout
+		return nil, fmt.Errorf("PEP reported task timeout: %s", pepResponse.ErrorMessage), finalStatus
+	default: // pep_pb.Status_UNKNOWN or any other
+		return nil, fmt.Errorf("PEP reported unknown status for task '%s': %s", req.TaskID, pepResponse.Status), finalStatus
+	}
+
+	return taskOutput, nil, finalStatus
 }
 
-func min(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
-}
-
-// Shutdown gracefully stops all worker goroutines.
+// Shutdown method needs to close the gRPC connection
 func (ec *Manager) Shutdown() {
 	logging.Info("EC: Shutting down Execution Coordinator...")
-	close(ec.quit)
-	// Closing taskQueue here could cause panics if workers are still trying to read
-	// or if StateManager tries to send after quit is closed but before wg.Wait completes.
-	// It's generally safer to let workers drain the queue after `quit` is signaled.
-	// close(ec.taskQueue)
-	ec.wg.Wait()
+	close(ec.quit) // Signal workers to stop
+	ec.wg.Wait()   // Wait for all workers to finish their current task and exit
+
+	if ec.pepConn != nil {
+		logging.Info("EC: Closing connection to Python Execution Plane...")
+		if err := ec.pepConn.Close(); err != nil {
+			logging.LogError(fmt.Sprintf("EC: Error closing PEP connection: %v", err))
+		}
+	}
 	logging.Info("EC: All workers stopped. Execution Coordinator shut down.")
 }

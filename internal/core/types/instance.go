@@ -30,6 +30,7 @@ const (
 	TaskStatusInstanceCompleted  TaskInstanceStatus = "COMPLETED"
 	TaskStatusInstanceFailed     TaskInstanceStatus = "FAILED"
 	TaskStatusInstanceSkipped    TaskInstanceStatus = "SKIPPED"
+	TaskStatusInstanceTIMEOUT    TaskInstanceStatus = "TIMEOUT"
 )
 
 // WorkflowInstance represents the runtime state of a single workflow execution.

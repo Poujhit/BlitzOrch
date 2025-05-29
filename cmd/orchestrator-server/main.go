@@ -45,6 +45,7 @@ func main() {
 		cfg.WorkerPoolSize,
 		stm, // stm implements the StateUpdater interface
 		ah,
+		"localhost:50051",
 	)
 	if err != nil {
 		logging.Fatal("Failed to initialize Execution Coordinator", err)
