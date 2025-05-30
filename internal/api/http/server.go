@@ -28,15 +28,24 @@ func StartHTTPServer(port int, wm *workflow_manager.Manager, stm *state_manager.
 	router.Use(middleware.Recoverer)
 	router.Use(middleware.Timeout(2260 * time.Second))
 
-	router.Post("/workflows", handler.CreateWorkflow)
-	router.Get("/workflows/{workflow_id}", handler.GetWorkflowByID)
-	router.Post("/workflows/{workflow_id}/trigger", handler.TriggerWorkflow)
-	router.Get("/instances/{instance_id}/status", handler.GetWorkflowStatus)
+	// Public routes (no authentication required)
+	router.Post("/auth/register", handler.Register)
+	router.Post("/auth/login", handler.Login)
 
 	// Health check endpoint
 	router.Get("/health", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		w.Write([]byte("OK"))
+	})
+
+	// Protected routes (require JWT authentication)
+	router.Group(func(r chi.Router) {
+		r.Use(JWTMiddleware(wm))
+
+		r.Post("/workflows", handler.CreateWorkflow)
+		r.Get("/workflows/{workflow_id}", handler.GetWorkflowByID)
+		r.Post("/workflows/{workflow_id}/trigger", handler.TriggerWorkflow)
+		r.Get("/instances/{instance_id}/status", handler.GetWorkflowStatus)
 	})
 
 	serverAddr := fmt.Sprintf(":%d", port)

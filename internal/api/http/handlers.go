@@ -48,11 +48,17 @@ func (h *APIHandler) CreateWorkflow(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Workflow ID cannot be empty", http.StatusBadRequest)
 		return
 	}
-	if req.Definition.UserID == "" {
-		logging.LogError("CreateWorkflow failed: User ID cannot be empty")
-		http.Error(w, "User ID cannot be empty", http.StatusBadRequest)
+
+	// Get user from JWT token
+	claims, ok := GetUserFromContext(r.Context())
+	if !ok {
+		logging.LogError("CreateWorkflow failed: Unable to get user from context")
+		http.Error(w, "Authentication error", http.StatusUnauthorized)
 		return
 	}
+
+	// Set UserID from JWT token (override any value in request)
+	req.Definition.UserID = fmt.Sprintf("%d", claims.UserID)
 
 	// Call the WorkflowManager to create and save the definition
 	_, err := h.WorkflowManager.CreateWorkflow(r.Context(), &req.Definition)
@@ -83,7 +89,7 @@ func (h *APIHandler) CreateWorkflow(w http.ResponseWriter, r *http.Request) {
 	if err := json.NewEncoder(w).Encode(resp); err != nil {
 		logging.LogError("Failed to encode CreateWorkflow response for ID %s: %v", req.Definition.WorkflowID, err)
 	}
-	logging.LogInfo("CreateWorkflow for %s completed successfully.", req.Definition.WorkflowID)
+	logging.LogInfo("CreateWorkflow for %s completed successfully by user %s.", req.Definition.WorkflowID, claims.Username)
 }
 
 // GetWorkflowByID handles the GET /workflows/{workflow_id} endpoint
@@ -136,25 +142,29 @@ func (h *APIHandler) TriggerWorkflow(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Invalid request payload: "+err.Error(), http.StatusBadRequest)
 			return
 		}
-		// If body is empty (EOF), req will be zero-valued. UserID might be missing.
+		// If body is empty (EOF), req will be zero-valued. InitialContext will be nil.
 	}
 	defer r.Body.Close()
 
-	// UserID is mandatory for creating an instance via StateManager
-	if req.UserID == "" { // Assuming UserID comes from request body
-		logging.LogError("TriggerWorkflow failed for %s: UserID is missing in request body", workflowID)
-		http.Error(w, "UserID is required in the request body", http.StatusBadRequest)
+	// Get user from JWT token
+	claims, ok := GetUserFromContext(r.Context())
+	if !ok {
+		logging.LogError("TriggerWorkflow failed for %s: Unable to get user from context", workflowID)
+		http.Error(w, "Authentication error", http.StatusUnauthorized)
 		return
 	}
 
-	instance, err := h.StateManager.CreateWorkflowInstance(r.Context(), workflowID, req.UserID, req.InitialContext)
+	// Set UserID from JWT token (override any value in request)
+	userID := fmt.Sprintf("%d", claims.UserID)
+
+	instance, err := h.StateManager.CreateWorkflowInstance(r.Context(), workflowID, userID, req.InitialContext)
 	if err != nil {
 		// Determine appropriate error code based on err from StateManager
 		// e.g., if workflow definition not found by StateManager (which calls WorkflowManager)
 		logging.LogError("Failed to create workflow instance for workflow '%s': %v", workflowID, err)
 		// Check if the error indicates the workflow definition was not found.
 		// This requires StateManager or WorkflowManager to return distinguishable errors.
-		if err.Error() == fmt.Sprintf("failed to get workflow definition '%s': workflow with ID '%s' not found in database", workflowID, workflowID) ||
+		if err.Error() == fmt.Sprintf("failed to get internal workflow definition '%s': workflow with ID '%s' not found in database", workflowID, workflowID) ||
 			err.Error() == fmt.Sprintf("workflow with ID '%s' not found in database", workflowID) { // Simpler check if GetWorkflow returns this directly
 			http.Error(w, fmt.Sprintf("Workflow definition '%s' not found", workflowID), http.StatusNotFound)
 		} else {
@@ -174,7 +184,7 @@ func (h *APIHandler) TriggerWorkflow(w http.ResponseWriter, r *http.Request) {
 	if err := json.NewEncoder(w).Encode(resp); err != nil {
 		logging.LogError("Failed to encode TriggerWorkflow response for instance %s: %v", instance.InstanceID, err)
 	}
-	logging.LogInfo("TriggerWorkflow for %s (instance %s) completed successfully.", workflowID, instance.InstanceID)
+	logging.LogInfo("TriggerWorkflow for %s (instance %s) completed successfully by user %s.", workflowID, instance.InstanceID, claims.Username)
 }
 
 // GetWorkflowStatus handles the GET /instances/{instance_id}/status endpoint
@@ -224,4 +234,87 @@ func (h *APIHandler) GetWorkflowStatus(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(resp)
 	logging.Info(fmt.Sprintf("GetWorkflowStatus for %s completed", instanceID))
+}
+
+// Register handles the POST /auth/register endpoint
+func (h *APIHandler) Register(w http.ResponseWriter, r *http.Request) {
+	logging.LogInfo("Received Register request")
+
+	var req types.RegisterRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		logging.LogError("Failed to decode register request body: %v", err)
+		http.Error(w, "Invalid request payload: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	defer r.Body.Close()
+
+	// Register user via WorkflowManager
+	user, err := h.WorkflowManager.RegisterUser(r.Context(), &req)
+	if err != nil {
+		logging.LogError("Failed to register user: %v", err)
+
+		// Check for specific error types
+		if err.Error() == "user with this username or email already exists" {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+
+		http.Error(w, fmt.Sprintf("Failed to register user: %v", err), http.StatusInternalServerError)
+		return
+	}
+
+	resp := types.AuthResponse{
+		Success: true,
+		Message: "User registered successfully",
+		User:    user,
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusCreated)
+	if err := json.NewEncoder(w).Encode(resp); err != nil {
+		logging.LogError("Failed to encode Register response: %v", err)
+	}
+	logging.LogInfo("User '%s' registered successfully", user.Username)
+}
+
+// Login handles the POST /auth/login endpoint
+func (h *APIHandler) Login(w http.ResponseWriter, r *http.Request) {
+	logging.LogInfo("Received Login request")
+
+	var req types.LoginRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		logging.LogError("Failed to decode login request body: %v", err)
+		http.Error(w, "Invalid request payload: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	defer r.Body.Close()
+
+	// Login user via WorkflowManager
+	user, token, err := h.WorkflowManager.LoginUser(r.Context(), &req)
+	if err != nil {
+		logging.LogError("Failed to login user: %v", err)
+
+		// Check for specific error types
+		if err.Error() == "invalid username or password" {
+			http.Error(w, err.Error(), http.StatusUnauthorized)
+			return
+		}
+
+		http.Error(w, fmt.Sprintf("Failed to login: %v", err), http.StatusInternalServerError)
+		return
+	}
+
+	resp := types.AuthResponse{
+		Success: true,
+		Message: "Login successful",
+		Token:   token,
+		User:    user,
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	if err := json.NewEncoder(w).Encode(resp); err != nil {
+		logging.LogError("Failed to encode Login response: %v", err)
+	}
+	logging.LogInfo("User '%s' logged in successfully", user.Username)
 }

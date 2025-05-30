@@ -8,8 +8,9 @@ import (
 )
 
 type Config struct {
-	HTTPServerPort int `mapstructure:"http_server_port"`
-	WorkerPoolSize int `mapstructure:"worker_pool_size"`
+	HTTPServerPort int    `mapstructure:"http_server_port"`
+	WorkerPoolSize int    `mapstructure:"worker_pool_size"`
+	JwtSecretKey   string `mapstructure:"jwt_secret_key"`
 }
 
 // LoadConfig loads configuration from .env file and environment variables.

@@ -32,10 +32,10 @@ func NewManager(dbPath string) (*Manager, error) {
 	defer cancel()
 
 	// AutoMigrate the new GORM models
-	if err := m.db.WithContext(ctx).AutoMigrate(&types.WorkflowMetadataDB{}, &types.TaskDB{}); err != nil {
+	if err := m.db.WithContext(ctx).AutoMigrate(&types.WorkflowMetadataDB{}, &types.TaskDB{}, &types.UserDB{}); err != nil {
 		return nil, fmt.Errorf("failed to auto-migrate tables: %w", err)
 	}
-	logging.LogInfo("SQLite tables (workflow_metadata, tasks) initialized or already exist at %s.", dbPath)
+	logging.LogInfo("SQLite tables (workflow_metadata, tasks, users) initialized or already exist at %s.", dbPath)
 
 	return m, nil
 }

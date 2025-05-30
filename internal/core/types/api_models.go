@@ -39,8 +39,6 @@ type CreateWorkflowResponse struct {
 }
 
 type TriggerWorkflowRequest struct {
-	WorkflowID     string            `json:"workflow_id"`
-	UserID         string            `json:"user_id"`
 	InitialContext map[string]string `json:"initial_context,omitempty"`
 }
 
