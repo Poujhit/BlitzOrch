@@ -1,0 +1,154 @@
+import axios, { AxiosInstance, AxiosResponse } from 'axios';
+import Cookies from 'js-cookie';
+import type {
+  AuthResponse,
+  LoginRequest,
+  RegisterRequest,
+  WorkflowDefinition,
+  CreateWorkflowRequest,
+  CreateWorkflowResponse,
+  TriggerWorkflowRequest,
+  ExecuteWorkflowResponse,
+  GetWorkflowStatusResponse,
+  UpsertDependenciesRequest,
+  UpsertDependenciesResponse,
+  GetDependenciesResponse,
+  HealthResponse,
+} from '@/types/api';
+
+class ApiClient {
+  private api: AxiosInstance;
+
+  constructor() {
+    this.api = axios.create({
+      baseURL: 'http://localhost:8000',
+      timeout: 60000, // 1 minute timeout for workflow operations
+    });
+
+    // Add request interceptor to include auth token
+    this.api.interceptors.request.use((config) => {
+      const token = this.getToken();
+      if (token) {
+        config.headers.Authorization = `Bearer ${token}`;
+      }
+      return config;
+    });
+
+    // Add response interceptor to handle auth errors
+    this.api.interceptors.response.use(
+      (response) => response,
+      (error) => {
+        if (error.response?.status === 401) {
+          this.clearToken();
+          window.location.href = '/login';
+        }
+        return Promise.reject(error);
+      }
+    );
+  }
+
+  // Token management
+  getToken(): string | null {
+    return Cookies.get('auth_token') || null;
+  }
+
+  setToken(token: string): void {
+    Cookies.set('auth_token', token, { expires: 1 }); // 1 day
+  }
+
+  clearToken(): void {
+    Cookies.remove('auth_token');
+  }
+
+  isAuthenticated(): boolean {
+    return !!this.getToken();
+  }
+
+  // Auth endpoints
+  async register(data: RegisterRequest): Promise<AuthResponse> {
+    const response: AxiosResponse<AuthResponse> = await this.api.post(
+      '/auth/register',
+      data
+    );
+    return response.data;
+  }
+
+  async login(data: LoginRequest): Promise<AuthResponse> {
+    const response: AxiosResponse<AuthResponse> = await this.api.post(
+      '/auth/login',
+      data
+    );
+    if (response.data.token) {
+      this.setToken(response.data.token);
+    }
+    return response.data;
+  }
+
+  async logout(): Promise<void> {
+    this.clearToken();
+  }
+
+  // Health check
+  async health(): Promise<HealthResponse> {
+    const response: AxiosResponse<HealthResponse> = await this.api.get(
+      '/health'
+    );
+    return response.data;
+  }
+
+  // Workflow management
+  async createWorkflow(
+    definition: WorkflowDefinition
+  ): Promise<CreateWorkflowResponse> {
+    const request: CreateWorkflowRequest = { definition };
+    const response: AxiosResponse<CreateWorkflowResponse> = await this.api.post(
+      '/workflows',
+      request
+    );
+    return response.data;
+  }
+
+  async getWorkflow(workflowId: string): Promise<WorkflowDefinition> {
+    const response: AxiosResponse<WorkflowDefinition> = await this.api.get(
+      `/workflows/${workflowId}`
+    );
+    return response.data;
+  }
+
+  async triggerWorkflow(
+    workflowId: string,
+    initialContext?: Record<string, string>
+  ): Promise<ExecuteWorkflowResponse> {
+    const request: TriggerWorkflowRequest = { initial_context: initialContext };
+    const response: AxiosResponse<ExecuteWorkflowResponse> =
+      await this.api.post(`/workflows/${workflowId}/trigger`, request);
+    return response.data;
+  }
+
+  async getInstanceStatus(
+    instanceId: string
+  ): Promise<GetWorkflowStatusResponse> {
+    const response: AxiosResponse<GetWorkflowStatusResponse> =
+      await this.api.get(`/instances/${instanceId}/status`);
+    return response.data;
+  }
+
+  // Dependency management
+  async getDependencies(): Promise<GetDependenciesResponse> {
+    const response: AxiosResponse<GetDependenciesResponse> = await this.api.get(
+      '/api/dependencies'
+    );
+    return response.data;
+  }
+
+  async upsertDependencies(
+    dependencies: UpsertDependenciesRequest
+  ): Promise<UpsertDependenciesResponse> {
+    const response: AxiosResponse<UpsertDependenciesResponse> =
+      await this.api.post('/api/dependencies', dependencies);
+    return response.data;
+  }
+}
+
+export const apiClient = new ApiClient();
+export default apiClient;
