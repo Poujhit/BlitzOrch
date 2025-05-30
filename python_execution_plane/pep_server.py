@@ -8,8 +8,9 @@ import subprocess
 import sys
 import tempfile
 import traceback
+import requests
 from pathlib import Path
-from typing import Dict, Any, Tuple, Optional, List  # For type hints
+from typing import Tuple, Optional   # For type hints
 
 import grpc
 import pep_pb2
@@ -27,6 +28,13 @@ DEFAULT_EXECUTION_TIMEOUT_SECONDS = int(
     os.getenv("PEP_DEFAULT_EXECUTION_TIMEOUT_SECONDS", "300"))
 LOG_LEVEL_STR = os.getenv("PEP_LOG_LEVEL", "INFO").upper()
 
+# Dependency installation configuration
+INSTALL_DEPENDENCIES = os.getenv(
+    "INSTALL_DEPENDENCIES", "false").lower() == "true"
+ORCHESTRATOR_DEPS_ENDPOINT = os.getenv(
+    "ORCHESTRATOR_DEPS_ENDPOINT", "http://localhost:8080/api/dependencies")
+
+
 # Setup logging
 log_level = getattr(logging, LOG_LEVEL_STR, logging.INFO)
 logging.basicConfig(
@@ -40,6 +48,124 @@ process_pool = concurrent.futures.ProcessPoolExecutor(
 # These should ideally be configurable per task type or globally
 DEFAULT_SUBPROCESS_CPU_LIMIT_SECONDS = 280  # Slightly less than total timeout
 DEFAULT_SUBPROCESS_MEM_LIMIT_BYTES = 512 * 1024 * 1024  # 512 MB
+
+
+def install_system_dependencies():
+    """Install system-wide Python dependencies from the orchestrator."""
+    if not INSTALL_DEPENDENCIES:
+        logger.info("Dependency installation disabled. Skipping...")
+        return
+
+    logger.info("Installing system dependencies from orchestrator...")
+
+    try:
+        # Fetch dependencies from orchestrator
+        response = requests.get(ORCHESTRATOR_DEPS_ENDPOINT, timeout=30)
+        response.raise_for_status()
+
+        deps_data = response.json()
+        dependencies = deps_data.get("dependencies", [])
+        print(dependencies)
+
+        if not dependencies:
+            logger.info("No dependencies to install.")
+            return
+
+        logger.info(f"Found {len(dependencies)} dependencies to install.")
+
+        # Install each dependency
+        for dep in dependencies:
+            install_dependency(dep)
+
+        logger.info("All dependencies installed successfully.")
+
+    except requests.exceptions.RequestException as e:
+        logger.error(f"Failed to fetch dependencies from orchestrator: {e}")
+        logger.error("Continuing without installing dependencies...")
+    except Exception as e:
+        logger.error(f"Unexpected error during dependency installation: {e}")
+        logger.error("Continuing without installing dependencies...")
+
+
+def install_dependency(dep_info):
+    """Install a single Python dependency."""
+    name = dep_info.get("name", "")
+    version = dep_info.get("version", "")
+    source = dep_info.get("source", "")
+    username = dep_info.get("username", "")
+    password = dep_info.get("password", "")
+
+    if not name:
+        logger.warning(f"Skipping dependency with empty name: {dep_info}")
+        return
+
+    # Build pip install command
+    pip_cmd = [sys.executable, "-m", "pip", "install"]
+
+    # Handle version specification
+    if version:
+        package_spec = f"{name}{version}"
+    else:
+        package_spec = name
+
+    # Handle custom source with authentication
+    if source and source != "pypi":
+        if username and password:
+            # Construct authenticated URL
+            if source.startswith("http://"):
+                auth_source = source.replace(
+                    "http://", f"http://{username}:{password}@")
+            elif source.startswith("https://"):
+                auth_source = source.replace(
+                    "https://", f"https://{username}:{password}@")
+            else:
+                # Assume https if no protocol specified
+                auth_source = f"https://{username}:{password}@{source}"
+
+            pip_cmd.extend(["--index-url", auth_source])
+            logger.info(
+                f"Installing dependency with authenticated source: {name} from {source}")
+        else:
+            # No authentication
+            pip_cmd.extend(["--index-url", source])
+            logger.info(
+                f"Installing dependency from custom source: {name} from {source}")
+    else:
+        logger.info(f"Installing dependency from PyPI: {name}")
+
+    pip_cmd.append(package_spec)
+
+    # Log command without sensitive info
+    safe_cmd = [c for c in pip_cmd]
+    for i, arg in enumerate(safe_cmd):
+        if username and password and f"{username}:{password}" in arg:
+            safe_cmd[i] = arg.replace(f"{username}:{password}", "***:***")
+
+    logger.info(f"Installing dependency: {' '.join(safe_cmd)}")
+
+    try:
+        result = subprocess.run(
+            pip_cmd,
+            capture_output=True,
+            text=True,
+            timeout=600  # 10 minute timeout for installation
+        )
+
+        if result.returncode == 0:
+            logger.info(f"Successfully installed {package_spec}")
+        else:
+            # Log error without sensitive info
+            error_msg = result.stderr
+            if username and password:
+                error_msg = error_msg.replace(
+                    f"{username}:{password}", "***:***")
+            logger.error(
+                f"Failed to install {package_spec}. Error: {error_msg}")
+
+    except subprocess.TimeoutExpired:
+        logger.error(f"Installation of {package_spec} timed out")
+    except Exception as e:
+        logger.error(f"Error installing {package_spec}: {e}")
 
 
 def set_subprocess_resource_limits():
@@ -87,6 +213,59 @@ def _get_task_io_path(base_path: Path, user_id: str, workflow_id: str, task_id: 
         raise PermissionError(
             f"Path traversal attempt detected. Target path: {task_specific_io_path}")
     return task_specific_io_path
+
+
+def _extract_json_output(stdout_data: str) -> Optional[str]:
+    """
+    Extract the last valid JSON line from stdout that contains the output.
+
+    The runner script produces output like:
+    inputs_dict {'url': 'https://api.example.com'}
+    result {'users': [...], 'count': 10}
+    {"output": {"users": [...], "count": 10}}
+
+    We need to find and return only the last line that's valid JSON with "output" key.
+    """
+    if not stdout_data.strip():
+        return None
+
+    # Step 1: Split stdout into individual lines
+    lines = stdout_data.strip().split('\n')
+
+    # Step 2: Search backwards through lines to find the JSON output
+    # Look for the last line that contains valid JSON with "output" key
+    for line in reversed(lines):
+        line = line.strip()
+        if not line:
+            continue  # Skip empty lines
+
+        try:
+            # Try to parse this line as JSON
+            parsed = json.loads(line)
+            # Check if it's a dict with "output" key (our expected format)
+            if isinstance(parsed, dict) and "output" in parsed:
+                print(f"🎯 Found JSON output line: {line}")
+                return line
+        except json.JSONDecodeError:
+            # This line isn't valid JSON, continue searching
+            continue
+
+    # Step 3: Fallback - if no "output" key found, try to find any valid JSON line
+    print("⚠️  No 'output' key found, looking for any valid JSON...")
+    for line in reversed(lines):
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            json.loads(line)  # Just check if it's valid JSON
+            print(f"📄 Found fallback JSON line: {line}")
+            return line
+        except json.JSONDecodeError:
+            continue
+
+    # Step 4: No valid JSON found at all
+    print(f"❌ No valid JSON found in stdout: {stdout_data[:200]}...")
+    return None
 
 
 def _execute_code_in_subprocess(
@@ -179,6 +358,10 @@ if __name__ == "__main__":
         logger.debug(
             f"Executing command in {task_io_path}: {' '.join(shlex.quote(c) for c in command)}")
 
+        print(
+            f"🔧 PEP: Executing Python task '{function_name}' in {task_io_path}")
+        print(f"📝 Command: {' '.join(shlex.quote(c) for c in command)}")
+
         process = subprocess.Popen(
             command,
             stdout=subprocess.PIPE,
@@ -191,14 +374,29 @@ if __name__ == "__main__":
 
         stdout_data, stderr_data = process.communicate(timeout=timeout_seconds)
 
+        print("=" * 60)
+        print(f"🚀 RUNNER SCRIPT OUTPUT for {function_name}")
+        print("=" * 60)
+        print("📤 STDOUT:")
+        print(stdout_data)
+        print("📥 STDERR:")
+        print(stderr_data)
+        print("=" * 60)
+
         if process.returncode == 0:
             try:
-                output_json = json.loads(stdout_data)
+                # Extract the last valid JSON line instead of parsing entire stdout
+                json_line = _extract_json_output(stdout_data)
+                if json_line is None:
+                    err_msg = f"No valid JSON output found in stdout. Stdout: {stdout_data[:500]}"
+                    return None, err_msg, stdout_data, stderr_data, pep_pb2.Status.FAILED
+
+                output_json = json.loads(json_line)
                 # The Python func returns a dict, which is json.dumps'd by runner.
                 # The gRPC spec says OutputJsonStr should be a string. So, re-dump.
                 return json.dumps(output_json.get("output")), None, stdout_data, stderr_data, pep_pb2.Status.COMPLETED
             except json.JSONDecodeError as e:
-                err_msg = f"Failed to parse JSON output from script: {e}. Stdout: {stdout_data[:500]}"
+                err_msg = f"Failed to parse JSON output from script: {e}. Extracted line: {json_line}. Stdout: {stdout_data[:500]}"
                 return None, err_msg, stdout_data, stderr_data, pep_pb2.Status.FAILED
         else:
             # Attempt to parse structured error from stderr
@@ -300,6 +498,10 @@ class PythonExecutionServiceImpl(pep_pb2_grpc.PythonExecutionServiceServicer):
 
 
 async def serve():
+    # Install system dependencies before starting the server
+    install_system_dependencies()
+    print("here again")
+
     if not ALLOWED_BASE_IO_PATH.exists():
         logger.info(
             f"Base I/O path {ALLOWED_BASE_IO_PATH} does not exist. Creating it.")
