@@ -2,9 +2,11 @@ package types
 
 // PipPackage defines a Python package requirement.
 type PipPackage struct {
-	Name    string `json:"name"`
-	Version string `json:"version,omitempty"` // Optional version (e.g., "==1.0.0")
-	Source  string `json:"source,omitempty"`  // e.g., "pypi", "https://my.pypi.server/simple"
+	Name     string `json:"name"`
+	Version  string `json:"version,omitempty"`  // Optional version (e.g., "==1.0.0")
+	Source   string `json:"source,omitempty"`   // e.g., "pypi", "https://my.pypi.server/simple"
+	Username string `json:"username,omitempty"` // Username for private PyPI server authentication
+	Password string `json:"password,omitempty"` // Password for private PyPI server authentication
 }
 
 // --- Workflow Definition Messages (for API payload) ---
@@ -46,6 +48,19 @@ type TriggerWorkflowResponse struct {
 	InstanceID string `json:"instance_id"`
 	Success    bool   `json:"success"`
 	Message    string `json:"message"`
+}
+
+// ExecuteWorkflowResponse is returned when executing a workflow synchronously
+type ExecuteWorkflowResponse struct {
+	InstanceID    string                 `json:"instance_id"`
+	WorkflowID    string                 `json:"workflow_id"`
+	Success       bool                   `json:"success"`
+	Status        string                 `json:"status"`        // COMPLETED or FAILED
+	TaskOutputs   map[string]interface{} `json:"task_outputs"`  // Task outputs from successful tasks
+	TaskStatuses  map[string]TaskStatus  `json:"task_statuses"` // Detailed status of all tasks
+	ErrorMessage  string                 `json:"error_message,omitempty"`
+	ExecutionTime int64                  `json:"execution_time_seconds"` // Total execution time in seconds
+	HistoricalLog string                 `json:"historical_log"`
 }
 
 type GetWorkflowStatusRequest struct {

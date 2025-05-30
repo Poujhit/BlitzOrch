@@ -322,6 +322,11 @@ func (m *Manager) GetTaskCode(ctx context.Context, workflowID, taskIDInWorkflow 
 	return code, nil
 }
 
+// GetDB returns the underlying GORM database connection
+func (m *Manager) GetDB() *gorm.DB {
+	return m.db
+}
+
 // Close closes the GORM database connection.
 func (m *Manager) Close() error {
 	sqlDB, err := m.db.DB()

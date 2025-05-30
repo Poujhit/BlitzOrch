@@ -9,6 +9,7 @@ import (
 	"syscall"
 	"time"
 
+	"BlitzOrch/internal/core/dependency_manager"
 	"BlitzOrch/internal/core/workflow_manager"
 	"BlitzOrch/internal/logging"
 	"BlitzOrch/internal/state_manager"
@@ -18,8 +19,8 @@ import (
 )
 
 // StartHTTPServer initializes and starts the HTTP server.
-func StartHTTPServer(port int, wm *workflow_manager.Manager, stm *state_manager.Manager) error {
-	handler := NewAPIHandler(wm, stm)
+func StartHTTPServer(port int, wm *workflow_manager.Manager, stm *state_manager.Manager, dm *dependency_manager.Manager) error {
+	handler := NewAPIHandler(wm, stm, dm)
 	router := chi.NewRouter() // Use chi.NewRouter()
 
 	router.Use(middleware.RequestID)
@@ -31,6 +32,7 @@ func StartHTTPServer(port int, wm *workflow_manager.Manager, stm *state_manager.
 	// Public routes (no authentication required)
 	router.Post("/auth/register", handler.Register)
 	router.Post("/auth/login", handler.Login)
+	router.Get("/api/dependencies", handler.GetDependencies)
 
 	// Health check endpoint
 	router.Get("/health", func(w http.ResponseWriter, r *http.Request) {
@@ -46,6 +48,9 @@ func StartHTTPServer(port int, wm *workflow_manager.Manager, stm *state_manager.
 		r.Get("/workflows/{workflow_id}", handler.GetWorkflowByID)
 		r.Post("/workflows/{workflow_id}/trigger", handler.TriggerWorkflow)
 		r.Get("/instances/{instance_id}/status", handler.GetWorkflowStatus)
+
+		// Dependency management routes
+		r.Post("/api/dependencies", handler.UpsertDependencies)
 	})
 
 	serverAddr := fmt.Sprintf(":%d", port)

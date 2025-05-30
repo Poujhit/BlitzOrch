@@ -4,6 +4,7 @@ import (
 	"BlitzOrch/internal/api/http"
 	"BlitzOrch/internal/config"
 	"BlitzOrch/internal/core/agent_hook"
+	"BlitzOrch/internal/core/dependency_manager"
 	"BlitzOrch/internal/core/execution_coordinator"
 	"BlitzOrch/internal/core/workflow_manager"
 	"BlitzOrch/internal/logging"
@@ -35,6 +36,14 @@ func main() {
 	}()
 	logging.Info("Workflow Manager initialized.")
 
+	// Initialize Dependency Manager using the same database connection
+	dm, err := dependency_manager.NewManager(wm.GetDB())
+	if err != nil {
+		logging.Fatal("Failed to initialize Dependency Manager", err)
+		os.Exit(1)
+	}
+	logging.Info("Dependency Manager initialized.")
+
 	ah := agent_hook.NewSimpleAgentHook()
 	logging.Info("Agent Hook (Simple) initialized.")
 
@@ -55,8 +64,8 @@ func main() {
 	stm.SetExecutionCoordinator(ec)
 	logging.Info("State Manager: Execution Coordinator has been set and fully initialized")
 
-	// --- Start HTTP Server (passing WM as dependency) ---
-	if err := http.StartHTTPServer(cfg.HTTPServerPort, wm, stm); err != nil {
+	// --- Start HTTP Server (passing WM, STM, and DM as dependencies) ---
+	if err := http.StartHTTPServer(cfg.HTTPServerPort, wm, stm, dm); err != nil {
 		logging.Fatal("Failed to start HTTP server", err)
 		os.Exit(1)
 	}

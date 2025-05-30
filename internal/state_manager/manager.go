@@ -169,6 +169,69 @@ func (sm *Manager) GetWorkflowInstanceStatus(ctx context.Context, instanceID str
 	return resp, nil
 }
 
+// WaitForWorkflowCompletion waits for a workflow instance to complete and returns the results
+func (sm *Manager) WaitForWorkflowCompletion(ctx context.Context, instanceID string, timeoutSeconds int) (*types.ExecuteWorkflowResponse, error) {
+	sm.instancesMu.RLock()
+	instance, exists := sm.instances[instanceID]
+	sm.instancesMu.RUnlock()
+
+	if !exists {
+		return nil, fmt.Errorf("workflow instance '%s' not found", instanceID)
+	}
+
+	startTime := time.Now()
+	timeout := time.Duration(timeoutSeconds) * time.Second
+	ticker := time.NewTicker(10 * time.Millisecond) // Check every 10ms
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return nil, fmt.Errorf("context cancelled while waiting for workflow completion")
+		case <-time.After(timeout):
+			return nil, fmt.Errorf("timeout waiting for workflow '%s' to complete after %d seconds", instanceID, timeoutSeconds)
+		case <-ticker.C:
+			instance.Mu.RLock()
+			status := instance.Status
+			instance.Mu.RUnlock()
+
+			// Check if workflow is in a terminal state
+			if status == types.InstanceStatusCompleted || status == types.InstanceStatusFailed {
+				// Workflow completed, collect results
+				instance.Mu.RLock()
+				defer instance.Mu.RUnlock()
+
+				apiTaskStatuses := make(map[string]types.TaskStatus)
+				taskOutputs := make(map[string]interface{})
+
+				for taskID, taskInstance := range instance.Tasks {
+					apiTaskStatuses[taskID] = taskInstance.ToAPITaskStatus()
+					if taskInstance.Output != nil {
+						taskOutputs[taskID] = taskInstance.Output
+					}
+				}
+
+				executionTime := time.Since(startTime).Seconds()
+				success := (status == types.InstanceStatusCompleted)
+
+				resp := &types.ExecuteWorkflowResponse{
+					InstanceID:    instance.InstanceID,
+					WorkflowID:    instance.WorkflowID,
+					Success:       success,
+					Status:        string(status),
+					TaskOutputs:   taskOutputs,
+					TaskStatuses:  apiTaskStatuses,
+					ErrorMessage:  instance.ErrorMessage,
+					ExecutionTime: int64(executionTime),
+					HistoricalLog: fmt.Sprintf("UserID: %s\nEvents:\n%s", instance.UserID, strings.Join(instance.EventLog, "\n")),
+				}
+
+				return resp, nil
+			}
+		}
+	}
+}
+
 // UpdateTaskStatus is called by the Execution Coordinator
 func (sm *Manager) UpdateTaskStatus(ctx context.Context, instanceID, taskID string, newStatus types.TaskInstanceStatus, message string, output interface{}) error {
 	sm.instancesMu.RLock()

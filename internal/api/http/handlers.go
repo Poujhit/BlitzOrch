@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"time"
 
+	"BlitzOrch/internal/core/dependency_manager"
 	"BlitzOrch/internal/core/types"
 	"BlitzOrch/internal/core/workflow_manager"
 	"BlitzOrch/internal/logging"
@@ -18,15 +18,17 @@ import (
 // APIHandler holds the dependencies for API methods
 type APIHandler struct {
 	// Add dependencies here as core services are built, e.g.:
-	WorkflowManager *workflow_manager.Manager
-	StateManager    *state_manager.Manager
+	WorkflowManager   *workflow_manager.Manager
+	StateManager      *state_manager.Manager
+	DependencyManager *dependency_manager.Manager
 }
 
 // NewAPIHandler creates a new APIHandler instance
-func NewAPIHandler(wm *workflow_manager.Manager, sm *state_manager.Manager) *APIHandler {
+func NewAPIHandler(wm *workflow_manager.Manager, sm *state_manager.Manager, dm *dependency_manager.Manager) *APIHandler {
 	return &APIHandler{
-		WorkflowManager: wm,
-		StateManager:    sm,
+		WorkflowManager:   wm,
+		StateManager:      sm,
+		DependencyManager: dm,
 	}
 }
 
@@ -157,6 +159,7 @@ func (h *APIHandler) TriggerWorkflow(w http.ResponseWriter, r *http.Request) {
 	// Set UserID from JWT token (override any value in request)
 	userID := fmt.Sprintf("%d", claims.UserID)
 
+	// Create and start the workflow instance
 	instance, err := h.StateManager.CreateWorkflowInstance(r.Context(), workflowID, userID, req.InitialContext)
 	if err != nil {
 		// Determine appropriate error code based on err from StateManager
@@ -173,18 +176,29 @@ func (h *APIHandler) TriggerWorkflow(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	resp := types.TriggerWorkflowResponse{
-		InstanceID: instance.InstanceID,
-		Success:    true,
-		Message:    fmt.Sprintf("Workflow instance '%s' created and queued successfully.", instance.InstanceID),
+	logging.LogInfo("Workflow instance '%s' created for %s, waiting for completion...", instance.InstanceID, workflowID)
+
+	// Wait for the workflow to complete (with a 10 minute timeout)
+	result, err := h.StateManager.WaitForWorkflowCompletion(r.Context(), instance.InstanceID, 600)
+	if err != nil {
+		logging.LogError("Workflow execution failed or timed out for instance %s: %v", instance.InstanceID, err)
+		http.Error(w, fmt.Sprintf("Workflow execution failed: %v", err), http.StatusInternalServerError)
+		return
 	}
 
+	// Return the complete workflow results
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusAccepted) // 202 Accepted is more appropriate for async operations
-	if err := json.NewEncoder(w).Encode(resp); err != nil {
+	if result.Success {
+		w.WriteHeader(http.StatusOK) // 200 OK for successful completion
+	} else {
+		w.WriteHeader(http.StatusUnprocessableEntity) // 422 for workflow that ran but failed
+	}
+
+	if err := json.NewEncoder(w).Encode(result); err != nil {
 		logging.LogError("Failed to encode TriggerWorkflow response for instance %s: %v", instance.InstanceID, err)
 	}
-	logging.LogInfo("TriggerWorkflow for %s (instance %s) completed successfully by user %s.", workflowID, instance.InstanceID, claims.Username)
+
+	logging.LogInfo("TriggerWorkflow for %s (instance %s) completed with status %s by user %s.", workflowID, instance.InstanceID, result.Status, claims.Username)
 }
 
 // GetWorkflowStatus handles the GET /instances/{instance_id}/status endpoint
@@ -192,47 +206,28 @@ func (h *APIHandler) GetWorkflowStatus(w http.ResponseWriter, r *http.Request) {
 	instanceID := chi.URLParam(r, "instance_id") // Use chi.URLParam
 	logging.Info(fmt.Sprintf("Received GetWorkflowStatus request for instance: %s", instanceID))
 
-	// --- Placeholder logic for the API layer ---
 	if instanceID == "" {
 		http.Error(w, "Instance ID cannot be empty", http.StatusBadRequest)
 		return
 	}
 
-	// Mock data for demonstration
-	mockTaskStatuses := map[string]types.TaskStatus{
-		"fetch_data": {
-			Status:        "COMPLETED",
-			Message:       "Data fetched successfully",
-			Outputs:       map[string]string{"raw_data_file": "/tmp/raw.csv"},
-			StartTimeUnix: time.Now().Add(-5 * time.Minute).Unix(),
-			EndTimeUnix:   time.Now().Add(-4 * time.Minute).Unix(),
-		},
-		"clean_data": {
-			Status:        "RUNNING",
-			Message:       "Cleaning in progress",
-			Outputs:       map[string]string{},
-			StartTimeUnix: time.Now().Add(-3 * time.Minute).Unix(),
-			EndTimeUnix:   0, // Still running
-		},
-		"analyze_data_placeholder": { // Mock agentic task
-			Status:        "PENDING",
-			Message:       "Waiting for cleaning to complete",
-			Outputs:       map[string]string{},
-			StartTimeUnix: 0,
-			EndTimeUnix:   0,
-		},
-	}
-
-	resp := types.GetWorkflowStatusResponse{
-		InstanceID:    instanceID,
-		WorkflowID:    "mock-workflow-id-123", // Dummy workflow ID
-		CurrentStatus: "RUNNING",              // Dummy status
-		TaskStatuses:  mockTaskStatuses,
-		HistoricalLog: "Workflow instance started.\nTask 'fetch_data' completed.\nTask 'clean_data' started.",
+	// Use the real StateManager implementation
+	resp, err := h.StateManager.GetWorkflowInstanceStatus(r.Context(), instanceID)
+	if err != nil {
+		logging.LogError("Failed to get workflow status for instance %s: %v", instanceID, err)
+		if err.Error() == fmt.Sprintf("workflow instance '%s' not found", instanceID) {
+			http.Error(w, err.Error(), http.StatusNotFound)
+		} else {
+			http.Error(w, fmt.Sprintf("Failed to get workflow status: %v", err), http.StatusInternalServerError)
+		}
+		return
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(resp)
+	w.WriteHeader(http.StatusOK)
+	if err := json.NewEncoder(w).Encode(resp); err != nil {
+		logging.LogError("Failed to encode GetWorkflowStatus response for instance %s: %v", instanceID, err)
+	}
 	logging.Info(fmt.Sprintf("GetWorkflowStatus for %s completed", instanceID))
 }
 
@@ -317,4 +312,89 @@ func (h *APIHandler) Login(w http.ResponseWriter, r *http.Request) {
 		logging.LogError("Failed to encode Login response: %v", err)
 	}
 	logging.LogInfo("User '%s' logged in successfully", user.Username)
+}
+
+// UpsertDependencies handles the POST /api/dependencies endpoint
+func (h *APIHandler) UpsertDependencies(w http.ResponseWriter, r *http.Request) {
+	logging.LogInfo("Received UpsertDependencies request")
+
+	var req types.UpsertDependenciesRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		logging.LogError("Failed to decode upsert dependencies request body: %v", err)
+		http.Error(w, "Invalid request payload: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	defer r.Body.Close()
+
+	// Validate dependencies
+	if len(req.Dependencies) == 0 {
+		logging.LogError("UpsertDependencies failed: No dependencies provided")
+		http.Error(w, "No dependencies provided", http.StatusBadRequest)
+		return
+	}
+
+	for i, dep := range req.Dependencies {
+		if dep.Name == "" {
+			logging.LogError("UpsertDependencies failed: Dependency at index %d has empty name", i)
+			http.Error(w, fmt.Sprintf("Dependency at index %d has empty name", i), http.StatusBadRequest)
+			return
+		}
+	}
+
+	// Get user from JWT token (if authentication is required)
+	claims, ok := GetUserFromContext(r.Context())
+	if !ok {
+		logging.LogError("UpsertDependencies failed: Unable to get user from context")
+		http.Error(w, "Authentication error", http.StatusUnauthorized)
+		return
+	}
+
+	// Check if restart is already in progress
+	if h.DependencyManager.IsRestartInProgress() {
+		logging.LogError("UpsertDependencies failed: PEP server restart already in progress")
+		http.Error(w, "PEP server restart already in progress, please wait", http.StatusConflict)
+		return
+	}
+
+	// Upsert dependencies and trigger restart
+	err := h.DependencyManager.UpsertDependencies(r.Context(), req.Dependencies)
+	if err != nil {
+		logging.LogError("Failed to upsert dependencies: %v", err)
+		http.Error(w, fmt.Sprintf("Failed to upsert dependencies: %v", err), http.StatusInternalServerError)
+		return
+	}
+
+	resp := types.UpsertDependenciesResponse{
+		Success:          true,
+		Message:          "Dependencies updated successfully. PEP server restart initiated.",
+		DependencyCount:  len(req.Dependencies),
+		RestartTriggered: true,
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	if err := json.NewEncoder(w).Encode(resp); err != nil {
+		logging.LogError("Failed to encode UpsertDependencies response: %v", err)
+	}
+	logging.LogInfo("UpsertDependencies completed successfully by user %s. %d dependencies updated.", claims.Username, len(req.Dependencies))
+}
+
+// GetDependencies handles the GET /api/dependencies endpoint
+func (h *APIHandler) GetDependencies(w http.ResponseWriter, r *http.Request) {
+	logging.LogInfo("Received GetDependencies request")
+
+	// Get current dependencies
+	dependencies := h.DependencyManager.GetDependencies()
+
+	resp := types.GetDependenciesResponse{
+		Dependencies: dependencies,
+		Count:        len(dependencies),
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	if err := json.NewEncoder(w).Encode(resp); err != nil {
+		logging.LogError("Failed to encode GetDependencies response: %v", err)
+	}
+	logging.LogInfo("GetDependencies completed successfully. Returned %d dependencies.", len(dependencies))
 }
