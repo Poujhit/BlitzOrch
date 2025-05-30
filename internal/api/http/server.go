@@ -28,6 +28,7 @@ func StartHTTPServer(port int, wm *workflow_manager.Manager, stm *state_manager.
 	router.Use(middleware.Logger)
 	router.Use(middleware.Recoverer)
 	router.Use(middleware.Timeout(2260 * time.Second))
+	router.Use(CORSMiddleware()) // Add CORS middleware
 
 	// Public routes (no authentication required)
 	router.Post("/auth/register", handler.Register)
