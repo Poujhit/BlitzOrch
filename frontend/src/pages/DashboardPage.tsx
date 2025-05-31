@@ -1,6 +1,5 @@
-import React from 'react';
 import { useQuery } from 'react-query';
-import { Activity, Server, Workflow, Play } from 'lucide-react';
+import { Activity, Server, Workflow, Play, CheckCircle, AlertCircle } from 'lucide-react';
 import apiClient from '@/lib/api';
 import { cn } from '@/lib/utils';
 
@@ -9,9 +8,47 @@ export default function DashboardPage() {
     'health',
     () => apiClient.health(),
     {
-      refetchInterval: 30000, // Check health every 30 seconds
+      refetchInterval: 120000, // Check health every 2 mins
     }
   );
+
+  const { data: pepStatus, isLoading: pepLoading } = useQuery(
+    'pep-status',
+    () => apiClient.getPEPStatus(),
+    {
+      refetchInterval: 30000, // Check every 30 seconds
+      retry: 2,
+    }
+  );
+
+  const getPEPStatusInfo = () => {
+    if (pepLoading) {
+      return {
+        value: 'Checking...',
+        icon: Server,
+        color: 'text-yellow-600',
+        bgColor: 'bg-yellow-100',
+      };
+    }
+
+    if (!pepStatus || !pepStatus.online) {
+      return {
+        value: 'Offline',
+        icon: AlertCircle,
+        color: 'text-red-600',
+        bgColor: 'bg-red-100',
+      };
+    }
+
+    return {
+      value: 'Online',
+      icon: CheckCircle,
+      color: 'text-green-600',
+      bgColor: 'bg-green-100',
+    };
+  };
+
+  const pepInfo = getPEPStatusInfo();
 
   const stats = [
     {
@@ -20,6 +57,13 @@ export default function DashboardPage() {
       icon: Server,
       color: health?.status === 'OK' ? 'text-green-600' : 'text-gray-400',
       bgColor: health?.status === 'OK' ? 'bg-green-100' : 'bg-gray-100',
+    },
+    {
+      name: 'Python Execution Plane',
+      value: pepInfo.value,
+      icon: pepInfo.icon,
+      color: pepInfo.color,
+      bgColor: pepInfo.bgColor,
     },
     {
       name: 'Workflows',
@@ -54,30 +98,62 @@ export default function DashboardPage() {
       </div>
 
       {/* Stats grid */}
-      <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
-        {stats.map((stat) => {
-          const Icon = stat.icon;
-          return (
-            <div
-              key={stat.name}
-              className="relative bg-white pt-5 px-4 pb-12 sm:pt-6 sm:px-6 shadow rounded-lg overflow-hidden"
-            >
-              <div>
-                <div className={cn('absolute p-3 rounded-md', stat.bgColor)}>
-                  <Icon className={cn('h-6 w-6', stat.color)} />
+      <div className="space-y-5">
+        {/* Top row - 3 tiles */}
+        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          {stats.slice(0, 3).map((stat) => {
+            const Icon = stat.icon;
+            return (
+              <div
+                key={stat.name}
+                className="relative bg-white pt-5 px-4 pb-12 sm:pt-6 sm:px-6 shadow rounded-lg overflow-hidden"
+              >
+                <div>
+                  <div className={cn('absolute p-3 rounded-md', stat.bgColor)}>
+                    <Icon className={cn('h-6 w-6', stat.color)} />
+                  </div>
+                  <p className="ml-16 text-sm font-medium text-gray-500 truncate" title={stat.name}>
+                    {stat.name}
+                  </p>
                 </div>
-                <p className="ml-16 text-sm font-medium text-gray-500 truncate">
-                  {stat.name}
-                </p>
+                <div className="ml-16 pb-6 flex items-baseline">
+                  <p className="text-2xl font-semibold text-gray-900">
+                    {stat.value}
+                  </p>
+                </div>
               </div>
-              <div className="ml-16 pb-6 flex items-baseline">
-                <p className="text-2xl font-semibold text-gray-900">
-                  {stat.value}
-                </p>
-              </div>
-            </div>
-          );
-        })}
+            );
+          })}
+        </div>
+
+        {/* Bottom row - 2 tiles centered */}
+        <div className="flex justify-center">
+          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 max-w-2xl w-full">
+            {stats.slice(3, 5).map((stat) => {
+              const Icon = stat.icon;
+              return (
+                <div
+                  key={stat.name}
+                  className="relative bg-white pt-5 px-4 pb-12 sm:pt-6 sm:px-6 shadow rounded-lg overflow-hidden"
+                >
+                  <div>
+                    <div className={cn('absolute p-3 rounded-md', stat.bgColor)}>
+                      <Icon className={cn('h-6 w-6', stat.color)} />
+                    </div>
+                    <p className="ml-16 text-sm font-medium text-gray-500 truncate" title={stat.name}>
+                      {stat.name}
+                    </p>
+                  </div>
+                  <div className="ml-16 pb-6 flex items-baseline">
+                    <p className="text-2xl font-semibold text-gray-900">
+                      {stat.value}
+                    </p>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
       </div>
 
       {/* Quick actions */}

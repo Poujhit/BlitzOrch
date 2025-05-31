@@ -14,6 +14,7 @@ import type {
   UpsertDependenciesResponse,
   GetDependenciesResponse,
   HealthResponse,
+  PEPStatusResponse,
 } from '@/types/api';
 
 class ApiClient {
@@ -39,8 +40,9 @@ class ApiClient {
       (response) => response,
       (error) => {
         if (error.response?.status === 401) {
-          this.clearToken();
-          window.location.href = '/login';
+          this.clearAllAuthData();
+          // Don't automatically redirect - let the auth context handle it
+          // window.location.href = '/login';
         }
         return Promise.reject(error);
       }
@@ -58,6 +60,11 @@ class ApiClient {
 
   clearToken(): void {
     Cookies.remove('auth_token');
+  }
+
+  clearAllAuthData(): void {
+    this.clearToken();
+    localStorage.removeItem('auth_user');
   }
 
   isAuthenticated(): boolean {
@@ -85,13 +92,21 @@ class ApiClient {
   }
 
   async logout(): Promise<void> {
-    this.clearToken();
+    this.clearAllAuthData();
   }
 
   // Health check
   async health(): Promise<HealthResponse> {
     const response: AxiosResponse<HealthResponse> = await this.api.get(
       '/health'
+    );
+    return response.data;
+  }
+
+  // Python Execution Plane status
+  async getPEPStatus(): Promise<PEPStatusResponse> {
+    const response: AxiosResponse<PEPStatusResponse> = await this.api.get(
+      '/pep/status'
     );
     return response.data;
   }

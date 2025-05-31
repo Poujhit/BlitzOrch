@@ -25,26 +25,79 @@ interface AuthProviderProps {
   children: ReactNode;
 }
 
+// Helper functions for user data storage
+const USER_STORAGE_KEY = 'auth_user';
+
+interface StoredUserData {
+  user: User;
+  expiry: number;
+}
+
+const storeUser = (user: User): void => {
+  const expiry = Date.now() + (24 * 60 * 60 * 1000); // 24 hours from now (matching cookie expiry)
+  const data: StoredUserData = { user, expiry };
+  localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(data));
+};
+
+const getStoredUser = (): User | null => {
+  try {
+    const stored = localStorage.getItem(USER_STORAGE_KEY);
+    if (!stored) return null;
+
+    const data: StoredUserData = JSON.parse(stored);
+
+    // Check if data has expired
+    if (Date.now() > data.expiry) {
+      clearStoredUser();
+      return null;
+    }
+
+    return data.user;
+  } catch (error) {
+    console.error('Error parsing stored user:', error);
+    clearStoredUser();
+    return null;
+  }
+};
+
+const clearStoredUser = (): void => {
+  localStorage.removeItem(USER_STORAGE_KEY);
+};
+
 export function AuthProvider({ children }: AuthProviderProps) {
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
-  const isAuthenticated = !!user && apiClient.isAuthenticated();
+  const isAuthenticated = isLoading ? false : (!!user && apiClient.isAuthenticated());
 
   useEffect(() => {
     // Check if user is authenticated on app start
     const checkAuth = async () => {
       if (apiClient.isAuthenticated()) {
         try {
-          // We can try to make a test API call to validate the token
+          // Validate the token with a health check
           await apiClient.health();
-          // If the token is valid but we don't have user data,
-          // we'd need to add an endpoint to get current user
-          // For now, we'll just set loading to false
+
+          // If token is valid, get stored user data
+          const storedUser = getStoredUser();
+          if (storedUser) {
+            setUser(storedUser);
+          } else {
+            // Token is valid but no user data stored - this shouldn't happen
+            // Clear the token and redirect to login
+            apiClient.clearAllAuthData();
+            setUser(null);
+          }
         } catch (error) {
-          // Token is invalid, clear it
-          apiClient.clearToken();
+          // Token is invalid, clear everything
+          console.log('Health check failed - clearing auth data');
+          apiClient.clearAllAuthData();
+          setUser(null);
         }
+      } else {
+        // No token, make sure user data is also cleared
+        clearStoredUser();
+        setUser(null);
       }
       setIsLoading(false);
     };
@@ -58,6 +111,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
       const response = await apiClient.login({ username, password });
       if (response.success && response.user) {
         setUser(response.user);
+        storeUser(response.user); // Store user data in localStorage
       } else {
         throw new Error(response.message || 'Login failed');
       }
@@ -72,6 +126,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
       const response = await apiClient.register({ username, email, password });
       if (response.success && response.user) {
         setUser(response.user);
+        storeUser(response.user); // Store user data in localStorage
       } else {
         throw new Error(response.message || 'Registration failed');
       }
@@ -81,7 +136,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
   };
 
   const logout = () => {
-    apiClient.logout();
+    apiClient.clearAllAuthData();
     setUser(null);
   };
 

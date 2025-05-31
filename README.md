@@ -45,8 +45,10 @@ BlitzOrch consists of several core components working together to provide a comp
 
 - **Execution Logs** - Complete stdout/stderr capture from Python tasks
 - **Status Tracking** - Real-time workflow and task status monitoring
+- **PEP Health Monitoring** - Real-time Python Execution Plane connectivity and status checks
 - **Error Handling** - Detailed error messages and stack traces
 - **Historical Logs** - Complete execution history with timestamps
+- **Dashboard Monitoring** - Web-based dashboard with system health overview
 
 ## 🏛️ Component Deep Dive
 
@@ -124,6 +126,7 @@ Coordinates task execution between State Manager and PEP:
 - Task status tracking
 - Error handling and retries
 - Load balancing
+- **PEP Health Monitoring** - Real-time connectivity and status checks
 
 ### 6. Dependency Manager (`internal/core/dependency_manager/`)
 
@@ -299,6 +302,41 @@ GET /instances/{instance_id}/status
 Authorization: Bearer <jwt_token>
 ```
 
+### System Health Monitoring
+
+#### Check Python Execution Plane Status
+
+```http
+GET /pep/status
+```
+
+**Response:**
+
+```json
+{
+  "status": "online",
+  "online": true,
+  "message": "Python Execution Plane is online and responsive"
+}
+```
+
+**Response (when offline):**
+
+```json
+{
+  "status": "offline",
+  "online": false,
+  "message": "Python Execution Plane is offline: PEP unavailable: connection refused"
+}
+```
+
+**Features:**
+
+- Real-time connectivity checks to Python Execution Plane
+- Automatic status monitoring every 30 seconds in the dashboard
+- Detailed error messages when PEP is unreachable
+- Integration with dashboard health monitoring
+
 ## 🚦 Getting Started
 
 ### Prerequisites
@@ -306,6 +344,8 @@ Authorization: Bearer <jwt_token>
 - **Go 1.19+**
 - **Python 3.8+**
 - **SQLite**
+- **Node.js 18+** (for web dashboard)
+- **npm** (for frontend dependencies)
 
 ### Installation
 
@@ -330,7 +370,15 @@ pip install -r requirements.txt
 cd ..
 ```
 
-4. **Build the orchestrator:**
+4. **Install frontend dependencies:**
+
+```bash
+cd frontend
+npm install
+cd ..
+```
+
+5. **Build the orchestrator:**
 
 ```bash
 go build -o orchestrator ./cmd/orchestrator-server
@@ -344,7 +392,22 @@ go build -o orchestrator ./cmd/orchestrator-server
 ./orchestrator
 ```
 
-2. **Register a user:**
+2. **Start the web dashboard (optional):**
+
+```bash
+cd frontend
+npm run dev
+```
+
+The dashboard will be available at `http://localhost:3000` with features including:
+
+- System health monitoring with Python Execution Plane status
+- Real-time status updates every 30 seconds
+- Workflow management interface
+- Dependency management
+- Interactive dashboard with visual status indicators
+
+3. **Register a user:**
 
 ```bash
 curl -X POST "http://localhost:8080/auth/register" \
@@ -356,7 +419,7 @@ curl -X POST "http://localhost:8080/auth/register" \
   }'
 ```
 
-3. **Login and get token:**
+4. **Login and get token:**
 
 ```bash
 curl -X POST "http://localhost:8080/auth/login" \
@@ -367,7 +430,7 @@ curl -X POST "http://localhost:8080/auth/login" \
   }'
 ```
 
-4. **Create a simple workflow:**
+5. **Create a simple workflow:**
 
 ```bash
 curl -X POST "http://localhost:8080/workflows" \
@@ -390,7 +453,7 @@ curl -X POST "http://localhost:8080/workflows" \
   }'
 ```
 
-5. **Execute the workflow:**
+6. **Execute the workflow:**
 
 ```bash
 curl -X POST "http://localhost:8080/workflows/hello-world/trigger" \
@@ -438,7 +501,19 @@ python pep_server.py
 go run ./cmd/orchestrator-server
 ```
 
-This setup allows you to see detailed logs from both components.
+**Terminal 3 - Frontend Dashboard (optional):**
+
+```bash
+cd frontend
+npm run dev
+```
+
+This setup allows you to see detailed logs from all components and provides:
+
+- Real-time Python Execution Plane status monitoring
+- Interactive web dashboard at `http://localhost:3000`
+- Hot reload for frontend development
+- Comprehensive system health monitoring
 
 ## 🔧 Advanced Features
 
@@ -522,6 +597,37 @@ The system provides comprehensive logging at multiple levels:
 - Verify package name and version
 - Check private PyPI credentials
 - Ensure network connectivity
+
+#### "Python Execution Plane is offline"
+
+- Check that PEP server is running (`python python_execution_plane/pep_server.py`)
+- Verify gRPC connection settings (default: `localhost:50051`)
+- Check network connectivity between orchestrator and PEP
+- Use `/pep/status` endpoint or dashboard to monitor PEP health
+- Review PEP server logs for connection errors
+
+### Monitoring System Health
+
+#### Dashboard Health Monitoring
+
+The web dashboard provides real-time monitoring including:
+
+- **System Health** - Overall orchestrator status
+- **Python Execution Plane** - Real-time PEP connectivity (updates every 30 seconds)
+- **API Status** - Backend connectivity status
+- **Visual Indicators** - Color-coded status with detailed messages
+
+#### API Health Checks
+
+Use the following endpoints for programmatic monitoring:
+
+```bash
+# Check orchestrator health
+curl http://localhost:8000/health
+
+# Check Python Execution Plane status
+curl http://localhost:8000/pep/status
+```
 
 ### Debug Mode
 

@@ -172,18 +172,39 @@ func (dm *Manager) stopPEPServer() error {
 
 // startPEPServer starts the PEP server with dependency installation
 func (dm *Manager) startPEPServer() error {
-	// Change to the Python execution plane directory
-	pepDir := "./python_execution_plane"
+	// Try different possible paths for the project root (where run_pep.sh is located)
+	possiblePaths := []string{
+		".",
+		"..",
+		"../..",
+	}
 
-	// Start the PEP server with dependency installation
-	cmd := exec.Command("python3", "pep_server.py")
-	cmd.Dir = pepDir
+	var projectRoot string
+	var found bool
 
-	// Set environment variables for dependency installation
-	cmd.Env = append(os.Environ(),
-		"INSTALL_DEPENDENCIES=true",
-		"ORCHESTRATOR_DEPS_ENDPOINT=http://localhost:8080/api/dependencies",
-	)
+	// Check which path contains the run_pep.sh script
+	for _, path := range possiblePaths {
+		scriptPath := path + "/run_pep.sh"
+		if _, err := os.Stat(scriptPath); err == nil {
+			projectRoot = path
+			found = true
+			break
+		}
+	}
+
+	if !found {
+		return fmt.Errorf("run_pep.sh script not found in any of the expected locations")
+	}
+
+	// Start the PEP server using the bash script
+	cmd := exec.Command("bash", "run_pep.sh")
+	cmd.Dir = projectRoot
+
+	// // Set environment variables for dependency installation
+	// cmd.Env = append(os.Environ(),
+	// 	"INSTALL_DEPENDENCIES=true",
+	// 	"ORCHESTRATOR_DEPS_ENDPOINT=http://localhost:8080/api/dependencies",
+	// )
 
 	// Start the process in the background
 	if err := cmd.Start(); err != nil {
@@ -193,7 +214,7 @@ func (dm *Manager) startPEPServer() error {
 	// Save PID for later cleanup
 	dm.pepProcessPID = cmd.Process.Pid
 
-	logging.LogInfo("Started PEP server with PID %d", dm.pepProcessPID)
+	logging.LogInfo("Started PEP server with PID %d using run_pep.sh from directory %s", dm.pepProcessPID, projectRoot)
 	return nil
 }
 

@@ -64,8 +64,8 @@ func main() {
 	stm.SetExecutionCoordinator(ec)
 	logging.Info("State Manager: Execution Coordinator has been set and fully initialized")
 
-	// --- Start HTTP Server (passing WM, STM, and DM as dependencies) ---
-	if err := http.StartHTTPServer(cfg.HTTPServerPort, wm, stm, dm); err != nil {
+	// --- Start HTTP Server (passing WM, STM, DM, and EC as dependencies) ---
+	if err := http.StartHTTPServer(cfg.HTTPServerPort, wm, stm, dm, ec); err != nil {
 		logging.Fatal("Failed to start HTTP server", err)
 		os.Exit(1)
 	}

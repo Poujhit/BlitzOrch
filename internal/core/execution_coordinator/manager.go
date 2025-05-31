@@ -304,3 +304,52 @@ func (ec *Manager) Shutdown() {
 	}
 	logging.Info("EC: All workers stopped. Execution Coordinator shut down.")
 }
+
+// CheckPEPStatus checks if the Python Execution Plane is reachable and responsive
+func (ec *Manager) CheckPEPStatus(ctx context.Context) (bool, error) {
+	if ec.pepClient == nil {
+		return false, fmt.Errorf("PEP client not initialized")
+	}
+
+	// Create a minimal test request to check connectivity
+	testRequest := &pep_pb.ExecutePythonTaskRequest{
+		TaskId:                  "health_check",
+		InstanceId:              "health_check",
+		FunctionName:            "health_check",
+		PythonCode:              "def health_check(): return {'status': 'ok'}",
+		ResolvedInputsJsonStr:   "{}",
+		GlobalPipPackages:       []*pep_pb.PipPackageInfo{},
+		UserId:                  "system",
+		WorkflowId:              "health_check",
+		ExecutionTimeoutSeconds: 5, // Short timeout for health check
+		AllowedIoPath:           "health_check",
+	}
+
+	// Use a short timeout for the health check
+	checkCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+
+	// Try to make a call to PEP
+	_, err := ec.pepClient.ExecuteTask(checkCtx, testRequest)
+
+	// We don't care about the actual response, just that we can connect
+	// Any response (even error) means PEP is reachable
+	if err != nil {
+		// Check if it's a connection error vs execution error
+		s, ok := status.FromError(err)
+		if ok {
+			switch s.Code() {
+			case codes.Unavailable, codes.DeadlineExceeded:
+				return false, fmt.Errorf("PEP unavailable: %s", s.Message())
+			default:
+				// Other gRPC errors mean PEP is reachable but had an execution issue
+				// This is still considered "healthy" for connectivity purposes
+				return true, nil
+			}
+		}
+		// Non-gRPC errors usually indicate connection issues
+		return false, fmt.Errorf("PEP connection error: %v", err)
+	}
+
+	return true, nil
+}

@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"BlitzOrch/internal/core/dependency_manager"
+	"BlitzOrch/internal/core/execution_coordinator"
 	"BlitzOrch/internal/core/types"
 	"BlitzOrch/internal/core/workflow_manager"
 	"BlitzOrch/internal/logging"
@@ -18,17 +19,19 @@ import (
 // APIHandler holds the dependencies for API methods
 type APIHandler struct {
 	// Add dependencies here as core services are built, e.g.:
-	WorkflowManager   *workflow_manager.Manager
-	StateManager      *state_manager.Manager
-	DependencyManager *dependency_manager.Manager
+	WorkflowManager      *workflow_manager.Manager
+	StateManager         *state_manager.Manager
+	DependencyManager    *dependency_manager.Manager
+	ExecutionCoordinator *execution_coordinator.Manager
 }
 
 // NewAPIHandler creates a new APIHandler instance
-func NewAPIHandler(wm *workflow_manager.Manager, sm *state_manager.Manager, dm *dependency_manager.Manager) *APIHandler {
+func NewAPIHandler(wm *workflow_manager.Manager, sm *state_manager.Manager, dm *dependency_manager.Manager, ec *execution_coordinator.Manager) *APIHandler {
 	return &APIHandler{
-		WorkflowManager:   wm,
-		StateManager:      sm,
-		DependencyManager: dm,
+		WorkflowManager:      wm,
+		StateManager:         sm,
+		DependencyManager:    dm,
+		ExecutionCoordinator: ec,
 	}
 }
 
@@ -397,4 +400,51 @@ func (h *APIHandler) GetDependencies(w http.ResponseWriter, r *http.Request) {
 		logging.LogError("Failed to encode GetDependencies response: %v", err)
 	}
 	logging.LogInfo("GetDependencies completed successfully. Returned %d dependencies.", len(dependencies))
+}
+
+// GetPEPStatus handles the GET /pep/status endpoint
+func (h *APIHandler) GetPEPStatus(w http.ResponseWriter, r *http.Request) {
+	logging.LogInfo("Received GetPEPStatus request")
+
+	if h.ExecutionCoordinator == nil {
+		logging.LogError("GetPEPStatus failed: ExecutionCoordinator not available")
+		http.Error(w, "ExecutionCoordinator not available", http.StatusInternalServerError)
+		return
+	}
+
+	// Check PEP status
+	isOnline, err := h.ExecutionCoordinator.CheckPEPStatus(r.Context())
+
+	var status string
+	var message string
+
+	if isOnline {
+		status = "online"
+		message = "Python Execution Plane is online and responsive"
+	} else {
+		status = "offline"
+		if err != nil {
+			message = fmt.Sprintf("Python Execution Plane is offline: %v", err)
+		} else {
+			message = "Python Execution Plane is offline"
+		}
+	}
+
+	resp := map[string]interface{}{
+		"status":  status,
+		"online":  isOnline,
+		"message": message,
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	if isOnline {
+		w.WriteHeader(http.StatusOK)
+	} else {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}
+
+	if err := json.NewEncoder(w).Encode(resp); err != nil {
+		logging.LogError("Failed to encode GetPEPStatus response: %v", err)
+	}
+	logging.LogInfo("GetPEPStatus completed. Status: %s", status)
 }

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"BlitzOrch/internal/core/dependency_manager"
+	"BlitzOrch/internal/core/execution_coordinator"
 	"BlitzOrch/internal/core/workflow_manager"
 	"BlitzOrch/internal/logging"
 	"BlitzOrch/internal/state_manager"
@@ -19,8 +20,8 @@ import (
 )
 
 // StartHTTPServer initializes and starts the HTTP server.
-func StartHTTPServer(port int, wm *workflow_manager.Manager, stm *state_manager.Manager, dm *dependency_manager.Manager) error {
-	handler := NewAPIHandler(wm, stm, dm)
+func StartHTTPServer(port int, wm *workflow_manager.Manager, stm *state_manager.Manager, dm *dependency_manager.Manager, ec *execution_coordinator.Manager) error {
+	handler := NewAPIHandler(wm, stm, dm, ec)
 	router := chi.NewRouter() // Use chi.NewRouter()
 
 	router.Use(middleware.RequestID)
@@ -37,9 +38,13 @@ func StartHTTPServer(port int, wm *workflow_manager.Manager, stm *state_manager.
 
 	// Health check endpoint
 	router.Get("/health", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
-		w.Write([]byte("OK"))
+		w.Write([]byte(`{"status": "OK"}`))
 	})
+
+	// Python Execution Plane status endpoint
+	router.Get("/pep/status", handler.GetPEPStatus)
 
 	// Protected routes (require JWT authentication)
 	router.Group(func(r chi.Router) {

@@ -120,3 +120,10 @@ export interface GetDependenciesResponse {
 export interface HealthResponse {
   status: string;
 }
+
+// Python Execution Plane Status
+export interface PEPStatusResponse {
+  status: string;
+  online: boolean;
+  message: string;
+}
