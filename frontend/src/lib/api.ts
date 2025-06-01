@@ -130,6 +130,47 @@ class ApiClient {
     return response.data;
   }
 
+  async listWorkflows(): Promise<WorkflowDefinition[]> {
+    const response: AxiosResponse<WorkflowDefinition[]> = await this.api.get(
+      '/workflows'
+    );
+    return response.data;
+  }
+
+  async updateWorkflow(
+    workflowId: string,
+    definition: WorkflowDefinition
+  ): Promise<WorkflowDefinition> {
+    const request: CreateWorkflowRequest = { definition };
+    const response: AxiosResponse<WorkflowDefinition> = await this.api.put(
+      `/workflows/${workflowId}`,
+      request
+    );
+    return response.data;
+  }
+
+  async deleteWorkflow(
+    workflowId: string
+  ): Promise<{ success: boolean; message: string }> {
+    const response: AxiosResponse<{ success: boolean; message: string }> =
+      await this.api.delete(`/workflows/${workflowId}`);
+    return response.data;
+  }
+
+  async runWorkflow(
+    workflowId: string,
+    initialContext?: Record<string, string>
+  ): Promise<{ execution_id: string; success: boolean; message: string }> {
+    const request: TriggerWorkflowRequest = { initial_context: initialContext };
+    const response: AxiosResponse<ExecuteWorkflowResponse> =
+      await this.api.post(`/workflows/${workflowId}/trigger`, request);
+    return {
+      execution_id: response.data.instance_id,
+      success: response.data.success,
+      message: `Workflow executed with status: ${response.data.status}`,
+    };
+  }
+
   async triggerWorkflow(
     workflowId: string,
     initialContext?: Record<string, string>

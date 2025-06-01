@@ -21,16 +21,16 @@ export default defineConfig({
         target: 'http://localhost:8080',
         changeOrigin: true,
       },
-      '/workflows': {
-        target: 'http://localhost:8080',
-        changeOrigin: true,
-      },
-      '/instances': {
-        target: 'http://localhost:8080',
-        changeOrigin: true,
-      },
+      // '/workflows': {
+      //   target: 'http://localhost:8000',
+      //   changeOrigin: true,
+      // },
+      // '/instances': {
+      //   target: 'http://localhost:8000',
+      //   changeOrigin: true,
+      // },
       '/health': {
-        target: 'http://localhost:8080',
+        target: 'http://localhost:8000',
         changeOrigin: true,
       },
     },

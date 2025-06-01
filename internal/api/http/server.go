@@ -51,6 +51,7 @@ func StartHTTPServer(port int, wm *workflow_manager.Manager, stm *state_manager.
 		r.Use(JWTMiddleware(wm))
 
 		r.Post("/workflows", handler.CreateWorkflow)
+		r.Get("/workflows", handler.ListWorkflows)
 		r.Get("/workflows/{workflow_id}", handler.GetWorkflowByID)
 		r.Post("/workflows/{workflow_id}/trigger", handler.TriggerWorkflow)
 		r.Get("/instances/{instance_id}/status", handler.GetWorkflowStatus)

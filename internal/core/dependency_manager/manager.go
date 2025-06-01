@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -19,8 +20,8 @@ type Manager struct {
 	db                   *gorm.DB
 	mu                   sync.RWMutex
 	cachedDependencies   []types.PipPackage
-	pepProcessPID        int
 	pepRestartInProgress bool
+	workingDir           string // Cache the working directory
 }
 
 // NewManager creates a new dependency manager
@@ -28,6 +29,13 @@ func NewManager(db *gorm.DB) (*Manager, error) {
 	dm := &Manager{
 		db: db,
 	}
+
+	// Find the working directory containing supervisor scripts
+	workingDir, err := dm.findWorkingDirectory()
+	if err != nil {
+		return nil, fmt.Errorf("failed to find working directory: %w", err)
+	}
+	dm.workingDir = workingDir
 
 	// Initialize the dependencies table
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -43,7 +51,37 @@ func NewManager(db *gorm.DB) (*Manager, error) {
 	}
 
 	logging.LogInfo("Dependency Manager initialized with %d cached dependencies", len(dm.cachedDependencies))
+	logging.LogInfo("Working directory: %s", dm.workingDir)
 	return dm, nil
+}
+
+// findWorkingDirectory finds the directory containing the supervisor scripts
+func (dm *Manager) findWorkingDirectory() (string, error) {
+	// Get current working directory
+	currentDir, err := os.Getwd()
+	if err != nil {
+		return "", fmt.Errorf("failed to get current directory: %w", err)
+	}
+
+	// Check directories: current, parent, grandparent
+	possibleDirs := []string{
+		currentDir,
+		filepath.Dir(currentDir),
+		filepath.Dir(filepath.Dir(currentDir)),
+	}
+
+	for _, dir := range possibleDirs {
+		scriptPath := filepath.Join(dir, "manage_supervisor.sh")
+		if _, err := os.Stat(scriptPath); err == nil {
+			absDir, err := filepath.Abs(dir)
+			if err != nil {
+				return "", fmt.Errorf("failed to get absolute path: %w", err)
+			}
+			return absDir, nil
+		}
+	}
+
+	return "", fmt.Errorf("manage_supervisor.sh not found in any of these directories: %v", possibleDirs)
 }
 
 // loadDependenciesIntoCache loads all dependencies from the database into memory
@@ -133,88 +171,56 @@ func (dm *Manager) GetDependencies() []types.PipPackage {
 	return deps
 }
 
-// restartPEPServer stops and starts the PEP server
+// restartPEPServer restarts the PEP server using Supervisor
 func (dm *Manager) restartPEPServer() {
 	dm.pepRestartInProgress = true
 	defer func() {
 		dm.pepRestartInProgress = false
 	}()
 
-	logging.LogInfo("Starting PEP server restart process...")
+	logging.LogInfo("Restarting PEP server via Supervisor...")
 
-	// Stop the current PEP server if running
-	if err := dm.stopPEPServer(); err != nil {
-		logging.LogError("Failed to stop PEP server: %v", err)
-	}
+	cmd := exec.Command("bash", "manage_supervisor.sh", "restart-pep")
+	cmd.Dir = dm.workingDir
+	output, err := cmd.CombinedOutput()
 
-	// Wait a moment for the server to fully stop
-	time.Sleep(2 * time.Second)
-
-	// Start the PEP server
-	if err := dm.startPEPServer(); err != nil {
-		logging.LogError("Failed to start PEP server: %v", err)
+	if err != nil {
+		logging.LogError("Failed to restart PEP server: %v, output: %s", err, string(output))
 		return
 	}
 
-	logging.LogInfo("PEP server restart completed successfully")
+	logging.LogInfo("PEP server restarted successfully: %s", string(output))
 }
 
-// stopPEPServer stops the currently running PEP server
-func (dm *Manager) stopPEPServer() error {
-	// Find the PEP server process
-	cmd := exec.Command("pkill", "-f", "pep_server.py")
-	if err := cmd.Run(); err != nil {
-		logging.LogInfo("Failed to kill PEP server processes: %v (this might be normal if no PEP server was running)", err)
+// StartSupervisor starts the Supervisor daemon
+func (dm *Manager) StartSupervisor() error {
+	logging.LogInfo("Starting Supervisor from directory: %s", dm.workingDir)
+
+	cmd := exec.Command("bash", "manage_supervisor.sh", "start-clean")
+	cmd.Dir = dm.workingDir
+	output, err := cmd.CombinedOutput()
+
+	if err != nil {
+		return fmt.Errorf("failed to start Supervisor: %w, output: %s", err, string(output))
 	}
 
+	logging.LogInfo("Supervisor started: %s", string(output))
 	return nil
 }
 
-// startPEPServer starts the PEP server with dependency installation
-func (dm *Manager) startPEPServer() error {
-	// Try different possible paths for the project root (where run_pep.sh is located)
-	possiblePaths := []string{
-		".",
-		"..",
-		"../..",
+// StopSupervisor stops the Supervisor daemon
+func (dm *Manager) StopSupervisor() error {
+	logging.LogInfo("Stopping Supervisor...")
+
+	cmd := exec.Command("bash", "manage_supervisor.sh", "stop")
+	cmd.Dir = dm.workingDir
+	output, err := cmd.CombinedOutput()
+
+	if err != nil {
+		return fmt.Errorf("failed to stop Supervisor: %w, output: %s", err, string(output))
 	}
 
-	var projectRoot string
-	var found bool
-
-	// Check which path contains the run_pep.sh script
-	for _, path := range possiblePaths {
-		scriptPath := path + "/run_pep.sh"
-		if _, err := os.Stat(scriptPath); err == nil {
-			projectRoot = path
-			found = true
-			break
-		}
-	}
-
-	if !found {
-		return fmt.Errorf("run_pep.sh script not found in any of the expected locations")
-	}
-
-	// Start the PEP server using the bash script
-	cmd := exec.Command("bash", "run_pep.sh")
-	cmd.Dir = projectRoot
-
-	// // Set environment variables for dependency installation
-	// cmd.Env = append(os.Environ(),
-	// 	"INSTALL_DEPENDENCIES=true",
-	// 	"ORCHESTRATOR_DEPS_ENDPOINT=http://localhost:8080/api/dependencies",
-	// )
-
-	// Start the process in the background
-	if err := cmd.Start(); err != nil {
-		return fmt.Errorf("failed to start PEP server: %w", err)
-	}
-
-	// Save PID for later cleanup
-	dm.pepProcessPID = cmd.Process.Pid
-
-	logging.LogInfo("Started PEP server with PID %d using run_pep.sh from directory %s", dm.pepProcessPID, projectRoot)
+	logging.LogInfo("Supervisor stopped: %s", string(output))
 	return nil
 }
 
@@ -223,4 +229,17 @@ func (dm *Manager) IsRestartInProgress() bool {
 	dm.mu.RLock()
 	defer dm.mu.RUnlock()
 	return dm.pepRestartInProgress
+}
+
+// GetPEPServerStatus returns the current status of the PEP server
+func (dm *Manager) GetPEPServerStatus() (string, error) {
+	cmd := exec.Command("bash", "manage_supervisor.sh", "status")
+	cmd.Dir = dm.workingDir
+	output, err := cmd.CombinedOutput()
+
+	if err != nil {
+		return "", fmt.Errorf("failed to get PEP server status: %w", err)
+	}
+
+	return string(output), nil
 }

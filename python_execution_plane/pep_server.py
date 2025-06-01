@@ -32,14 +32,24 @@ LOG_LEVEL_STR = os.getenv("PEP_LOG_LEVEL", "INFO").upper()
 INSTALL_DEPENDENCIES = os.getenv(
     "INSTALL_DEPENDENCIES", "false").lower() == "true"
 ORCHESTRATOR_DEPS_ENDPOINT = os.getenv(
-    "ORCHESTRATOR_DEPS_ENDPOINT", "http://localhost:8080/api/dependencies")
+    "ORCHESTRATOR_DEPS_ENDPOINT", "http://localhost:8000/api/dependencies")
 
 
 # Setup logging
 log_level = getattr(logging, LOG_LEVEL_STR, logging.INFO)
 logging.basicConfig(
-    level=log_level, format='%(asctime)s - PEP - %(levelname)s - %(module)s - %(message)s')
+    level=log_level,
+    format='%(asctime)s - PEP - %(levelname)s - %(module)s - %(message)s',
+    handlers=[
+        # Ensure logs go to stdout for supervisor
+        logging.StreamHandler(sys.stdout),
+    ]
+)
 logger = logging.getLogger(__name__)
+
+# Ensure all child loggers also output to stdout
+logging.getLogger().handlers = [logging.StreamHandler(sys.stdout)]
+logging.getLogger().setLevel(log_level)
 
 process_pool = concurrent.futures.ProcessPoolExecutor(
     max_workers=PEP_MAX_WORKERS_SUBPROCESS)
@@ -294,6 +304,8 @@ import sys
 import os
 import importlib.util
 import traceback
+from io import StringIO
+import contextlib
 
 # Set CWD to the task's dedicated I/O path for sandboxing file operations
 # This path is passed as sys.argv[4]
@@ -319,10 +331,25 @@ def execute_user_function():
         
     user_module = importlib.util.module_from_spec(spec)
     sys.modules[module_name] = user_module 
-    spec.loader.exec_module(user_module)
     
-    target_function = getattr(user_module, func_name)
-    result = target_function(inputs_dict) 
+    # Capture all stdout from user code
+    captured_stdout = StringIO()
+    captured_stderr = StringIO()
+    
+    with contextlib.redirect_stdout(captured_stdout), contextlib.redirect_stderr(captured_stderr):
+        spec.loader.exec_module(user_module)
+        target_function = getattr(user_module, func_name)
+        result = target_function(inputs_dict)
+    
+    # Get captured output
+    user_stdout = captured_stdout.getvalue()
+    user_stderr = captured_stderr.getvalue()
+    
+    # Log user output if any
+    if user_stdout.strip():
+        print(f"USER CODE STDOUT:\\n{{user_stdout}}", file=sys.stderr, flush=True)
+    if user_stderr.strip():
+        print(f"USER CODE STDERR:\\n{{user_stderr}}", file=sys.stderr, flush=True)
     
     print(json.dumps({{"output": result}}), flush=True) # Ensure output is flushed
 
@@ -358,6 +385,12 @@ if __name__ == "__main__":
         logger.debug(
             f"Executing command in {task_io_path}: {' '.join(shlex.quote(c) for c in command)}")
 
+        # Log execution start through the main logging system
+        logger.info(
+            f"🔧 PEP: Executing Python task '{function_name}' in {task_io_path}")
+        logger.debug(f"📝 Command: {' '.join(shlex.quote(c) for c in command)}")
+
+        # Also print to console for backwards compatibility (supervisor captures this)
         print(
             f"🔧 PEP: Executing Python task '{function_name}' in {task_io_path}")
         print(f"📝 Command: {' '.join(shlex.quote(c) for c in command)}")
@@ -374,6 +407,26 @@ if __name__ == "__main__":
 
         stdout_data, stderr_data = process.communicate(timeout=timeout_seconds)
 
+        # Log subprocess output through the main logging system
+        logger.info("=" * 60)
+        logger.info(f"🚀 PYTHON SUBPROCESS OUTPUT for {function_name}")
+        logger.info("=" * 60)
+
+        if stdout_data.strip():
+            logger.info("📤 SUBPROCESS STDOUT:")
+            for line in stdout_data.strip().split('\n'):
+                if line.strip():
+                    logger.info(f"  {line}")
+
+        if stderr_data.strip():
+            logger.info("📥 SUBPROCESS STDERR:")
+            for line in stderr_data.strip().split('\n'):
+                if line.strip():
+                    logger.warning(f"  {line}")
+
+        logger.info("=" * 60)
+
+        # Also print to console for backwards compatibility (supervisor captures this)
         print("=" * 60)
         print(f"🚀 RUNNER SCRIPT OUTPUT for {function_name}")
         print("=" * 60)
@@ -473,6 +526,16 @@ class PythonExecutionServiceImpl(pep_pb2_grpc.PythonExecutionServiceServicer):
                 task_io_path,
                 timeout
             )
+
+            # Log the execution results
+            logger.info(
+                f"PEP: Task {task_id} execution completed with status: {status_enum}")
+            if output_json_str:
+                logger.info(
+                    f"PEP: Task {task_id} produced output: {output_json_str[:200]}{'...' if len(output_json_str) > 200 else ''}")
+            if error_msg:
+                logger.error(f"PEP: Task {task_id} error: {error_msg}")
+
         except concurrent.futures.TimeoutError:
             logger.error(
                 f"PEP: Timeout waiting for subprocess pool slot for task {task_id}")

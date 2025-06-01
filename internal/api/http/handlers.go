@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"time"
 
 	"BlitzOrch/internal/core/dependency_manager"
 	"BlitzOrch/internal/core/execution_coordinator"
@@ -131,6 +132,37 @@ func (h *APIHandler) GetWorkflowByID(w http.ResponseWriter, r *http.Request) {
 		logging.LogError("Failed to encode GetWorkflowByID response for ID %s: %v", workflowID, err)
 	}
 	logging.LogInfo("GetWorkflowByID for '%s' completed successfully.", workflowID)
+}
+
+// ListWorkflows handles the GET /workflows endpoint
+func (h *APIHandler) ListWorkflows(w http.ResponseWriter, r *http.Request) {
+	logging.LogInfo("Received ListWorkflows request")
+
+	// Get user from JWT token
+	claims, ok := GetUserFromContext(r.Context())
+	if !ok {
+		logging.LogError("ListWorkflows failed: Unable to get user from context")
+		http.Error(w, "Authentication error", http.StatusUnauthorized)
+		return
+	}
+
+	// Set UserID from JWT token
+	userID := fmt.Sprintf("%d", claims.UserID)
+
+	// Get workflows for the user
+	workflows, err := h.WorkflowManager.ListWorkflows(r.Context(), userID)
+	if err != nil {
+		logging.LogError("Failed to list workflows for user '%s': %v", userID, err)
+		http.Error(w, fmt.Sprintf("Failed to retrieve workflows: %v", err), http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	if err := json.NewEncoder(w).Encode(workflows); err != nil {
+		logging.LogError("Failed to encode ListWorkflows response for user %s: %v", userID, err)
+	}
+	logging.LogInfo("ListWorkflows for user '%s' completed successfully. Found %d workflows.", claims.Username, len(workflows))
 }
 
 // TriggerWorkflow handles the POST /workflows/{workflow_id}/trigger endpoint
@@ -412,7 +444,7 @@ func (h *APIHandler) GetPEPStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Check PEP status
+	// Check PEP connectivity status
 	isOnline, err := h.ExecutionCoordinator.CheckPEPStatus(r.Context())
 
 	var status string
@@ -430,10 +462,34 @@ func (h *APIHandler) GetPEPStatus(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// Get Supervisor status
+	supervisorStatus, supervisorErr := h.DependencyManager.GetPEPServerStatus()
+	var supervisorInfo map[string]interface{}
+
+	if supervisorErr != nil {
+		supervisorInfo = map[string]interface{}{
+			"status":    "error",
+			"message":   fmt.Sprintf("Failed to get Supervisor status: %v", supervisorErr),
+			"processes": nil,
+		}
+	} else {
+		supervisorInfo = map[string]interface{}{
+			"status":    "available",
+			"message":   "Supervisor status retrieved successfully",
+			"processes": supervisorStatus,
+		}
+	}
+
+	// Check if restart is in progress
+	restartInProgress := h.DependencyManager.IsRestartInProgress()
+
 	resp := map[string]interface{}{
-		"status":  status,
-		"online":  isOnline,
-		"message": message,
+		"status":              status,
+		"online":              isOnline,
+		"message":             message,
+		"supervisor":          supervisorInfo,
+		"restart_in_progress": restartInProgress,
+		"timestamp":           time.Now().UTC().Format(time.RFC3339),
 	}
 
 	w.Header().Set("Content-Type", "application/json")
@@ -446,5 +502,6 @@ func (h *APIHandler) GetPEPStatus(w http.ResponseWriter, r *http.Request) {
 	if err := json.NewEncoder(w).Encode(resp); err != nil {
 		logging.LogError("Failed to encode GetPEPStatus response: %v", err)
 	}
-	logging.LogInfo("GetPEPStatus completed. Status: %s", status)
+	logging.LogInfo("GetPEPStatus completed. Status: %s, Supervisor: %s, Restart in progress: %v",
+		status, supervisorInfo["status"], restartInProgress)
 }

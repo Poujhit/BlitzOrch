@@ -4,6 +4,45 @@
 
 @layer base {
   :root {
+    /* Bold Tokyo Night Dark Theme - Enhanced Contrast */
+    --background: 222 20% 6%; /* #0f0f1a - Even darker background */
+    --foreground: 230 15% 88%; /* #e2e4f0 - Much brighter text */
+    --card: 222 18% 10%; /* #1a1d29 - Darker card background */
+    --card-foreground: 230 15% 88%; /* #e2e4f0 - Bright card text */
+    --popover: 222 18% 10%; /* #1a1d29 - Darker popover background */
+    --popover-foreground: 230 15% 88%; /* #e2e4f0 - Bright popover text */
+    --primary: 213 100% 68%; /* #3b82f6 - Bolder blue primary */
+    --primary-foreground: 0 0% 100%; /* #ffffff - Pure white text */
+    --secondary: 220 18% 25%; /* #3a4556 - Much darker secondary */
+    --secondary-foreground: 230 15% 88%; /* #e2e4f0 - Bright secondary text */
+    --muted: 220 18% 15%; /* #252936 - Darker muted background */
+    --muted-foreground: 225 12% 65%; /* #8b95a7 - Much brighter muted text */
+    --accent: 267 100% 75%; /* #a855f7 - Bolder purple accent */
+    --accent-foreground: 0 0% 100%; /* #ffffff - Pure white accent text */
+    --destructive: 0 100% 65%; /* #ef4444 - Bolder red */
+    --destructive-foreground: 0 0% 100%; /* #ffffff - Pure white destructive text */
+    --border: 220 18% 28%; /* #42495b - Much stronger borders */
+    --input: 220 18% 12%; /* #1e2230 - Darker input background */
+    --ring: 213 100% 68%; /* #3b82f6 - Bold focus ring */
+    --radius: 0.75rem; /* Border radius */
+
+    /* Enhanced semantic colors */
+    --success: 142 65% 55%; /* #22c55e - Bolder green */
+    --success-foreground: 0 0% 100%;
+    --warning: 45 100% 60%; /* #f59e0b - Bolder orange */
+    --warning-foreground: 0 0% 100%;
+    --info: 199 100% 60%; /* #06b6d4 - Bolder cyan */
+    --info-foreground: 0 0% 100%;
+
+    /* Special UI colors */
+    --surface: 220 18% 8%; /* #171922 - Darker surface */
+    --surface-foreground: 230 15% 88%;
+    --highlight: 213 100% 68%; /* #3b82f6 - Bold highlight */
+    --highlight-foreground: 0 0% 100%;
+  }
+
+  .light {
+    /* Light theme (kept for potential theme switching) */
     --background: 0 0% 100%;
     --foreground: 222.2 84% 4.9%;
     --card: 0 0% 100%;
@@ -23,29 +62,7 @@
     --border: 214.3 31.8% 91.4%;
     --input: 214.3 31.8% 91.4%;
     --ring: 221.2 83.2% 53.3%;
-    --radius: 0.5rem;
-  }
-
-  .dark {
-    --background: 222.2 84% 4.9%;
-    --foreground: 210 40% 98%;
-    --card: 222.2 84% 4.9%;
-    --card-foreground: 210 40% 98%;
-    --popover: 222.2 84% 4.9%;
-    --popover-foreground: 210 40% 98%;
-    --primary: 217.2 91.2% 59.8%;
-    --primary-foreground: 222.2 84% 4.9%;
-    --secondary: 217.2 32.6% 17.5%;
-    --secondary-foreground: 210 40% 98%;
-    --muted: 217.2 32.6% 17.5%;
-    --muted-foreground: 215 20.2% 65.1%;
-    --accent: 217.2 32.6% 17.5%;
-    --accent-foreground: 210 40% 98%;
-    --destructive: 0 62.8% 30.6%;
-    --destructive-foreground: 210 40% 98%;
-    --border: 217.2 32.6% 17.5%;
-    --input: 217.2 32.6% 17.5%;
-    --ring: 224.3 76.3% 94.1%;
+    --radius: 0.75rem;
   }
 }
 
@@ -53,7 +70,123 @@
   * {
     @apply border-border;
   }
+
   body {
-    @apply bg-background text-foreground;
+    @apply bg-background text-foreground font-sans antialiased;
+    font-feature-settings: 'rlig' 1, 'calt' 1, 'kern' 1;
+    font-synthesis: none;
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    font-weight: 400;
+  }
+
+  /* Enhanced typography for better readability */
+  p {
+    @apply text-foreground;
+    line-height: 1.7;
+    font-weight: 450;
+    color: hsl(var(--foreground));
+  }
+
+  /* Ensure all paragraph-like text has good contrast */
+  .text-gray-600,
+  .text-gray-500,
+  .text-gray-700 {
+    @apply text-muted-foreground;
+  }
+
+  /* Smooth scrolling */
+  html {
+    scroll-behavior: smooth;
+  }
+
+  /* Custom scrollbar for webkit browsers */
+  ::-webkit-scrollbar {
+    width: 12px;
+    height: 12px;
+  }
+
+  ::-webkit-scrollbar-track {
+    @apply bg-surface;
+    border-radius: 10px;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    @apply bg-accent/40 hover:bg-accent/60;
+    border-radius: 10px;
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    @apply bg-accent/70;
+  }
+
+  /* Selection styling */
+  ::selection {
+    @apply bg-primary/40 text-primary-foreground;
+  }
+
+  /* Focus styles */
+  :focus-visible {
+    @apply outline-none ring-2 ring-ring ring-offset-2 ring-offset-background;
+  }
+
+  /* Typography improvements */
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    @apply text-foreground;
+    font-weight: 700;
+    line-height: 1.2;
+    letter-spacing: -0.025em;
+  }
+
+  /* Code styling */
+  code {
+    @apply bg-muted text-accent px-2 py-1 rounded-md text-sm font-mono;
+    border: 1px solid hsl(var(--border));
+  }
+
+  pre {
+    @apply bg-surface p-4 rounded-lg text-sm font-mono overflow-x-auto;
+    border: 2px solid hsl(var(--border));
+  }
+
+  pre code {
+    @apply bg-transparent p-0 border-0;
+  }
+
+  /* Enhanced animations */
+  @keyframes fadeIn {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  @keyframes slideUp {
+    from {
+      opacity: 0;
+      transform: translateY(10px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  .animate-fade-in {
+    animation: fadeIn 0.3s ease-out;
+  }
+
+  .animate-slide-up {
+    animation: slideUp 0.4s ease-out;
   }
 }

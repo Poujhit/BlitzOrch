@@ -276,6 +276,38 @@ func (m *Manager) GetWorkflow(ctx context.Context, workflowID string) (*types.Wo
 	return apiDefinition, nil
 }
 
+// ListWorkflows retrieves all workflow definitions for a specific user from the database
+// and returns them as API-ready WorkflowDefinitions.
+func (m *Manager) ListWorkflows(ctx context.Context, userID string) ([]*types.WorkflowDefinition, error) {
+	var workflowsMetaDB []types.WorkflowMetadataDB
+	if err := m.db.WithContext(ctx).Preload("Tasks").Where("user_id = ?", userID).Find(&workflowsMetaDB).Error; err != nil {
+		return nil, fmt.Errorf("failed to retrieve workflows for user '%s' from database: %w", userID, err)
+	}
+
+	apiDefinitions := make([]*types.WorkflowDefinition, 0, len(workflowsMetaDB))
+
+	for _, workflowMetaDB := range workflowsMetaDB {
+		// First, convert DB models to the internal, fully-structured Workflow type
+		internalWorkflow, err := m.convertModelsToInternalWorkflow(&workflowMetaDB, workflowMetaDB.Tasks)
+		if err != nil {
+			logging.LogError("Failed to convert DB models to internal workflow for '%s': %v", workflowMetaDB.ID, err)
+			continue // Skip this workflow and continue with others
+		}
+
+		// Then, convert the internal Workflow to the API-facing WorkflowDefinition
+		apiDefinition, err := m.convertInternalToAPIDefinition(internalWorkflow)
+		if err != nil {
+			logging.LogError("Failed to convert internal workflow to API definition for '%s': %v", workflowMetaDB.ID, err)
+			continue // Skip this workflow and continue with others
+		}
+
+		apiDefinitions = append(apiDefinitions, apiDefinition)
+	}
+
+	logging.LogInfo("Retrieved %d workflows for user '%s'.", len(apiDefinitions), userID)
+	return apiDefinitions, nil
+}
+
 // GetInternalWorkflowWithCompressedCode retrieves a workflow from the database
 // and returns it as an internal Workflow struct with compressed Python code (direct output of convertModelsToInternalWorkflow).
 func (m *Manager) GetInternalWorkflowWithCompressedCode(ctx context.Context, workflowID string) (*types.Workflow, error) {

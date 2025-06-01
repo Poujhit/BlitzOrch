@@ -34,3 +34,9 @@ Thumbs.db
 
 # node_modules
 node_modules/
+
+# logs
+logs/*
+
+# supervisord pid
+supervisord.pid
