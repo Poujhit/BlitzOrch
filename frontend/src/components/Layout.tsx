@@ -16,7 +16,6 @@ import { cn } from '@/lib/utils';
 const navigation = [
   { name: 'Dashboard', href: '/dashboard', icon: Home },
   { name: 'Workflows', href: '/workflows', icon: Workflow },
-  { name: 'Instances', href: '/instances', icon: Play },
   { name: 'Dependencies', href: '/dependencies', icon: Package },
 ];
 

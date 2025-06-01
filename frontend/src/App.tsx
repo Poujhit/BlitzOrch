@@ -12,10 +12,6 @@ import LoginPage from '@/pages/LoginPage';
 import RegisterPage from '@/pages/RegisterPage';
 import DashboardPage from '@/pages/DashboardPage';
 import WorkflowsPage from '@/pages/WorkflowsPage';
-import CreateWorkflowPage from '@/pages/CreateWorkflowPage';
-import WorkflowDetailPage from '@/pages/WorkflowDetailPage';
-import InstancesPage from '@/pages/InstancesPage';
-import InstanceDetailPage from '@/pages/InstanceDetailPage';
 import DependenciesPage from '@/pages/DependenciesPage';
 
 const queryClient = new QueryClient({
@@ -50,10 +46,6 @@ function App() {
                 <Route index element={<Navigate to="/dashboard" replace />} />
                 <Route path="dashboard" element={<DashboardPage />} />
                 <Route path="workflows" element={<WorkflowsPage />} />
-                <Route path="workflows/new" element={<CreateWorkflowPage />} />
-                <Route path="workflows/:workflowId" element={<WorkflowDetailPage />} />
-                <Route path="instances" element={<InstancesPage />} />
-                <Route path="instances/:instanceId" element={<InstanceDetailPage />} />
                 <Route path="dependencies" element={<DependenciesPage />} />
               </Route>
 

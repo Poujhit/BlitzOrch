@@ -1,11 +1,11 @@
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from 'react-query';
-import { Plus, Play, Eye, Edit, Trash2, GitBranch, Code, Save, X, Package } from 'lucide-react';
+import { Plus, Play, Eye, Edit, Trash2, GitBranch, Code, Save, X, Package, CheckCircle, AlertCircle, Clock, Copy } from 'lucide-react';
 import { toast } from 'react-hot-toast';
 import Editor from '@monaco-editor/react';
 import { cn } from '@/lib/utils';
 import apiClient from '@/lib/api';
-import type { WorkflowDefinition, TaskDefinition, PipPackage } from '@/types/api';
+import type { WorkflowDefinition, TaskDefinition, PipPackage, TaskStatus } from '@/types/api';
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
 import { oneDark } from 'react-syntax-highlighter/dist/esm/styles/prism';
 
@@ -15,6 +15,18 @@ interface WorkflowFormData {
   description: string;
   global_pip_packages: PipPackage[];
   tasks: TaskDefinition[];
+}
+
+interface WorkflowExecutionResult {
+  instance_id: string;
+  workflow_id: string;
+  success: boolean;
+  status: string;
+  task_outputs: Record<string, any>;
+  task_statuses: Record<string, TaskStatus>;
+  error_message?: string;
+  execution_time_seconds: number;
+  historical_log: string;
 }
 
 const initialFormData: WorkflowFormData = {
@@ -38,7 +50,9 @@ const initialTask: TaskDefinition = {
 export default function WorkflowsPage() {
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [showViewModal, setShowViewModal] = useState(false);
+  const [showResultsModal, setShowResultsModal] = useState(false);
   const [selectedWorkflow, setSelectedWorkflow] = useState<WorkflowDefinition | null>(null);
+  const [executionResult, setExecutionResult] = useState<WorkflowExecutionResult | null>(null);
   const [editingWorkflow, setEditingWorkflow] = useState<WorkflowDefinition | null>(null);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState<string | null>(null);
   const [formData, setFormData] = useState<WorkflowFormData>(initialFormData);
@@ -112,10 +126,12 @@ export default function WorkflowsPage() {
   );
 
   const runWorkflowMutation = useMutation(
-    (workflowId: string) => apiClient.runWorkflow(workflowId),
+    (workflowId: string) => apiClient.triggerWorkflow(workflowId),
     {
-      onSuccess: (data) => {
-        toast.success(`Workflow execution started! Execution ID: ${data.execution_id}`);
+      onSuccess: (data: WorkflowExecutionResult) => {
+        setExecutionResult(data);
+        setShowResultsModal(true);
+        toast.success('Workflow executed successfully!');
       },
       onError: (error: any) => {
         const message = error.response?.data?.message || error.message || 'Failed to run workflow';
@@ -251,6 +267,61 @@ export default function WorkflowsPage() {
   };
 
   const currentTask = formData.tasks[currentTaskIndex];
+
+  const copyToClipboard = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.success('Copied to clipboard!');
+    } catch (err) {
+      toast.error('Failed to copy to clipboard');
+    }
+  };
+
+  const formatDuration = (duration?: number) => {
+    if (!duration) return 'N/A';
+    if (duration < 1000) return `${duration}ms`;
+    return `${(duration / 1000).toFixed(2)}s`;
+  };
+
+  const getExecutionTime = (taskStatus: TaskStatus) => {
+    if (taskStatus.start_time_unix && taskStatus.end_time_unix) {
+      const duration = (taskStatus.end_time_unix - taskStatus.start_time_unix) * 1000; // Convert to ms
+      return formatDuration(duration);
+    }
+    return 'N/A';
+  };
+
+  const getStatusIcon = (status: string) => {
+    switch (status?.toLowerCase()) {
+      case 'success':
+      case 'completed':
+        return <CheckCircle className="h-5 w-5 text-success" />;
+      case 'failed':
+      case 'error':
+        return <AlertCircle className="h-5 w-5 text-destructive" />;
+      case 'running':
+      case 'pending':
+        return <Clock className="h-5 w-5 text-warning" />;
+      default:
+        return <AlertCircle className="h-5 w-5 text-muted-foreground" />;
+    }
+  };
+
+  const getStatusColor = (status: string) => {
+    switch (status?.toLowerCase()) {
+      case 'success':
+      case 'completed':
+        return 'bg-success/10 text-success border-success/30';
+      case 'failed':
+      case 'error':
+        return 'bg-destructive/10 text-destructive border-destructive/30';
+      case 'running':
+      case 'pending':
+        return 'bg-warning/10 text-warning border-warning/30';
+      default:
+        return 'bg-muted/10 text-muted-foreground border-muted/30';
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -656,6 +727,322 @@ export default function WorkflowsPage() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Workflow Results Modal */}
+      {showResultsModal && executionResult && (
+        <div className="fixed inset-0 bg-background/30 backdrop-blur-sm flex items-center justify-center z-[9999] p-4 animate-fade-in">
+          <div className="bg-card/80 backdrop-blur-xl rounded-2xl shadow-2xl border-2 border-border/60 w-full max-w-6xl max-h-[90vh] flex flex-col">
+            <div className="flex justify-between items-center p-6 border-b-2 border-border/60 bg-gradient-to-r from-primary/5 via-accent/5 to-info/5 backdrop-blur-sm flex-shrink-0">
+              <div className="flex items-center space-x-3">
+                {getStatusIcon(executionResult.status)}
+                <h2 className="text-2xl font-bold bg-gradient-to-r from-foreground via-primary to-accent bg-clip-text text-transparent">
+                  Workflow Execution Results
+                </h2>
+              </div>
+              <button
+                onClick={() => setShowResultsModal(false)}
+                className="p-2 hover:bg-secondary/80 rounded-xl transition-all duration-200 hover:scale-105 text-muted-foreground hover:text-foreground"
+              >
+                <X className="h-6 w-6" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto overscroll-contain">
+              <div className="p-6 space-y-6">
+                {/* Execution Summary */}
+                <div className="bg-secondary/30 backdrop-blur-sm border-2 border-border/40 rounded-2xl p-6">
+                  <h3 className="text-xl font-bold mb-6 text-card-foreground flex items-center space-x-2">
+                    <Package className="h-5 w-5 text-primary" />
+                    <span>Execution Summary</span>
+                  </h3>
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                    <div className="space-y-2">
+                      <label className="block text-sm font-semibold text-muted-foreground">Execution ID</label>
+                      <div className="flex items-center space-x-2">
+                        <p className="text-sm font-mono text-card-foreground bg-input/60 backdrop-blur-sm border border-border/60 rounded-lg px-3 py-2 flex-1">
+                          {executionResult.instance_id}
+                        </p>
+                        <button
+                          onClick={() => copyToClipboard(executionResult.instance_id)}
+                          className="p-2 hover:bg-secondary/80 rounded-lg transition-colors text-muted-foreground hover:text-foreground"
+                          title="Copy execution ID"
+                        >
+                          <Copy className="h-4 w-4" />
+                        </button>
+                      </div>
+                    </div>
+                    <div className="space-y-2">
+                      <label className="block text-sm font-semibold text-muted-foreground">Workflow ID</label>
+                      <p className="text-sm font-mono text-card-foreground bg-input/60 backdrop-blur-sm border border-border/60 rounded-lg px-3 py-2">
+                        {executionResult.workflow_id}
+                      </p>
+                    </div>
+                    <div className="space-y-2">
+                      <label className="block text-sm font-semibold text-muted-foreground">Status</label>
+                      <span className={cn(
+                        "inline-flex items-center space-x-2 px-3 py-2 rounded-lg text-sm font-semibold border",
+                        getStatusColor(executionResult.status)
+                      )}>
+                        {getStatusIcon(executionResult.status)}
+                        <span className="capitalize">{executionResult.status}</span>
+                      </span>
+                    </div>
+                    {executionResult.execution_time_seconds !== undefined && (
+                      <div className="space-y-2">
+                        <label className="block text-sm font-semibold text-muted-foreground">Duration</label>
+                        <p className="text-sm text-card-foreground bg-input/60 backdrop-blur-sm border border-border/60 rounded-lg px-3 py-2">
+                          {formatDuration(executionResult.execution_time_seconds)}
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Error Message (if any) */}
+                {executionResult.error_message && (
+                  <div className="bg-destructive/10 backdrop-blur-sm border-2 border-destructive/30 rounded-2xl p-6">
+                    <h3 className="text-xl font-bold mb-4 text-destructive flex items-center space-x-2">
+                      <AlertCircle className="h-5 w-5" />
+                      <span>Execution Error</span>
+                    </h3>
+                    <div className="bg-destructive/5 border border-destructive/20 rounded-xl p-4">
+                      <pre className="text-sm text-destructive font-mono whitespace-pre-wrap">
+                        {executionResult.error_message}
+                      </pre>
+                    </div>
+                  </div>
+                )}
+
+                {/* Task Results */}
+                {executionResult.task_statuses && Object.keys(executionResult.task_statuses).length > 0 && (
+                  <div className="space-y-4">
+                    <h3 className="text-xl font-bold text-card-foreground flex items-center space-x-2">
+                      <Code className="h-5 w-5 text-accent" />
+                      <span>Task Results ({Object.keys(executionResult.task_statuses).length})</span>
+                    </h3>
+                    <div className="space-y-4">
+                      {Object.entries(executionResult.task_statuses).map(([taskId, taskStatus]) => (
+                        <div key={taskId} className="border-2 border-border/60 rounded-2xl p-6 bg-secondary/30 backdrop-blur-sm">
+                          <div className="flex justify-between items-start mb-4">
+                            <div className="flex items-center space-x-3">
+                              <h4 className="font-bold text-lg text-card-foreground">{taskId}</h4>
+                              <span className={cn(
+                                "inline-flex items-center space-x-1 px-2 py-1 rounded-full text-xs font-semibold border",
+                                getStatusColor(taskStatus.status)
+                              )}>
+                                {getStatusIcon(taskStatus.status)}
+                                <span className="capitalize">{taskStatus.status}</span>
+                              </span>
+                              {taskStatus.start_time_unix && taskStatus.end_time_unix && (
+                                <span className="text-xs text-muted-foreground bg-muted/60 px-2 py-1 rounded-full">
+                                  {getExecutionTime(taskStatus)}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          {taskStatus.message && taskStatus.status.toLowerCase().includes('fail') && (
+                            <div className="mb-4 bg-destructive/10 border border-destructive/30 rounded-xl p-4">
+                              <h5 className="text-sm font-semibold text-destructive mb-2">Error:</h5>
+                              <pre className="text-sm text-destructive font-mono whitespace-pre-wrap">
+                                {taskStatus.message}
+                              </pre>
+                            </div>
+                          )}
+
+                          {/* Task outputs from task_outputs object */}
+                          {executionResult.task_outputs[taskId] !== undefined && (
+                            <div>
+                              <div className="flex items-center justify-between mb-3">
+                                <h5 className="text-sm font-semibold text-muted-foreground">Output:</h5>
+                                <button
+                                  onClick={() => copyToClipboard(JSON.stringify(executionResult.task_outputs[taskId], null, 2))}
+                                  className="p-1 hover:bg-secondary/80 rounded transition-colors text-muted-foreground hover:text-foreground"
+                                  title="Copy output"
+                                >
+                                  <Copy className="h-4 w-4" />
+                                </button>
+                              </div>
+                              <div className="border-2 border-border/40 rounded-xl max-h-96 overflow-y-auto">
+                                <SyntaxHighlighter
+                                  language="json"
+                                  style={oneDark}
+                                  customStyle={{
+                                    backgroundColor: 'hsl(var(--card) / 0.8)',
+                                    padding: '16px',
+                                    margin: '0',
+                                    borderRadius: '0',
+                                    fontSize: '14px',
+                                    lineHeight: '1.6',
+                                    fontFamily: 'JetBrains Mono, Monaco, Consolas, monospace',
+                                  }}
+                                  wrapLongLines={true}
+                                  showLineNumbers={false}
+                                >
+                                  {JSON.stringify(executionResult.task_outputs[taskId], null, 2)}
+                                </SyntaxHighlighter>
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Task status outputs */}
+                          {taskStatus.outputs && Object.keys(taskStatus.outputs).length > 0 && (
+                            <div className="mt-4">
+                              <div className="flex items-center justify-between mb-3">
+                                <h5 className="text-sm font-semibold text-muted-foreground">Task Status Outputs:</h5>
+                                <button
+                                  onClick={() => copyToClipboard(JSON.stringify(taskStatus.outputs, null, 2))}
+                                  className="p-1 hover:bg-secondary/80 rounded transition-colors text-muted-foreground hover:text-foreground"
+                                  title="Copy status outputs"
+                                >
+                                  <Copy className="h-4 w-4" />
+                                </button>
+                              </div>
+                              <div className="border-2 border-border/40 rounded-xl max-h-64 overflow-y-auto">
+                                <SyntaxHighlighter
+                                  language="json"
+                                  style={oneDark}
+                                  customStyle={{
+                                    backgroundColor: 'hsl(var(--card) / 0.8)',
+                                    padding: '16px',
+                                    margin: '0',
+                                    borderRadius: '0',
+                                    fontSize: '12px',
+                                    lineHeight: '1.5',
+                                    fontFamily: 'JetBrains Mono, Monaco, Consolas, monospace',
+                                  }}
+                                  wrapLongLines={true}
+                                  showLineNumbers={false}
+                                >
+                                  {JSON.stringify(taskStatus.outputs, null, 2)}
+                                </SyntaxHighlighter>
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Task message (if not an error) */}
+                          {taskStatus.message && !taskStatus.status.toLowerCase().includes('fail') && (
+                            <div className="mt-4 bg-info/10 border border-info/30 rounded-xl p-4">
+                              <h5 className="text-sm font-semibold text-info mb-2">Message:</h5>
+                              <p className="text-sm text-info">
+                                {taskStatus.message}
+                              </p>
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Overall Outputs */}
+                {executionResult.task_outputs && Object.keys(executionResult.task_outputs).length > 0 && (
+                  <div className="bg-success/10 backdrop-blur-sm border-2 border-success/30 rounded-2xl p-6">
+                    <div className="flex items-center justify-between mb-4">
+                      <h3 className="text-xl font-bold text-success flex items-center space-x-2">
+                        <CheckCircle className="h-5 w-5" />
+                        <span>Workflow Outputs</span>
+                      </h3>
+                      <button
+                        onClick={() => copyToClipboard(JSON.stringify(executionResult.task_outputs, null, 2))}
+                        className="p-2 hover:bg-secondary/80 rounded-lg transition-colors text-muted-foreground hover:text-foreground"
+                        title="Copy all outputs"
+                      >
+                        <Copy className="h-4 w-4" />
+                      </button>
+                    </div>
+                    <div className="border-2 border-success/20 rounded-xl max-h-96 overflow-y-auto">
+                      <SyntaxHighlighter
+                        language="json"
+                        style={oneDark}
+                        customStyle={{
+                          backgroundColor: 'hsl(var(--card) / 0.8)',
+                          padding: '16px',
+                          margin: '0',
+                          borderRadius: '0',
+                          fontSize: '14px',
+                          lineHeight: '1.6',
+                          fontFamily: 'JetBrains Mono, Monaco, Consolas, monospace',
+                        }}
+                        wrapLongLines={true}
+                        showLineNumbers={false}
+                      >
+                        {JSON.stringify(executionResult.task_outputs, null, 2)}
+                      </SyntaxHighlighter>
+                    </div>
+                  </div>
+                )}
+
+                {/* Historical Log */}
+                {executionResult.historical_log && (
+                  <div className="bg-muted/20 backdrop-blur-sm border-2 border-border/40 rounded-2xl p-6">
+                    <div className="flex items-center justify-between mb-4">
+                      <h3 className="text-xl font-bold text-card-foreground flex items-center space-x-2">
+                        <Code className="h-5 w-5 text-accent" />
+                        <span>Execution Log</span>
+                      </h3>
+                      <button
+                        onClick={() => copyToClipboard(executionResult.historical_log)}
+                        className="p-2 hover:bg-secondary/80 rounded-lg transition-colors text-muted-foreground hover:text-foreground"
+                        title="Copy execution log"
+                      >
+                        <Copy className="h-4 w-4" />
+                      </button>
+                    </div>
+                    <div className="border border-border/40 rounded-xl max-h-64 overflow-y-auto bg-black/20">
+                      <pre className="text-sm text-card-foreground font-mono p-4 whitespace-pre-wrap">
+                        {executionResult.historical_log}
+                      </pre>
+                    </div>
+                  </div>
+                )}
+
+                {/* Raw Response (for debugging) */}
+                <div className="bg-muted/20 backdrop-blur-sm border-2 border-border/40 rounded-2xl p-6">
+                  <div className="flex items-center justify-between mb-4">
+                    <h3 className="text-lg font-bold text-muted-foreground">Raw Response</h3>
+                    <button
+                      onClick={() => copyToClipboard(JSON.stringify(executionResult, null, 2))}
+                      className="p-2 hover:bg-secondary/80 rounded-lg transition-colors text-muted-foreground hover:text-foreground"
+                      title="Copy raw response"
+                    >
+                      <Copy className="h-4 w-4" />
+                    </button>
+                  </div>
+                  <div className="border border-border/40 rounded-xl max-h-64 overflow-y-auto">
+                    <SyntaxHighlighter
+                      language="json"
+                      style={oneDark}
+                      customStyle={{
+                        backgroundColor: 'hsl(var(--muted) / 0.3)',
+                        padding: '16px',
+                        margin: '0',
+                        borderRadius: '0',
+                        fontSize: '12px',
+                        lineHeight: '1.5',
+                        fontFamily: 'JetBrains Mono, Monaco, Consolas, monospace',
+                      }}
+                      wrapLongLines={true}
+                      showLineNumbers={false}
+                    >
+                      {JSON.stringify(executionResult, null, 2)}
+                    </SyntaxHighlighter>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-3 p-6 border-t-2 border-border/60 bg-secondary/30 backdrop-blur-sm">
+              <button
+                onClick={() => setShowResultsModal(false)}
+                className="px-4 py-2 bg-primary/90 backdrop-blur-sm text-primary-foreground rounded-lg hover:bg-primary transition-colors shadow-sm"
+              >
+                Close
+              </button>
+            </div>
           </div>
         </div>
       )}
