@@ -1,10 +1,10 @@
-# Single-stage build for BlitzOrch application
+# Backend Dockerfile for BlitzOrch
 FROM ubuntu:22.04
 
 # Avoid prompts from apt
 ENV DEBIAN_FRONTEND=noninteractive
 
-# Install system dependencies with robust error handling
+# Install build dependencies and runtime dependencies
 RUN apt-get clean && \
     rm -rf /var/lib/apt/lists/* && \
     for i in 1 2 3; do \
@@ -19,16 +19,11 @@ RUN apt-get clean && \
             python3-venv \
             supervisor \
             sqlite3 \
-            ca-certificates \
-            nginx && \
+            ca-certificates && \
         rm -rf /var/lib/apt/lists/* && \
         break || \
         (echo "Attempt $i failed, retrying in 10 seconds..." && sleep 10); \
     done
-
-# Install Node.js 18
-RUN curl -fsSL https://deb.nodesource.com/setup_18.x | bash - \
-    && apt-get install -y nodejs
 
 # Install Go 1.24
 RUN wget https://go.dev/dl/go1.24.2.linux-amd64.tar.gz \
@@ -51,45 +46,12 @@ COPY internal/ ./internal/
 COPY cmd/ ./cmd/
 RUN go build -o orchestrator ./cmd/orchestrator-server
 
-# Clean up Go source code (keep only the binary)
-RUN rm -rf internal/ cmd/ go.mod go.sum
-
-# Copy and build React frontend
-COPY frontend/ ./frontend/
-WORKDIR /app/frontend
-RUN rm -f *.d.ts && rm -rf dist/ && npm ci && npx vite build --mode production
-
-# Move built frontend to nginx web root
-RUN rm -rf /var/www/html/* && cp -r dist/* /var/www/html/
-
-# Clean up frontend source
-WORKDIR /app
-RUN rm -rf frontend/
-
-# Configure nginx for React SPA
-RUN echo 'server {' > /etc/nginx/sites-available/default && \
-    echo '    listen 3000;' >> /etc/nginx/sites-available/default && \
-    echo '    server_name localhost;' >> /etc/nginx/sites-available/default && \
-    echo '    root /var/www/html;' >> /etc/nginx/sites-available/default && \
-    echo '    index index.html;' >> /etc/nginx/sites-available/default && \
-    echo '' >> /etc/nginx/sites-available/default && \
-    echo '    # Handle client-side routing (SPA)' >> /etc/nginx/sites-available/default && \
-    echo '    location / {' >> /etc/nginx/sites-available/default && \
-    echo '        try_files $uri $uri/ /index.html;' >> /etc/nginx/sites-available/default && \
-    echo '    }' >> /etc/nginx/sites-available/default && \
-    echo '' >> /etc/nginx/sites-available/default && \
-    echo '    # Cache static assets' >> /etc/nginx/sites-available/default && \
-    echo '    location ~* \.(js|css|png|jpg|jpeg|gif|ico|svg)$ {' >> /etc/nginx/sites-available/default && \
-    echo '        expires 1y;' >> /etc/nginx/sites-available/default && \
-    echo '        add_header Cache-Control "public, immutable";' >> /etc/nginx/sites-available/default && \
-    echo '    }' >> /etc/nginx/sites-available/default && \
-    echo '' >> /etc/nginx/sites-available/default && \
-    echo '    # Gzip compression' >> /etc/nginx/sites-available/default && \
-    echo '    gzip on;' >> /etc/nginx/sites-available/default && \
-    echo '    gzip_vary on;' >> /etc/nginx/sites-available/default && \
-    echo '    gzip_min_length 1024;' >> /etc/nginx/sites-available/default && \
-    echo '    gzip_types text/plain text/css text/xml text/javascript application/javascript application/xml+rss application/json;' >> /etc/nginx/sites-available/default && \
-    echo '}' >> /etc/nginx/sites-available/default
+# # Clean up Go installation and build dependencies after build
+# RUN rm -rf internal/ cmd/ go.mod go.sum /usr/local/go /go && \
+#     apt-get remove -y git build-essential wget && \
+#     apt-get autoremove -y && \
+#     apt-get clean && \
+#     rm -rf /var/lib/apt/lists/*
 
 # Install Python dependencies and setup PEP
 COPY python_execution_plane/ ./python_execution_plane/
@@ -112,18 +74,15 @@ RUN sed -i 's|nodaemon=false|nodaemon=true|g' supervisord.conf
 RUN echo '#!/bin/bash' > start.sh && \
     echo 'set -e' >> start.sh && \
     echo '' >> start.sh && \
-    echo 'echo "Starting BlitzOrch..."' >> start.sh && \
-    echo '' >> start.sh && \
-    echo '# Start nginx for React frontend' >> start.sh && \
-    echo 'nginx -g "daemon off;" &' >> start.sh && \
+    echo 'echo "Starting BlitzOrch Backend..."' >> start.sh && \
     echo '' >> start.sh && \
     echo '# Start Go orchestrator (it will start supervisord internally)' >> start.sh && \
     echo 'exec ./orchestrator' >> start.sh
 
 RUN chmod +x start.sh
 
-# Expose ports
-EXPOSE 8000 3000
+# Expose port 8000 for the orchestrator
+EXPOSE 8000
 
 # Set environment variables
 ENV HTTP_PORT=8000
