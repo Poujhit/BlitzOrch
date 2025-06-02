@@ -51,7 +51,7 @@ RUN rm -rf internal/ cmd/ go.mod go.sum
 # Copy and build React frontend
 COPY frontend/ ./frontend/
 WORKDIR /app/frontend
-RUN npm ci && npm run build
+RUN rm -f *.d.ts && rm -rf dist/ && npm ci && npx vite build --mode production
 
 # Move built frontend to nginx web root
 RUN rm -rf /var/www/html/* && cp -r dist/* /var/www/html/
