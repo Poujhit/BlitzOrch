@@ -4,21 +4,27 @@ FROM ubuntu:22.04
 # Avoid prompts from apt
 ENV DEBIAN_FRONTEND=noninteractive
 
-# Install system dependencies
-RUN apt-get update --fix-missing || apt-get update && \
-    apt-get install -y \
-    curl \
-    wget \
-    git \
-    build-essential \
-    python3 \
-    python3-pip \
-    python3-venv \
-    supervisor \
-    sqlite3 \
-    ca-certificates \
-    nginx \
-    && rm -rf /var/lib/apt/lists/*
+# Install system dependencies with robust error handling
+RUN apt-get clean && \
+    rm -rf /var/lib/apt/lists/* && \
+    for i in 1 2 3; do \
+        apt-get update --fix-missing && \
+        apt-get install -y \
+            curl \
+            wget \
+            git \
+            build-essential \
+            python3 \
+            python3-pip \
+            python3-venv \
+            supervisor \
+            sqlite3 \
+            ca-certificates \
+            nginx && \
+        rm -rf /var/lib/apt/lists/* && \
+        break || \
+        (echo "Attempt $i failed, retrying in 10 seconds..." && sleep 10); \
+    done
 
 # Install Node.js 18
 RUN curl -fsSL https://deb.nodesource.com/setup_18.x | bash - \
