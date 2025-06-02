@@ -17,12 +17,38 @@ import type {
   PEPStatusResponse,
 } from '@/types/api';
 
+// Dynamic API base URL configuration
+const getApiBaseUrl = (): string => {
+  // Check if we have an environment variable (for build-time configuration)
+  const envApiUrl = (import.meta as any).env?.VITE_API_BASE_URL;
+  if (envApiUrl) {
+    return envApiUrl;
+  }
+
+  // For production: if both frontend and backend are on the same host
+  // but different ports, construct the URL dynamically
+  if (typeof window !== 'undefined') {
+    const currentHost = window.location.hostname;
+    const currentProtocol = window.location.protocol;
+
+    // In Docker deployment, both services are on same host
+    // Frontend on port 3000, API on port 8000
+    if (currentHost !== 'localhost' && currentHost !== '127.0.0.1') {
+      // Production: use the same host but port 8000 for API
+      return `${currentProtocol}//${currentHost}:8000`;
+    }
+  }
+
+  // Development fallback
+  return 'http://localhost:8000';
+};
+
 class ApiClient {
   private api: AxiosInstance;
 
   constructor() {
     this.api = axios.create({
-      baseURL: 'http://localhost:8000',
+      baseURL: getApiBaseUrl(),
       timeout: 60000, // 1 minute timeout for workflow operations
     });
 
