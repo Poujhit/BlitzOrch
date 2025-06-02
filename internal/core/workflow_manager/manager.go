@@ -10,7 +10,6 @@ import (
 	"BlitzOrch/internal/core/types"
 	"BlitzOrch/internal/logging"
 
-	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 )
 
@@ -20,11 +19,7 @@ type Manager struct {
 }
 
 // NewManager creates and returns a new Workflow Manager.
-func NewManager(dbPath string) (*Manager, error) {
-	db, err := gorm.Open(sqlite.Open(dbPath), &gorm.Config{})
-	if err != nil {
-		return nil, fmt.Errorf("failed to open GORM SQLite database at %s: %w", dbPath, err)
-	}
+func NewManager(db *gorm.DB) (*Manager, error) {
 
 	m := &Manager{db: db}
 
@@ -35,7 +30,7 @@ func NewManager(dbPath string) (*Manager, error) {
 	if err := m.db.WithContext(ctx).AutoMigrate(&types.WorkflowMetadataDB{}, &types.TaskDB{}, &types.UserDB{}); err != nil {
 		return nil, fmt.Errorf("failed to auto-migrate tables: %w", err)
 	}
-	logging.LogInfo("SQLite tables (workflow_metadata, tasks, users) initialized or already exist at %s.", dbPath)
+	logging.LogInfo("SQLite tables (workflow_metadata, tasks, users) initialized or already exist at ./workflows.db.")
 
 	return m, nil
 }
@@ -352,11 +347,6 @@ func (m *Manager) GetTaskCode(ctx context.Context, workflowID, taskIDInWorkflow 
 		return "", fmt.Errorf("failed to decompress python_code for task '%s' in workflow '%s': %w", taskIDInWorkflow, workflowID, err)
 	}
 	return code, nil
-}
-
-// GetDB returns the underlying GORM database connection
-func (m *Manager) GetDB() *gorm.DB {
-	return m.db
 }
 
 // Close closes the GORM database connection.

@@ -19,19 +19,18 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 )
 
-// StartHTTPServer initializes and starts the HTTP server.
 func StartHTTPServer(port int, wm *workflow_manager.Manager, stm *state_manager.Manager, dm *dependency_manager.Manager, ec *execution_coordinator.Manager) error {
 	handler := NewAPIHandler(wm, stm, dm, ec)
-	router := chi.NewRouter() // Use chi.NewRouter()
+	router := chi.NewRouter()
 
 	router.Use(middleware.RequestID)
 	router.Use(middleware.RealIP)
 	router.Use(middleware.Logger)
 	router.Use(middleware.Recoverer)
 	router.Use(middleware.Timeout(2260 * time.Second))
-	router.Use(CORSMiddleware()) // Add CORS middleware
+	router.Use(CORSMiddleware())
 
-	// Public routes (no authentication required)
+	// Public routes
 	router.Post("/auth/register", handler.Register)
 	router.Post("/auth/login", handler.Login)
 	router.Get("/api/dependencies", handler.GetDependencies)
@@ -46,7 +45,7 @@ func StartHTTPServer(port int, wm *workflow_manager.Manager, stm *state_manager.
 	// Python Execution Plane status endpoint
 	router.Get("/pep/status", handler.GetPEPStatus)
 
-	// Protected routes (require JWT authentication)
+	// Protected routes
 	router.Group(func(r chi.Router) {
 		r.Use(JWTMiddleware(wm))
 
@@ -56,7 +55,6 @@ func StartHTTPServer(port int, wm *workflow_manager.Manager, stm *state_manager.
 		r.Post("/workflows/{workflow_id}/trigger", handler.TriggerWorkflow)
 		r.Get("/instances/{instance_id}/status", handler.GetWorkflowStatus)
 
-		// Dependency management routes
 		r.Post("/api/dependencies", handler.UpsertDependencies)
 	})
 
@@ -75,7 +73,7 @@ func StartHTTPServer(port int, wm *workflow_manager.Manager, stm *state_manager.
 		logging.Logger.Info(fmt.Sprintf("HTTP server listening on %s", serverAddr))
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			logging.Logger.Error(fmt.Sprintf("HTTP server failed to listen: %v", err))
-			os.Exit(1) // Exit if server fails to start
+			os.Exit(1)
 		}
 	}()
 

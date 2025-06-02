@@ -19,7 +19,7 @@ import (
 
 // APIHandler holds the dependencies for API methods
 type APIHandler struct {
-	// Add dependencies here as core services are built, e.g.:
+	// Add dependencies here as core services are built
 	WorkflowManager      *workflow_manager.Manager
 	StateManager         *state_manager.Manager
 	DependencyManager    *dependency_manager.Manager
@@ -121,8 +121,6 @@ func (h *APIHandler) GetWorkflowByID(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-
-	// No longer need a separate conversion step here as GetWorkflow returns the API definition
 
 	// Create a response structure if needed, or directly send apiDefinition
 	// Assuming we send the apiDefinition directly as per CreateWorkflow input structure.

@@ -10,6 +10,9 @@ import (
 	"BlitzOrch/internal/logging"
 	"BlitzOrch/internal/state_manager"
 	"os"
+
+	"gorm.io/driver/sqlite"
+	"gorm.io/gorm"
 )
 
 func main() {
@@ -23,8 +26,14 @@ func main() {
 	}
 	logging.LogInfo("Configs loaded: %+v", cfg)
 
-	logging.LogInfo("Starting orchestrator server")
-	wm, err := workflow_manager.NewManager("./workflows.db")
+	// Initialize the database connection
+	db, err := gorm.Open(sqlite.Open("./workflows.db"), &gorm.Config{})
+	if err != nil {
+		logging.Fatal("Failed to open GORM SQLite database at ./workflows.db", err)
+	}
+
+	// Initialize the Workflow Manager
+	wm, err := workflow_manager.NewManager(db)
 	if err != nil {
 		logging.Fatal("Failed to initialize Workflow Manager with DB", err)
 		os.Exit(1)
@@ -37,7 +46,7 @@ func main() {
 	logging.Info("Workflow Manager initialized.")
 
 	// Initialize Dependency Manager using the same database connection
-	dm, err := dependency_manager.NewManager(wm.GetDB())
+	dm, err := dependency_manager.NewManager(db)
 	if err != nil {
 		logging.Fatal("Failed to initialize Dependency Manager", err)
 		os.Exit(1)
@@ -63,15 +72,18 @@ func main() {
 		}
 	}()
 
+	// Initialize the Agent Hook
 	ah := agent_hook.NewSimpleAgentHook()
 	logging.Info("Agent Hook (Simple) initialized.")
 
+	// Initialize the State Manager
 	stm := state_manager.NewManager(wm, nil)
 	logging.Info("State Manager (partially initialized)")
 
+	// Initialize the Execution Coordinator
 	ec, err := execution_coordinator.NewManager(
 		cfg.WorkerPoolSize,
-		stm, // stm implements the StateUpdater interface
+		stm,
 		ah,
 		"localhost:50051",
 	)
@@ -80,8 +92,11 @@ func main() {
 	}
 	defer ec.Shutdown()
 
+	// Set the Execution Coordinator in the State Manager
 	stm.SetExecutionCoordinator(ec)
 	logging.Info("State Manager: Execution Coordinator has been set and fully initialized")
+
+	logging.Info("Starting orchestrator server")
 
 	// --- Start HTTP Server (passing WM, STM, DM, and EC as dependencies) ---
 	if err := http.StartHTTPServer(cfg.HTTPServerPort, wm, stm, dm, ec); err != nil {
