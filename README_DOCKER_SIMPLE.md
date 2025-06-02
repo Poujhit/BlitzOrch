@@ -1,58 +1,64 @@
-# BlitzOrch Simple Docker Setup
+# BlitzOrch Docker Setup
+
+This guide explains how to deploy BlitzOrch using separate Docker images for frontend and backend.
+
+## Architecture
+
+- **Backend Image**: `poujhit112313/blitzorch` - Go orchestrator + Python PEP + SQLite
+- **Frontend Image**: `poujhit112313/blitzorch-frontend` - React app served with nginx
 
 ## Quick Start
 
-### 1. Build the image
+### 1. Build images locally
 
 ```bash
-docker build -t blitzorch .
+# Build backend image
+docker build -t blitzorch:local .
+
+# Build frontend image
+docker build -t blitzorch-frontend:local ./frontend
 ```
 
 ### 2. Run with default settings
 
 ```bash
-docker run -d -p 8000:8000 -p 3000:3000 --name blitzorch blitzorch
+# Run backend (API + PEP)
+docker run -d -p 8000:8000 --name blitzorch-backend blitzorch:local
+
+# Run frontend
+docker run -d -p 3000:80 --name blitzorch-frontend blitzorch-frontend:local
 ```
 
-### 3. Run with custom environment variables
+### 3. Run with Docker network (recommended)
 
 ```bash
+# Create network
+docker network create blitzorch-net
+
+# Run backend
 docker run -d \
+  --network blitzorch-net \
+  --name blitzorch-backend \
   -p 8000:8000 \
-  -p 3000:3000 \
-  --name blitzorch \
-  -e HTTP_PORT=8000 \
-  -e SQLITE_DB_PATH=/app/data/workflows.db \
-  -e PEP_LOG_LEVEL=DEBUG \
-  -e INSTALL_DEPENDENCIES=true \
-  -e ORCHESTRATOR_DEPS_ENDPOINT=http://localhost:8000/api/dependencies \
   -v blitzorch_data:/app/data \
-  blitzorch
-```
+  blitzorch:local
 
-### 4. Run with environment file
-
-Create a `.env` file:
-
-```bash
-# .env file
-HTTP_PORT=8000
-SQLITE_DB_PATH=/app/data/workflows.db
-PEP_LOG_LEVEL=INFO
-INSTALL_DEPENDENCIES=true
-ORCHESTRATOR_DEPS_ENDPOINT=http://localhost:8000/api/dependencies
-```
-
-Then run:
-
-```bash
+# Run frontend
 docker run -d \
-  -p 8000:8000 \
-  -p 3000:3000 \
-  --name blitzorch \
-  --env-file .env \
-  -v blitzorch_data:/app/data \
-  blitzorch
+  --network blitzorch-net \
+  --name blitzorch-frontend \
+  -p 3000:80 \
+  blitzorch-frontend:local
+```
+
+### 4. Using production images
+
+```bash
+# Pull and run backend
+docker run -d -p 8000:8000 --name blitzorch-backend poujhit112313/blitzorch:latest
+
+# Pull and run frontend
+docker run -d -p 3000:80 --name blitzorch-frontend poujhit112313/blitzorch-frontend:latest
 ```
 
 ## Access the application
@@ -86,6 +92,8 @@ cd frontend && npm run build
 
 ## Available Environment Variables
 
+### Backend Environment Variables
+
 | Variable                     | Default                                  | Description                      |
 | ---------------------------- | ---------------------------------------- | -------------------------------- |
 | `HTTP_PORT`                  | `8000`                                   | Port for the Go orchestrator     |
@@ -94,29 +102,39 @@ cd frontend && npm run build
 | `INSTALL_DEPENDENCIES`       | `true`                                   | Auto-install Python dependencies |
 | `ORCHESTRATOR_DEPS_ENDPOINT` | `http://localhost:8000/api/dependencies` | Dependencies API endpoint        |
 
+### Frontend Environment Variables
+
+| Variable            | Default | Description                  |
+| ------------------- | ------- | ---------------------------- |
+| `VITE_API_BASE_URL` | auto    | API base URL (auto-detected) |
+
 ## Common Commands
 
 ```bash
-# Build
-docker build -t blitzorch .
+# Build both images
+docker build -t blitzorch:local .
+docker build -t blitzorch-frontend:local ./frontend
 
 # Run with volume for data persistence
-docker run -d -p 8000:8000 -p 3000:3000 -v blitzorch_data:/app/data --name blitzorch blitzorch
+docker run -d -p 8000:8000 -v blitzorch_data:/app/data --name blitzorch-backend blitzorch:local
+docker run -d -p 3000:80 --name blitzorch-frontend blitzorch-frontend:local
 
 # View logs
-docker logs -f blitzorch
+docker logs -f blitzorch-backend
+docker logs -f blitzorch-frontend
 
 # Stop
-docker stop blitzorch
+docker stop blitzorch-backend blitzorch-frontend
 
 # Remove
-docker rm blitzorch
+docker rm blitzorch-backend blitzorch-frontend
 
 # Shell access
-docker exec -it blitzorch bash
+docker exec -it blitzorch-backend bash
+docker exec -it blitzorch-frontend sh
 
-# Check supervisor status
-docker exec blitzorch supervisorctl status
+# Check supervisor status (backend only)
+docker exec blitzorch-backend supervisorctl status
 ```
 
 ## Troubleshooting
@@ -126,17 +144,27 @@ docker exec blitzorch supervisorctl status
 If ports 8000 or 3000 are already in use:
 
 ```bash
-docker run -d -p 8080:8000 -p 3001:3000 --name blitzorch blitzorch
+docker run -d -p 8080:8000 --name blitzorch-backend blitzorch:local
+docker run -d -p 3001:80 --name blitzorch-frontend blitzorch-frontend:local
 ```
 
-### View PEP logs
+### View PEP logs (backend)
 
 ```bash
-docker exec blitzorch cat /app/logs/pep_server.log
+docker exec blitzorch-backend cat /app/logs/pep_server.log
 ```
 
-### Restart PEP server
+### Restart PEP server (backend)
 
 ```bash
-docker exec blitzorch ./manage_supervisor.sh restart-pep
+docker exec blitzorch-backend ./manage_supervisor.sh restart-pep
+```
+
+### Frontend not connecting to backend
+
+Check that the frontend can reach the backend:
+
+```bash
+# From frontend container
+docker exec blitzorch-frontend wget -qO- http://blitzorch-backend:8000/health
 ```
