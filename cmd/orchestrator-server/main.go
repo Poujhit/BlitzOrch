@@ -26,10 +26,17 @@ func main() {
 	}
 	logging.LogInfo("Configs loaded: %+v", cfg)
 
+	// Get database path from environment variable, fallback to default
+	dbPath := os.Getenv("SQLITE_DB_PATH")
+	if dbPath == "" {
+		dbPath = "./workflows.db"
+	}
+	logging.LogInfo("Using SQLite database at: %s", dbPath)
+
 	// Initialize the database connection
-	db, err := gorm.Open(sqlite.Open("./workflows.db"), &gorm.Config{})
+	db, err := gorm.Open(sqlite.Open(dbPath), &gorm.Config{})
 	if err != nil {
-		logging.Fatal("Failed to open GORM SQLite database at ./workflows.db", err)
+		logging.Fatal("Failed to open GORM SQLite database at "+dbPath, err)
 	}
 
 	// Initialize the Workflow Manager

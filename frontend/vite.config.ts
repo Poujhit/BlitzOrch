@@ -14,22 +14,26 @@ export default defineConfig({
     port: 3000,
     proxy: {
       '/api': {
-        target: 'http://localhost:8080',
+        target: 'http://localhost:8000',
         changeOrigin: true,
       },
       '/auth': {
-        target: 'http://localhost:8080',
+        target: 'http://localhost:8000',
         changeOrigin: true,
       },
-      // '/workflows': {
-      //   target: 'http://localhost:8000',
-      //   changeOrigin: true,
-      // },
-      // '/instances': {
-      //   target: 'http://localhost:8000',
-      //   changeOrigin: true,
-      // },
+      '/workflows': {
+        target: 'http://localhost:8000',
+        changeOrigin: true,
+      },
+      '/instances': {
+        target: 'http://localhost:8000',
+        changeOrigin: true,
+      },
       '/health': {
+        target: 'http://localhost:8000',
+        changeOrigin: true,
+      },
+      '/pep': {
         target: 'http://localhost:8000',
         changeOrigin: true,
       },
