@@ -25,10 +25,16 @@ RUN apt-get clean && \
         (echo "Attempt $i failed, retrying in 10 seconds..." && sleep 10); \
     done
 
-# Install Go 1.24
-RUN wget https://go.dev/dl/go1.24.2.linux-amd64.tar.gz \
-    && tar -C /usr/local -xzf go1.24.2.linux-amd64.tar.gz \
-    && rm go1.24.2.linux-amd64.tar.gz
+# Install Go 1.24 with architecture detection
+RUN ARCH=$(dpkg --print-architecture) && \
+    case "$ARCH" in \
+        amd64) GO_ARCH="amd64" ;; \
+        arm64) GO_ARCH="arm64" ;; \
+        *) echo "Unsupported architecture: $ARCH" && exit 1 ;; \
+    esac && \
+    wget https://go.dev/dl/go1.24.2.linux-${GO_ARCH}.tar.gz \
+    && tar -C /usr/local -xzf go1.24.2.linux-${GO_ARCH}.tar.gz \
+    && rm go1.24.2.linux-${GO_ARCH}.tar.gz
 
 # Set Go environment
 ENV PATH="/usr/local/go/bin:${PATH}"
@@ -67,8 +73,8 @@ RUN chmod +x manage_supervisor.sh run_pep.sh
 # Create necessary directories
 RUN mkdir -p logs data pep_io_tasks
 
-# Update supervisord config for container
-RUN sed -i 's|nodaemon=false|nodaemon=true|g' supervisord.conf
+# Update supervisord config for container - this is what will make the supervisor run in the foreground and a blocking process so commenting it.
+# RUN sed -i 's|nodaemon=false|nodaemon=true|g' supervisord.conf
 
 # Create simple startup script
 RUN echo '#!/bin/bash' > start.sh && \
@@ -84,7 +90,7 @@ RUN chmod +x start.sh
 # Expose port 8000 for the orchestrator
 EXPOSE 8000
 
-# Set environment variables
+# Set environment variables with correct port
 ENV HTTP_PORT=8000
 ENV SQLITE_DB_PATH=/app/data/workflows.db
 ENV PEP_LOG_LEVEL=INFO

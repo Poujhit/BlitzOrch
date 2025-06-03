@@ -7,7 +7,7 @@ clear_logs() {
     echo "Clearing logs..."
     rm -f pep_server.log pep_server_error.log supervisord.log
     rm -f pep_server.log.* pep_server_error.log.* supervisord.log.*
-    echo "Logs cleared."
+    echo "Logs clearelod."
 }
 
 # Function to start supervisord

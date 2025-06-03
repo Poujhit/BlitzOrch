@@ -39,7 +39,7 @@ fi
 
 # Set default environment variables if not already set
 export INSTALL_DEPENDENCIES="${INSTALL_DEPENDENCIES:-true}"
-export ORCHESTRATOR_DEPS_ENDPOINT="${ORCHESTRATOR_DEPS_ENDPOINT:-http://localhost:8080/api/dependencies}"
+export ORCHESTRATOR_DEPS_ENDPOINT="${ORCHESTRATOR_DEPS_ENDPOINT:-http://localhost:8000/api/dependencies}"
 export PEP_LOG_LEVEL="${PEP_LOG_LEVEL:-INFO}"
 
 log "Environment variables:"

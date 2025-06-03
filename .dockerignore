@@ -13,9 +13,9 @@
 .DS_Store
 Thumbs.db
 
-# Development databases
-*.db
+# Development databases (but keep workflows.db which is needed)
 *.sqlite3
+!workflows.db
 
 # Logs
 logs/
@@ -61,6 +61,7 @@ yarn-error.log*
 
 # Frontend build (will be handled separately in multi-stage build)
 frontend/dist/
+frontend/node_modules/
 
 # Go
 # Binaries for programs and plugins
@@ -95,14 +96,14 @@ view_logs.sh
 supervisord.pid
 supervisord.log
 
-# Other
-pep_io_tasks/
-.venv/
-
-# Docker files (keep them out of the build context to avoid recursion)
-Dockerfile
-docker-compose.yml
-.dockerignore
+# Docker build artifacts
+orchestrator
 
 # Development tools
-Makefile 
+Makefile
+
+# Keep these essential files for the build
+!manage_supervisor.sh
+!run_pep.sh
+!supervisord.conf
+!workflows.db 
