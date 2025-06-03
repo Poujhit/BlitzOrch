@@ -9,6 +9,7 @@ import (
 	"syscall"
 	"time"
 
+	"BlitzOrch/internal/config"
 	"BlitzOrch/internal/core/dependency_manager"
 	"BlitzOrch/internal/core/execution_coordinator"
 	"BlitzOrch/internal/core/workflow_manager"
@@ -19,7 +20,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 )
 
-func StartHTTPServer(port int, wm *workflow_manager.Manager, stm *state_manager.Manager, dm *dependency_manager.Manager, ec *execution_coordinator.Manager) error {
+func StartHTTPServer(port int, cfg *config.Config, wm *workflow_manager.Manager, stm *state_manager.Manager, dm *dependency_manager.Manager, ec *execution_coordinator.Manager) error {
 	handler := NewAPIHandler(wm, stm, dm, ec)
 	router := chi.NewRouter()
 
@@ -28,7 +29,7 @@ func StartHTTPServer(port int, wm *workflow_manager.Manager, stm *state_manager.
 	router.Use(middleware.Logger)
 	router.Use(middleware.Recoverer)
 	router.Use(middleware.Timeout(2260 * time.Second))
-	router.Use(CORSMiddleware())
+	router.Use(CORSMiddleware(cfg.FrontendURL))
 
 	// Public routes
 	router.Post("/auth/register", handler.Register)

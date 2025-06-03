@@ -96,6 +96,7 @@ ENV SQLITE_DB_PATH=/app/data/workflows.db
 ENV PEP_LOG_LEVEL=INFO
 ENV INSTALL_DEPENDENCIES=true
 ENV ORCHESTRATOR_DEPS_ENDPOINT=http://localhost:8000/api/dependencies
+ENV ORCHESTRATOR_FRONTEND_URL=http://localhost:3000
 
 # Health check
 HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 \

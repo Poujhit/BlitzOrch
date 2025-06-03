@@ -106,7 +106,7 @@ func main() {
 	logging.Info("Starting orchestrator server")
 
 	// --- Start HTTP Server (passing WM, STM, DM, and EC as dependencies) ---
-	if err := http.StartHTTPServer(cfg.HTTPServerPort, wm, stm, dm, ec); err != nil {
+	if err := http.StartHTTPServer(cfg.HTTPServerPort, cfg, wm, stm, dm, ec); err != nil {
 		logging.Fatal("Failed to start HTTP server", err)
 		os.Exit(1)
 	}
