@@ -19,8 +19,10 @@ import type {
 
 // Dynamic API base URL configuration
 const getApiBaseUrl = (): string => {
+  console.log('getApiBaseUrl');
   // Check if we have an environment variable (for build-time configuration)
   const envApiUrl = (import.meta as any).env?.VITE_API_BASE_URL;
+  console.log('envApiUrl', envApiUrl);
   if (envApiUrl) {
     return envApiUrl;
   }
