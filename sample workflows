@@ -1,0 +1,60 @@
+import numpy as np
+import requests
+import pandas as pd
+import json
+
+
+def fetch_sample_data(inputs):
+    # Fetch sample data from JSONPlaceholder API
+    response = requests.get("https://jsonplaceholder.typicode.com/users")
+    users_data = response.json()
+
+    # Convert to pandas DataFrame
+    df = pd.DataFrame(users_data)
+
+    # Extract useful columns
+    result_df = df[['id', 'name', 'email', 'phone']].copy()
+
+    # Convert to dict for output
+    result = {
+        'status': 'success',
+        'row_count': len(result_df),
+        'data': result_df.to_dict('records'),
+        'columns': list(result_df.columns)
+    }
+
+    print(f"Fetched {len(result_df)} users")
+    return result
+
+
+def analyze_user_data(inputs):
+    # Get data from previous task
+    raw_data = inputs['fetch_data_output']
+
+    if raw_data['status'] != 'success':
+        return {'error': 'Previous task failed'}
+
+    # Convert back to DataFrame
+    df = pd.DataFrame(raw_data['data'])
+
+    # Perform some analysis
+    analysis = {
+        'total_users': len(df),
+        'unique_domains': len(df['email'].str.split('@').str[1].unique()),
+        'avg_name_length': df['name'].str.len().mean(),
+        'users_with_phone': len(df[df['phone'].notna()]),
+        'sample_emails': df['email'].head(3).tolist()
+    }
+
+    # Add some statistics
+    analysis['name_length_stats'] = {
+        'min': int(df['name'].str.len().min()),
+        'max': int(df['name'].str.len().max()),
+        'mean': float(df['name'].str.len().mean()),
+        'std': float(df['name'].str.len().std())
+    }
+
+    print(f"Analyzed {analysis['total_users']} users")
+    print(f"Found {analysis['unique_domains']} unique email domains")
+
+    return analysis

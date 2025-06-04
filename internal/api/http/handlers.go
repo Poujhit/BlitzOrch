@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 
 	"BlitzOrch/internal/core/dependency_manager"
@@ -161,6 +162,131 @@ func (h *APIHandler) ListWorkflows(w http.ResponseWriter, r *http.Request) {
 		logging.LogError("Failed to encode ListWorkflows response for user %s: %v", userID, err)
 	}
 	logging.LogInfo("ListWorkflows for user '%s' completed successfully. Found %d workflows.", claims.Username, len(workflows))
+}
+
+// UpdateWorkflow handles the PUT /workflows/{workflow_id} endpoint
+func (h *APIHandler) UpdateWorkflow(w http.ResponseWriter, r *http.Request) {
+	workflowID := chi.URLParam(r, "workflow_id")
+	logging.LogInfo("Received UpdateWorkflow request for workflow: %s", workflowID)
+
+	if workflowID == "" {
+		logging.LogError("UpdateWorkflow failed: Workflow ID cannot be empty in path")
+		http.Error(w, "Workflow ID cannot be empty in path", http.StatusBadRequest)
+		return
+	}
+
+	var req types.CreateWorkflowRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		logging.LogError("Failed to decode UpdateWorkflow request body for %s: %v", workflowID, err)
+		http.Error(w, "Invalid request payload: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	defer r.Body.Close()
+
+	// Validate basic presence of workflow ID
+	if req.Definition.WorkflowID == "" {
+		req.Definition.WorkflowID = workflowID // Use the workflow ID from URL if not provided in body
+	} else if req.Definition.WorkflowID != workflowID {
+		logging.LogError("UpdateWorkflow failed: Workflow ID in body (%s) does not match URL (%s)", req.Definition.WorkflowID, workflowID)
+		http.Error(w, "Workflow ID in request body must match URL parameter", http.StatusBadRequest)
+		return
+	}
+
+	// Get user from JWT token
+	claims, ok := GetUserFromContext(r.Context())
+	if !ok {
+		logging.LogError("UpdateWorkflow failed for %s: Unable to get user from context", workflowID)
+		http.Error(w, "Authentication error", http.StatusUnauthorized)
+		return
+	}
+
+	// Set UserID from JWT token (override any value in request)
+	req.Definition.UserID = fmt.Sprintf("%d", claims.UserID)
+
+	// Call the WorkflowManager to update the workflow
+	_, err := h.WorkflowManager.UpdateWorkflow(r.Context(), &req.Definition)
+	if err != nil {
+		logging.LogError("Failed to update workflow %s: %v", workflowID, err)
+
+		if err.Error() == fmt.Sprintf("workflow with ID '%s' not found", workflowID) {
+			http.Error(w, err.Error(), http.StatusNotFound)
+			return
+		}
+
+		// For validation errors and other client-side issues
+		if strings.Contains(err.Error(), "validation failed") ||
+			strings.Contains(err.Error(), "missing") ||
+			strings.Contains(err.Error(), "cannot be empty") {
+			http.Error(w, fmt.Sprintf("Failed to update workflow: %v", err), http.StatusBadRequest)
+			return
+		}
+
+		// For other errors (internal server issues)
+		http.Error(w, fmt.Sprintf("Failed to update workflow: %v", err), http.StatusInternalServerError)
+		return
+	}
+
+	// Get the updated workflow to return in response
+	updatedWorkflow, err := h.WorkflowManager.GetWorkflow(r.Context(), workflowID)
+	if err != nil {
+		logging.LogError("Failed to get updated workflow %s for response: %v", workflowID, err)
+		http.Error(w, "Workflow updated but failed to retrieve updated definition", http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	if err := json.NewEncoder(w).Encode(updatedWorkflow); err != nil {
+		logging.LogError("Failed to encode UpdateWorkflow response for ID %s: %v", workflowID, err)
+	}
+	logging.LogInfo("UpdateWorkflow for %s completed successfully by user %s.", workflowID, claims.Username)
+}
+
+// DeleteWorkflow handles the DELETE /workflows/{workflow_id} endpoint
+func (h *APIHandler) DeleteWorkflow(w http.ResponseWriter, r *http.Request) {
+	workflowID := chi.URLParam(r, "workflow_id")
+	logging.LogInfo("Received DeleteWorkflow request for workflow: %s", workflowID)
+
+	if workflowID == "" {
+		logging.LogError("DeleteWorkflow failed: Workflow ID cannot be empty in path")
+		http.Error(w, "Workflow ID cannot be empty in path", http.StatusBadRequest)
+		return
+	}
+
+	// Get user from JWT token
+	claims, ok := GetUserFromContext(r.Context())
+	if !ok {
+		logging.LogError("DeleteWorkflow failed for %s: Unable to get user from context", workflowID)
+		http.Error(w, "Authentication error", http.StatusUnauthorized)
+		return
+	}
+
+	// Call the WorkflowManager to delete the workflow
+	err := h.WorkflowManager.DeleteWorkflow(r.Context(), workflowID)
+	if err != nil {
+		logging.LogError("Failed to delete workflow %s: %v", workflowID, err)
+
+		if err.Error() == fmt.Sprintf("workflow with ID '%s' not found", workflowID) {
+			http.Error(w, err.Error(), http.StatusNotFound)
+			return
+		}
+
+		// For other errors (internal server issues)
+		http.Error(w, fmt.Sprintf("Failed to delete workflow: %v", err), http.StatusInternalServerError)
+		return
+	}
+
+	resp := map[string]interface{}{
+		"success": true,
+		"message": fmt.Sprintf("Workflow '%s' deleted successfully", workflowID),
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	if err := json.NewEncoder(w).Encode(resp); err != nil {
+		logging.LogError("Failed to encode DeleteWorkflow response for ID %s: %v", workflowID, err)
+	}
+	logging.LogInfo("DeleteWorkflow for %s completed successfully by user %s.", workflowID, claims.Username)
 }
 
 // TriggerWorkflow handles the POST /workflows/{workflow_id}/trigger endpoint

@@ -357,3 +357,109 @@ func (m *Manager) Close() error {
 	}
 	return sqlDB.Close()
 }
+
+// UpdateWorkflow updates an existing workflow definition in the database
+func (m *Manager) UpdateWorkflow(ctx context.Context, workflowDef *types.WorkflowDefinition) (*types.Workflow, error) {
+	if workflowDef.WorkflowID == "" {
+		return nil, fmt.Errorf("workflow ID cannot be empty")
+	}
+
+	// First, check if the workflow exists
+	var existingWorkflowMetaDB types.WorkflowMetadataDB
+	if err := m.db.WithContext(ctx).First(&existingWorkflowMetaDB, "id = ?", workflowDef.WorkflowID).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, fmt.Errorf("workflow with ID '%s' not found", workflowDef.WorkflowID)
+		}
+		return nil, fmt.Errorf("failed to check if workflow '%s' exists: %w", workflowDef.WorkflowID, err)
+	}
+
+	// Validate that python tasks have code
+	for _, taskDef := range workflowDef.Tasks {
+		if taskDef.Type == "python" && taskDef.PythonCode == "" {
+			return nil, fmt.Errorf("task '%s' of type 'python' is missing 'python_code' in the definition", taskDef.TaskID)
+		}
+		if taskDef.FunctionName == "" {
+			return nil, fmt.Errorf("task '%s' is missing a 'function_name'", taskDef.TaskID)
+		}
+	}
+
+	// Convert API definition to database models
+	workflowMetaDB, tasksDB, err := m.convertApiDefinitionToModels(workflowDef)
+	if err != nil {
+		return nil, fmt.Errorf("failed to convert API definition to DB models for '%s': %w", workflowDef.WorkflowID, err)
+	}
+
+	// Convert DB models to internal workflow for validation
+	internalWorkflow, err := m.convertModelsToInternalWorkflow(workflowMetaDB, tasksDB)
+	if err != nil {
+		return nil, fmt.Errorf("failed to convert DB models to internal workflow for validation '%s': %w", workflowDef.WorkflowID, err)
+	}
+
+	// Validate the workflow structure
+	if err := internalWorkflow.ValidateDAG(); err != nil {
+		return nil, fmt.Errorf("workflow validation failed for '%s': %w", workflowDef.WorkflowID, err)
+	}
+
+	// Update in database transaction
+	err = m.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// Update workflow metadata
+		if err := tx.Model(&existingWorkflowMetaDB).Updates(workflowMetaDB).Error; err != nil {
+			return fmt.Errorf("failed to update workflow metadata for '%s': %w", workflowMetaDB.ID, err)
+		}
+
+		// Delete existing tasks
+		if err := tx.Where("workflow_id = ?", workflowDef.WorkflowID).Delete(&types.TaskDB{}).Error; err != nil {
+			return fmt.Errorf("failed to delete existing tasks for workflow '%s': %w", workflowDef.WorkflowID, err)
+		}
+
+		// Create new tasks
+		if len(tasksDB) > 0 {
+			if err := tx.Create(&tasksDB).Error; err != nil {
+				return fmt.Errorf("failed to create updated tasks for workflow '%s': %w", workflowMetaDB.ID, err)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	logging.LogInfo("Workflow '%s' and its tasks updated successfully.", internalWorkflow.ID)
+	return internalWorkflow, nil
+}
+
+// DeleteWorkflow removes a workflow definition from the database
+func (m *Manager) DeleteWorkflow(ctx context.Context, workflowID string) error {
+	if workflowID == "" {
+		return fmt.Errorf("workflow ID cannot be empty")
+	}
+
+	// Check if the workflow exists
+	var workflowMetaDB types.WorkflowMetadataDB
+	if err := m.db.WithContext(ctx).First(&workflowMetaDB, "id = ?", workflowID).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return fmt.Errorf("workflow with ID '%s' not found", workflowID)
+		}
+		return fmt.Errorf("failed to check if workflow '%s' exists: %w", workflowID, err)
+	}
+
+	// Delete in transaction (tasks first due to foreign key constraint)
+	err := m.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// Delete all tasks for this workflow
+		if err := tx.Where("workflow_id = ?", workflowID).Delete(&types.TaskDB{}).Error; err != nil {
+			return fmt.Errorf("failed to delete tasks for workflow '%s': %w", workflowID, err)
+		}
+
+		// Delete the workflow metadata
+		if err := tx.Delete(&workflowMetaDB).Error; err != nil {
+			return fmt.Errorf("failed to delete workflow metadata for '%s': %w", workflowID, err)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+
+	logging.LogInfo("Workflow '%s' and all its tasks deleted successfully.", workflowID)
+	return nil
+}

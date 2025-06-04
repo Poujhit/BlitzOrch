@@ -223,6 +223,27 @@ export default function WorkflowsPage() {
     updateTask(currentTaskIndex, { data_dependencies: newDependencies });
   };
 
+  const addNextTask = () => {
+    if (!currentTask) return;
+    const nextTasks = [...(currentTask.next_tasks || [])];
+    nextTasks.push('');
+    updateTask(currentTaskIndex, { next_tasks: nextTasks });
+  };
+
+  const removeNextTask = (index: number) => {
+    if (!currentTask) return;
+    const nextTasks = [...(currentTask.next_tasks || [])];
+    nextTasks.splice(index, 1);
+    updateTask(currentTaskIndex, { next_tasks: nextTasks });
+  };
+
+  const updateNextTask = (index: number, value: string) => {
+    if (!currentTask) return;
+    const nextTasks = [...(currentTask.next_tasks || [])];
+    nextTasks[index] = value;
+    updateTask(currentTaskIndex, { next_tasks: nextTasks });
+  };
+
   const handleViewWorkflow = (workflow: WorkflowDefinition) => {
     setSelectedWorkflow(workflow);
     setShowViewModal(true);
@@ -487,6 +508,30 @@ export default function WorkflowsPage() {
                                   </div>
                                   <span className="text-xs text-muted-foreground bg-muted/60 backdrop-blur-sm px-2 py-1 rounded-full">
                                     dependency
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Next Tasks */}
+                        {task.next_tasks && task.next_tasks.length > 0 && (
+                          <div className="mt-4">
+                            <div className="flex items-center space-x-2 mb-3">
+                              <GitBranch className="h-4 w-4 text-warning" />
+                              <label className="text-sm font-semibold text-muted-foreground">Next Tasks</label>
+                            </div>
+                            <div className="space-y-2">
+                              {task.next_tasks.map((nextTaskId, index) => (
+                                <div key={index} className="flex items-center justify-between bg-warning/10 backdrop-blur-sm border border-warning/30 rounded-lg px-3 py-2">
+                                  <div className="flex items-center space-x-3">
+                                    <span className="text-sm font-medium text-card-foreground">{task.task_id}</span>
+                                    <span className="text-muted-foreground">→</span>
+                                    <span className="text-sm text-warning font-medium">{nextTaskId}</span>
+                                  </div>
+                                  <span className="text-xs text-muted-foreground bg-muted/60 backdrop-blur-sm px-2 py-1 rounded-full">
+                                    next task
                                   </span>
                                 </div>
                               ))}
@@ -775,6 +820,63 @@ export default function WorkflowsPage() {
                                 <GitBranch className="h-8 w-8 mx-auto mb-2 opacity-50" />
                                 <p className="text-sm">No data dependencies</p>
                                 <p className="text-xs">Add dependencies to use outputs from other tasks</p>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Next Tasks */}
+                        <div className="mt-6">
+                          <div className="flex justify-between items-center mb-3">
+                            <label className="block text-sm font-medium text-muted-foreground">Next Tasks</label>
+                            <button
+                              type="button"
+                              onClick={addNextTask}
+                              className="text-primary hover:text-primary/80 text-sm transition-colors flex items-center space-x-1"
+                            >
+                              <Plus className="h-4 w-4" />
+                              <span>Add Next Task</span>
+                            </button>
+                          </div>
+                          <div className="space-y-3">
+                            {currentTask.next_tasks && currentTask.next_tasks.map((nextTaskId, index) => (
+                              <div key={index} className="flex gap-3 items-center bg-secondary/40 backdrop-blur-sm border border-border/40 rounded-lg p-3">
+                                <div className="flex-1">
+                                  <select
+                                    value={nextTaskId}
+                                    onChange={(e) => updateNextTask(index, e.target.value)}
+                                    className="w-full px-3 py-2 bg-input border border-border rounded-lg focus:ring-2 focus:ring-ring focus:border-ring text-foreground transition-colors text-sm"
+                                  >
+                                    <option value="">Select next task</option>
+                                    {formData.tasks
+                                      .filter(task => task.task_id !== currentTask.task_id && task.task_id.trim() !== '')
+                                      .map(task => (
+                                        <option key={task.task_id} value={task.task_id}>
+                                          {task.task_id} ({task.function_name || 'No function name'})
+                                        </option>
+                                      ))
+                                    }
+                                  </select>
+                                  <p className="text-xs text-muted-foreground mt-1">Task to run after this one completes</p>
+                                </div>
+                                <div className="text-muted-foreground flex items-center">
+                                  <span className="text-sm">→</span>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => removeNextTask(index)}
+                                  className="p-2 text-destructive hover:text-destructive/80 hover:bg-destructive/10 rounded-lg transition-colors"
+                                  title="Remove next task"
+                                >
+                                  <Trash2 className="h-4 w-4" />
+                                </button>
+                              </div>
+                            ))}
+                            {(!currentTask.next_tasks || currentTask.next_tasks.length === 0) && (
+                              <div className="text-center py-8 text-muted-foreground">
+                                <GitBranch className="h-8 w-8 mx-auto mb-2 opacity-50" />
+                                <p className="text-sm">No next tasks</p>
+                                <p className="text-xs">Add tasks to run after this one completes</p>
                               </div>
                             )}
                           </div>

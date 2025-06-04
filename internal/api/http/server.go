@@ -53,6 +53,8 @@ func StartHTTPServer(port int, cfg *config.Config, wm *workflow_manager.Manager,
 		r.Post("/workflows", handler.CreateWorkflow)
 		r.Get("/workflows", handler.ListWorkflows)
 		r.Get("/workflows/{workflow_id}", handler.GetWorkflowByID)
+		r.Put("/workflows/{workflow_id}", handler.UpdateWorkflow)
+		r.Delete("/workflows/{workflow_id}", handler.DeleteWorkflow)
 		r.Post("/workflows/{workflow_id}/trigger", handler.TriggerWorkflow)
 		r.Get("/instances/{instance_id}/status", handler.GetWorkflowStatus)
 
