@@ -1,755 +1,468 @@
-# BlitzOrch `/trigger` Workflow Documentation
+# BlitzOrch `/trigger` Workflow: Go Concurrency & PEP Execution
 
 ## Overview
 
-BlitzOrch is a workflow orchestration system that executes complex workflows composed of Python tasks. The `/trigger` endpoint is the core mechanism for initiating workflow execution. This document provides a comprehensive explanation of how the trigger workflow operates, including detailed diagrams and flow descriptions.
+This document focuses on the technical implementation of BlitzOrch's `/trigger` workflow, specifically covering:
 
-## Architecture Components
+- Go concurrency patterns (channels and goroutines)
+- Task dispatch to Python Execution Plane (PEP)
+- PEP execution mechanics
+- Function-level flow and responsibilities
 
-The BlitzOrch system consists of several key components:
+## Core Architecture: Concurrency Model
 
-- **Frontend (React/TypeScript)**: User interface for workflow management
-- **API Layer (Go)**: HTTP REST API handlers
-- **State Manager**: Manages workflow instances and task states
-- **Execution Coordinator**: Coordinates task execution across workers
-- **Python Execution Plane (PEP)**: Isolated Python runtime for task execution
-- **Workflow Manager**: Manages workflow definitions and storage
+### Execution Coordinator Worker Pool
 
-## High-Level System Architecture
+The Execution Coordinator uses a worker pool pattern with goroutines and channels:
 
-```mermaid
-graph TB
-    subgraph "Frontend Layer"
-        UI[React UI]
-        API_CLIENT[API Client]
-    end
-
-    subgraph "API Layer"
-        HTTP_SERVER[HTTP Server]
-        HANDLERS[API Handlers]
-        AUTH[JWT Middleware]
-    end
-
-    subgraph "Core Services"
-        STATE_MGR[State Manager]
-        EXEC_COORD[Execution Coordinator]
-        WORKFLOW_MGR[Workflow Manager]
-        DEP_MGR[Dependency Manager]
-    end
-
-    subgraph "Python Execution Plane"
-        PEP_SERVER[PEP gRPC Server]
-        PYTHON_WORKERS[Python Workers]
-        SUBPROCESS_POOL[Subprocess Pool]
-    end
-
-    subgraph "Storage"
-        WORKFLOW_DB[(Workflow Database)]
-        INSTANCE_STORE[In-Memory Instances]
-    end
-
-    UI --> API_CLIENT
-    API_CLIENT --> HTTP_SERVER
-    HTTP_SERVER --> AUTH
-    AUTH --> HANDLERS
-    HANDLERS --> STATE_MGR
-    HANDLERS --> WORKFLOW_MGR
-    STATE_MGR --> EXEC_COORD
-    EXEC_COORD --> PEP_SERVER
-    PEP_SERVER --> PYTHON_WORKERS
-    PYTHON_WORKERS --> SUBPROCESS_POOL
-    WORKFLOW_MGR --> WORKFLOW_DB
-    STATE_MGR --> INSTANCE_STORE
+```go
+type Manager struct {
+    taskQueue      chan types.TaskExecutionRequest  // Buffered channel for task queue
+    workerPoolSize int                              // Number of worker goroutines
+    stateManager   StateUpdater                     // Callback interface to State Manager
+    pepClient      pep_pb.PythonExecutionServiceClient // gRPC client to PEP
+    quit           chan struct{}                    // Signal channel for shutdown
+    wg             sync.WaitGroup                   // Wait group for graceful shutdown
+}
 ```
 
-## Component Interaction Flow Diagrams
-
-### Complete Trigger Workflow Component Flow
+### Worker Pool Initialization
 
 ```mermaid
 flowchart TD
-    A[Frontend Client] -->|1. POST /workflows/ID/trigger| B[HTTP API Server]
-    B -->|2. Validate JWT| C[JWT Middleware]
-    C -->|3. Extract User Claims| D[API Handler]
+    A[NewManager Called] --> B[Create Buffered Task Channel]
+    B --> C[Connect to PEP via gRPC]
+    C --> D[Spawn N Worker Goroutines]
+    D --> E[Each Worker Runs worker Function]
+    E --> F[Workers Block on taskQueue Channel]
 
-    D -->|4. CreateWorkflowInstance| E[State Manager]
-    E -->|5. GetWorkflowDefinition| F[Workflow Manager]
-    F -->|6. Query Definition| G[Database]
-    G -->|7. Return Definition| F
-    F -->|8. Internal Definition| E
-
-    E -->|9. Generate Instance| H[Workflow Instance]
-    H -->|10. Store Instance| I[In-Memory Store]
-    E -->|11. scheduleAndDispatchTasks| J[Task Scheduler]
-
-    J -->|12. Ready Tasks| K[Execution Coordinator]
-    K -->|13. Worker Pool| L[EC Workers]
-    L -->|14. gRPC ExecuteTask| M[Python Execution Plane]
-
-    M -->|15. Subprocess Pool| N[Python Subprocess]
-    N -->|16. Execute Function| O[Python Runtime]
-    O -->|17. Task Results| N
-    N -->|18. Results| M
-    M -->|19. gRPC Response| L
-
-    L -->|20. UpdateTaskStatus| E
-    E -->|21. Store Output| P[Data Store]
-    E -->|22. Check Completion| Q{All Tasks Done?}
-    Q -->|No| J
-    Q -->|Yes| R[Workflow Complete]
-
-    R -->|23. Final Response| D
-    D -->|24. JSON Response| A
+    B --> G[Channel: taskQueue chan TaskExecutionRequest]
+    G --> H[Buffer Size: poolSize * 2]
 ```
 
-### Data Flow Architecture
+**Function Flow:**
+
+```go
+// 1. Manager creation with worker pool
+func NewManager(poolSize int, stm StateUpdater, pepServiceAddress string) (*Manager, error) {
+    ec := &Manager{
+        taskQueue:      make(chan types.TaskExecutionRequest, poolSize*2), // Buffered channel
+        workerPoolSize: poolSize,
+        stateManager:   stm,
+        quit:           make(chan struct{}),
+    }
+
+    // 2. Start N worker goroutines
+    ec.wg.Add(poolSize)
+    for i := range poolSize {
+        go ec.worker(i + 1) // Each worker is a goroutine
+    }
+    return ec, nil
+}
+```
+
+### Channel-Based Task Distribution
 
 ```mermaid
 flowchart LR
-    subgraph Input["Input Data Flow"]
-        A[User Input] --> B[Request Body]
-        C[JWT Token] --> D[Authentication Data]
-        E[URL Path] --> F[Route Parameters]
-    end
+    A[State Manager] --> B[ExecuteTask Method]
+    B --> C[taskQueue Channel]
+    C --> D[Worker Goroutine 1]
+    C --> E[Worker Goroutine 2]
+    C --> F[Worker Goroutine N]
 
-    subgraph Processing["Processing Data Flow"]
-        B --> G[State Manager]
-        D --> G
-        F --> G
-        G --> H[Workflow Manager]
-        H --> I[Task Instances]
-        I --> J[Execution Coordinator]
-        J --> K[Python Execution Plane]
-    end
-
-    subgraph Output["Output Data Flow"]
-        K --> L[Task Results]
-        L --> M[Data Store]
-        M --> N[Workflow Response]
-        N --> O[HTTP Response]
-    end
-
-    subgraph State["State Data Flow"]
-        P[Workflow Instance] --> Q[Event Log]
-        R[Task Instances] --> P
-        S[Execution Timeline] --> Q
-    end
+    D --> G[PEP gRPC Call]
+    E --> H[PEP gRPC Call]
+    F --> I[PEP gRPC Call]
 ```
 
-### Component Communication Patterns
-
-```mermaid
-flowchart TD
-    subgraph Sync["Synchronous Communication"]
-        A[API Handler] --> B[Client]
-        A --> C[State Manager]
-        C --> D[Workflow Manager]
-        D --> E[Database]
-    end
-
-    subgraph Async["Asynchronous Communication"]
-        F[State Manager] --> G[Execution Coordinator]
-        G --> H[EC Workers]
-        H --> I[Python Execution Plane]
-        I --> J[Python Subprocesses]
-    end
-
-    subgraph Callback["Callback Communication"]
-        H --> C
-        C --> K[Event System]
-        K --> L[Monitoring]
-    end
-
-    subgraph DataStore["Data Store Communication"]
-        C --> M[Instance Store]
-        D --> E
-        C --> N[Data Store]
-    end
-```
-
-### Task Execution Flow Between Components
-
-```mermaid
-flowchart TB
-    A[Task Ready for Execution] --> B[State Manager]
-
-    B --> C{Dependency Check}
-    C -->|Not Ready| D[Keep in PENDING]
-    C -->|Ready| E[Mark as READY]
-
-    E --> F[Resolve Inputs]
-    F --> G[Create Execution Request]
-    G --> H[Send to Execution Coordinator]
-
-    H --> I[EC Worker Pool]
-    I --> J[Worker Assignment]
-    J --> K[gRPC Call to PEP]
-
-    K --> L[Python Execution Plane]
-    L --> M[Create Task Directory]
-    M --> N[Subprocess Execution]
-
-    N --> O[Python Function Call]
-    O --> P{Execution Result}
-    P -->|Success| Q[Capture Output]
-    P -->|Error| R[Capture Error]
-    P -->|Timeout| S[Timeout Error]
-
-    Q --> T[Return Success to EC]
-    R --> U[Return Error to EC]
-    S --> V[Return Timeout to EC]
-
-    T --> W[Update State Manager: COMPLETED]
-    U --> X[Update State Manager: FAILED]
-    V --> Y[Update State Manager: TIMEOUT]
-
-    W --> Z[Store Output in DataStore]
-    X --> AA[Log Error Message]
-    Y --> BB[Log Timeout Message]
-
-    Z --> CC[Trigger Next Task Scheduling]
-    AA --> CC
-    BB --> CC
-
-    CC --> DD{More Tasks?}
-    DD -->|Yes| A
-    DD -->|No| EE[Workflow Complete]
-```
-
-### Deployment Architecture Flow
-
-```mermaid
-flowchart TB
-    subgraph Frontend["Frontend Tier"]
-        A[React App] --> B[Load Balancer]
-    end
-
-    subgraph API["API Tier"]
-        B --> C[API Server Instance 1]
-        B --> D[API Server Instance 2]
-        C --> E[JWT Middleware]
-        D --> F[JWT Middleware]
-        E --> G[Handler Layer]
-        F --> H[Handler Layer]
-    end
-
-    subgraph Business["Business Logic Tier"]
-        G --> I[State Manager]
-        H --> I
-        I --> J[Workflow Manager]
-        I --> K[Execution Coordinator]
-        K --> L[Worker Pool]
-    end
-
-    subgraph Execution["Execution Tier"]
-        L --> M[PEP Service 1]
-        L --> N[PEP Service 2]
-        M --> O[Python Process Pool 1]
-        N --> P[Python Process Pool 2]
-    end
-
-    subgraph Data["Data Tier"]
-        J --> Q[Workflow Database]
-        I --> R[Instance Cache]
-        I --> S[Data Store Cache]
-    end
-```
-
-### Comprehensive System Interaction Flow
-
-```mermaid
-flowchart TB
-    subgraph Client["Client Layer"]
-        CLI[User Interface]
-        API_CLI[API Client]
-    end
-
-    subgraph Gateway["Gateway Layer"]
-        LB[Load Balancer]
-        CORS[CORS Handler]
-    end
-
-    subgraph Security["Security Layer"]
-        JWT[JWT Validator]
-        AUTH[User Context]
-    end
-
-    subgraph API["API Layer"]
-        ROUTER[HTTP Router]
-        HANDLER[Trigger Handler]
-        VALIDATOR[Input Validator]
-    end
-
-    subgraph Core["Core Orchestration"]
-        SM[State Manager]
-        WM[Workflow Manager]
-        SCHEDULER[Task Scheduler]
-        INSTANCE[Workflow Instance]
-    end
-
-    subgraph ExecutionLayer["Execution Layer"]
-        EC[Execution Coordinator]
-        WORKER_POOL[Worker Pool]
-        TASK_QUEUE[Task Queue]
-    end
-
-    subgraph Runtime["Runtime Environment"]
-        PEP[Python Execution Plane]
-        PROC_POOL[Process Pool]
-        SUBPROCESS[Python Subprocess]
-        SANDBOX[Execution Sandbox]
-    end
-
-    subgraph DataMgmt["Data Management"]
-        DB[Workflow Database]
-        INSTANCE_STORE[Instance Store]
-        DATA_STORE[Output Data Store]
-        EVENT_LOG[Event Logger]
-    end
-
-    subgraph Monitoring["Monitoring & Control"]
-        METRICS[Metrics Collector]
-        LOGGER[System Logger]
-        HEALTH[Health Monitor]
-    end
-
-    CLI --> API_CLI
-    API_CLI --> LB
-    LB --> CORS
-    CORS --> JWT
-    JWT --> AUTH
-    AUTH --> ROUTER
-    ROUTER --> HANDLER
-    HANDLER --> VALIDATOR
-
-    VALIDATOR --> SM
-    SM --> WM
-    WM --> DB
-    DB --> WM
-    WM --> SM
-    SM --> INSTANCE
-    INSTANCE --> INSTANCE_STORE
-    SM --> SCHEDULER
-
-    SCHEDULER --> EC
-    EC --> TASK_QUEUE
-    TASK_QUEUE --> WORKER_POOL
-    WORKER_POOL --> PEP
-    PEP --> PROC_POOL
-    PROC_POOL --> SUBPROCESS
-    SUBPROCESS --> SANDBOX
-
-    SANDBOX --> SUBPROCESS
-    SUBPROCESS --> PROC_POOL
-    PROC_POOL --> PEP
-    PEP --> WORKER_POOL
-    WORKER_POOL --> SM
-    SM --> DATA_STORE
-    SM --> EVENT_LOG
-    SM --> SCHEDULER
-
-    SCHEDULER --> SM
-    SM --> HANDLER
-    HANDLER --> API_CLI
-    API_CLI --> CLI
-```
-
-## Trigger Workflow Detailed Flow
-
-### Phase 1: Request Initiation
-
-```mermaid
-sequenceDiagram
-    participant Client
-    participant Frontend
-    participant APIServer
-    participant JWTMiddleware
-    participant TriggerHandler
-
-    Client->>Frontend: Clicks "Run Workflow"
-    Frontend->>APIServer: POST /workflows/{id}/trigger
-    Note over Frontend,APIServer: Headers: Authorization: Bearer <JWT>
-    Note over Frontend,APIServer: Body: { "initial_context": {...} }
-
-    APIServer->>JWTMiddleware: Validate JWT Token
-    JWTMiddleware-->>APIServer: Extract User Claims
-    APIServer->>TriggerHandler: Route to TriggerWorkflow()
-
-    TriggerHandler->>TriggerHandler: Parse workflow_id from URL
-    TriggerHandler->>TriggerHandler: Decode request body
-    TriggerHandler->>TriggerHandler: Extract userID from JWT claims
-```
-
-### Phase 2: Workflow Instance Creation
-
-```mermaid
-sequenceDiagram
-    participant TriggerHandler
-    participant StateManager
-    participant WorkflowManager
-    participant Database
-
-    TriggerHandler->>StateManager: CreateWorkflowInstance(workflowID, userID, initialContext)
-
-    StateManager->>WorkflowManager: GetInternalWorkflowWithCompressedCode(workflowID)
-    WorkflowManager->>Database: SELECT workflow definition
-    Database-->>WorkflowManager: Workflow definition with compressed Python code
-    WorkflowManager-->>StateManager: Internal workflow definition
-
-    StateManager->>StateManager: Generate unique instanceID
-    Note over StateManager: instanceID = workflowID-timestamp
-
-    StateManager->>StateManager: Create WorkflowInstance object
-    Note over StateManager: Status = QUEUED<br/>Initialize task instances<br/>Set up data stores
-
-    StateManager->>StateManager: Store instance in memory map
-    StateManager->>StateManager: scheduleAndDispatchTasks(instanceID)
-```
-
-### Phase 3: Task Scheduling and Dispatch
-
-```mermaid
-flowchart TD
-    A[scheduleAndDispatchTasks] --> B{Instance Status Check}
-    B -->|COMPLETED/FAILED| C[Stop - Terminal State]
-    B -->|QUEUED/RUNNING| D[Iterate Through Tasks]
-
-    D --> E{Task Status?}
-    E -->|PENDING| F{Dependencies Met?}
-    F -->|No| G[Stay PENDING]
-    F -->|Yes| H[Mark as READY]
-
-    H --> I[Resolve Task Inputs]
-    I --> J{Input Resolution OK?}
-    J -->|No| K[Mark as FAILED]
-    J -->|Yes| L[Decompress Python Code]
-
-    L --> M{Code Decompression OK?}
-    M -->|No| N[Mark as FAILED]
-    M -->|Yes| O[Create TaskExecutionRequest]
-
-    O --> P[Mark as DISPATCHED]
-    P --> Q[Send to Execution Coordinator]
-    Q --> R{EC Call Success?}
-    R -->|No| S[Revert to PENDING]
-    R -->|Yes| T[Update Instance to RUNNING]
-
-    E -->|READY/DISPATCHED/RUNNING| U[Skip - Already Processed]
-    E -->|COMPLETED/FAILED| V[Skip - Terminal]
-
-    T --> W[Check Workflow Completion]
-    K --> W
-    N --> W
-    G --> W
-    U --> W
-    V --> W
-    S --> W
-```
-
-### Phase 4: Task Execution in Python Execution Plane
-
-```mermaid
-sequenceDiagram
-    participant EC as Execution Coordinator
-    participant Worker as EC Worker
-    participant PEP as Python Execution Plane
-    participant Subprocess as Python Subprocess
-    participant StateManager
-
-    EC->>Worker: Receive TaskExecutionRequest
-    Worker->>StateManager: UpdateTaskStatus(RUNNING)
-
-    Worker->>PEP: gRPC ExecuteTask()
-    Note over Worker,PEP: TaskID, Python Code, Inputs,<br/>Global Packages, IO Path
-
-    PEP->>PEP: Create isolated task directory
-    PEP->>Subprocess: Execute in subprocess pool
-
-    Subprocess->>Subprocess: Load function from code
-    Subprocess->>Subprocess: Call function with inputs
-    Subprocess->>Subprocess: Capture outputs/errors
-
-    Subprocess-->>PEP: Return results
-    PEP-->>Worker: gRPC Response
-    Note over PEP,Worker: Status: COMPLETED/FAILED<br/>Output JSON, Error Messages
-
-    Worker->>StateManager: UpdateTaskStatus(COMPLETED/FAILED, output)
-    StateManager->>StateManager: Store output in DataStore
-    StateManager->>StateManager: scheduleAndDispatchTasks()
-```
-
-### Phase 5: Workflow Completion and Response
-
-```mermaid
-sequenceDiagram
-    participant StateManager
-    participant TriggerHandler
-    participant Client
-
-    Note over StateManager: All tasks completed
-    StateManager->>StateManager: checkWorkflowCompletionLocked()
-    StateManager->>StateManager: Set instance status to COMPLETED/FAILED
-
-    TriggerHandler->>StateManager: WaitForWorkflowCompletion(instanceID, 600s)
-
-    loop Every 10ms
-        StateManager->>StateManager: Check instance status
-        StateManager-->>TriggerHandler: Status update
-    end
-
-    StateManager-->>TriggerHandler: ExecuteWorkflowResponse
-    Note over StateManager,TriggerHandler: Instance details, task outputs,<br/>execution time, status
-
-    TriggerHandler->>Client: HTTP Response
-    Note over TriggerHandler,Client: 200 OK (success) or<br/>422 Unprocessable Entity (workflow failed)
-```
-
-## Data Structures and Flow
-
-### WorkflowInstance Structure
+**Function Implementation:**
 
 ```go
-type WorkflowInstance struct {
-    InstanceID     string                   // Unique execution identifier
-    WorkflowID     string                   // Reference to workflow definition
-    UserID         string                   // User who triggered the workflow
-    Status         WorkflowInstanceStatus   // PENDING/QUEUED/RUNNING/COMPLETED/FAILED
-    Tasks          map[string]*TaskInstance // Runtime task states
-    InitialContext map[string]string        // User-provided initial inputs
-    DataStore      map[string]interface{}   // Task outputs for data dependencies
-    Definition     *Workflow                // Workflow definition with compressed code
-    CreatedAt      time.Time
-    UpdatedAt      time.Time
-    CompletedAt    *time.Time
-    ErrorMessage   string
-    EventLog       []string                 // Detailed execution log
-    Mu             sync.RWMutex             // Thread-safe access
-}
-```
-
-### TaskInstance Structure
-
-```go
-type TaskInstance struct {
-    TaskID         string                 // Unique task identifier
-    InstanceID     string                 // Parent workflow instance
-    Status         TaskInstanceStatus     // PENDING/READY/DISPATCHED/RUNNING/COMPLETED/FAILED
-    FunctionName   string                 // Python function to execute
-    PythonCode     CompressedString       // Compressed Python code
-    ResolvedInputs map[string]interface{} // Resolved task inputs
-    Output         interface{}            // Task execution output
-    RetryCount     int
-    StartedAt      *time.Time
-    CompletedAt    *time.Time
-    ErrorMessage   string
-    ExecutionNode  string
-}
-```
-
-## State Transitions
-
-### Workflow Instance States
-
-```mermaid
-stateDiagram-v2
-    [*] --> PENDING: Create Instance
-    PENDING --> QUEUED: Store in State Manager
-    QUEUED --> RUNNING: First Task Dispatched
-    RUNNING --> COMPLETED: All Tasks Successful
-    RUNNING --> FAILED: Any Task Failed
-    COMPLETED --> [*]
-    FAILED --> [*]
-    QUEUED --> FAILED: Creation Error
-```
-
-### Task Instance States
-
-```mermaid
-stateDiagram-v2
-    [*] --> PENDING: Task Created
-    PENDING --> READY: Dependencies Satisfied
-    READY --> DISPATCHED: Sent to Execution Coordinator
-    DISPATCHED --> RUNNING: Execution Started in PEP
-    RUNNING --> COMPLETED: Successful Execution
-    RUNNING --> FAILED: Execution Error
-    RUNNING --> TIMEOUT: Execution Timeout
-    DISPATCHED --> PENDING: Dispatch Failed (Retry)
-    COMPLETED --> [*]
-    FAILED --> [*]
-    TIMEOUT --> [*]
-```
-
-## Dependency Resolution
-
-Tasks can have data dependencies on outputs from other tasks. The dependency resolution process:
-
-1. **Initial Inputs**: User-provided `initial_context` values
-2. **Static Inputs**: Task definition `initial_inputs`
-3. **Data Dependencies**: Outputs from prerequisite tasks via `data_dependencies` mapping
-
-```mermaid
-graph LR
-    subgraph "Task Input Resolution"
-        A[initial_context] --> D[Resolved Inputs]
-        B[initial_inputs] --> D
-        C[data_dependencies] --> D
-    end
-
-    subgraph "Data Dependency Check"
-        E[Source Task ID] --> F{Task Completed?}
-        F -->|Yes| G[Get Output from DataStore]
-        F -->|No| H[Block Task Execution]
-        G --> D
-    end
-```
-
-## Error Handling and Recovery
-
-### Task-Level Errors
-
-1. **Input Resolution Failures**: Task marked as FAILED, workflow continues with other tasks
-2. **Code Decompression Errors**: Task marked as FAILED
-3. **Execution Errors**: Reported by PEP, task marked as FAILED
-4. **Timeout Errors**: Task marked as TIMEOUT after configured duration
-
-### Workflow-Level Errors
-
-1. **Definition Not Found**: HTTP 404 returned immediately
-2. **Instance Creation Failure**: HTTP 500 returned
-3. **Task Failures**: Workflow marked as FAILED, but waits for completion
-4. **Execution Timeout**: 10-minute timeout for complete workflow execution
-
-### Retry Mechanisms
-
-- **Dispatch Failures**: Tasks reverted to PENDING for retry in next scheduling cycle
-- **Execution Failures**: Currently no automatic retry (future enhancement)
-
-## Security Considerations
-
-### Authentication and Authorization
-
-- JWT-based authentication required for all `/trigger` requests
-- User ID extracted from JWT token, cannot be overridden
-- Workflow access control (future: user-specific workflows)
-
-### Code Execution Security
-
-- **Isolated Execution**: Each task runs in separate subprocess
-- **Sandboxed I/O**: Restricted file system access via `allowed_io_path`
-- **Resource Limits**: Process pool limits concurrent executions
-- **Timeout Protection**: Tasks terminated after timeout period
-
-### Path Traversal Protection
-
-```
-allowed_io_path = /mnt/orchestrator_data/{userID}/{workflowID}/{taskID}
-```
-
-## Performance Characteristics
-
-### Concurrency Model
-
-- **Worker Pool**: Configurable number of execution coordinator workers
-- **Subprocess Pool**: Python tasks execute in process pool for isolation
-- **Non-blocking**: State manager uses goroutines and channels
-- **Thread-safe**: Workflow instances protected with RWMutex
-
-### Scalability Considerations
-
-- **In-Memory State**: Current implementation stores instances in memory
-- **Database Workflows**: Workflow definitions persist in database
-- **gRPC Communication**: Efficient binary protocol to Python execution plane
-- **Horizontal Scaling**: Future enhancement for distributed execution
-
-## API Specification
-
-### Trigger Workflow Endpoint
-
-```http
-POST /workflows/{workflow_id}/trigger
-Authorization: Bearer <JWT_TOKEN>
-Content-Type: application/json
-
-{
-  "initial_context": {
-    "key1": "value1",
-    "key2": "value2"
-  }
-}
-```
-
-### Response Format
-
-```json
-{
-  "instance_id": "workflow-123-1699123456789",
-  "workflow_id": "workflow-123",
-  "success": true,
-  "status": "COMPLETED",
-  "task_outputs": {
-    "task1": { "result": "output1" },
-    "task2": { "result": "output2" }
-  },
-  "task_statuses": {
-    "task1": {
-      "status": "COMPLETED",
-      "message": "",
-      "outputs": { "result": "output1" },
-      "start_time_unix": 1699123456,
-      "end_time_unix": 1699123460
+// 3. Non-blocking task submission via channel
+func (ec *Manager) ExecuteTask(ctx context.Context, req types.TaskExecutionRequest) error {
+    select {
+    case ec.taskQueue <- req:  // Send to channel (non-blocking if buffer available)
+        return nil
+    case <-ctx.Done():
+        return ctx.Err()
+    default:
+        return fmt.Errorf("task queue is full, cannot accept new tasks")
     }
-  },
-  "error_message": "",
-  "execution_time_seconds": 45,
-  "historical_log": "UserID: user123\nEvents:\n2023-11-04T10:30:56Z: Instance created.\n..."
+}
+
+// 4. Worker goroutine - runs indefinitely
+func (ec *Manager) worker(id int) {
+    defer ec.wg.Done()
+
+    for {
+        select {
+        case req := <-ec.taskQueue:  // Block waiting for tasks from channel
+            ec.handleTask(ctx, &req)  // Process task
+
+        case <-ec.quit:              // Shutdown signal
+            return
+        }
+    }
 }
 ```
 
-## Monitoring and Observability
+## /trigger Route Flow & Function Responsibilities
 
-### Logging
+### HTTP Handler to State Manager Flow
 
-- **Structured Logging**: JSON-formatted logs with context
-- **Event Timeline**: Detailed event log per workflow instance
-- **Performance Metrics**: Execution times, task durations
-- **Error Tracking**: Comprehensive error messages and stack traces
+```mermaid
+flowchart TD
+    A[HTTP POST /workflows/ID/trigger] --> B[TriggerWorkflow Handler]
+    B --> C[Extract workflow_id from URL]
+    C --> D[Decode JSON request body]
+    D --> E[Extract userID from JWT]
+    E --> F[Call StateManager.CreateWorkflowInstance]
 
-### Status Endpoints
-
-```http
-GET /instances/{instance_id}/status
+    F --> G[StateManager.scheduleAndDispatchTasks]
+    G --> H[Check Task Dependencies]
+    H --> I[Call ExecutionCoordinator.ExecuteTask]
+    I --> J[Send to taskQueue Channel]
+    J --> K[Worker Goroutine Picks Up Task]
+    K --> L[gRPC Call to PEP]
 ```
 
-Returns current status of running workflow instance.
+**Detailed Function Flow:**
 
-## Future Enhancements
+### 1. HTTP Handler (`TriggerWorkflow`)
 
-1. **Persistent State**: Database-backed workflow instance storage
-2. **Distributed Execution**: Multi-node task distribution
-3. **Advanced Scheduling**: Priority queues, resource constraints
-4. **Retry Policies**: Configurable retry strategies per task
-5. **Workflow Versioning**: Support for workflow definition versions
-6. **Real-time Updates**: WebSocket-based status streaming
-7. **Metrics Dashboard**: Workflow execution analytics and monitoring
+```go
+func (h *APIHandler) TriggerWorkflow(w http.ResponseWriter, r *http.Request) {
+    workflowID := chi.URLParam(r, "workflow_id")        // Extract from URL path
 
-## Troubleshooting Guide
+    var req types.TriggerWorkflowRequest
+    json.NewDecoder(r.Body).Decode(&req)                // Parse JSON body
 
-### Common Issues
+    claims, _ := GetUserFromContext(r.Context())         // Get user from JWT
+    userID := fmt.Sprintf("%d", claims.UserID)
 
-1. **"Workflow definition not found"**: Check workflow ID exists in database
-2. **"Authentication error"**: Verify JWT token is valid and not expired
-3. **"Task timeout"**: Increase timeout settings or optimize task code
-4. **"Dependency resolution failed"**: Verify data dependency task IDs are correct
-5. **"PEP connection failed"**: Check Python Execution Plane service status
+    // Create workflow instance (blocking call)
+    instance, err := h.StateManager.CreateWorkflowInstance(
+        r.Context(), workflowID, userID, req.InitialContext)
 
-### Debug Steps
+    // Wait for completion (blocks for up to 10 minutes)
+    result, err := h.StateManager.WaitForWorkflowCompletion(
+        r.Context(), instance.InstanceID, 600)
 
-1. Check API server logs for detailed error messages
-2. Verify workflow definition structure and task dependencies
-3. Test individual tasks with minimal inputs
-4. Monitor PEP service health via `/pep/status` endpoint
-5. Review workflow instance event log for execution timeline
+    json.NewEncoder(w).Encode(result)                    // Return final result
+}
+```
 
----
+### 2. State Manager Instance Creation
 
-_This documentation provides a comprehensive understanding of the BlitzOrch `/trigger` workflow system. For additional technical details, refer to the source code and API documentation._
+```go
+func (sm *Manager) CreateWorkflowInstance(ctx context.Context, workflowID, userID string,
+    initialContext map[string]string) (*types.WorkflowInstance, error) {
+
+    // Get workflow definition from database
+    internalDef, err := sm.workflowMgr.GetInternalWorkflowWithCompressedCode(ctx, workflowID)
+
+    // Generate unique instance ID
+    instanceID := fmt.Sprintf("%s-%d", workflowID, time.Now().UnixNano())
+
+    // Create instance object with all tasks in PENDING state
+    instance, err := types.NewWorkflowInstance(internalDef, instanceID, userID, initialContext)
+
+    // Store in memory (thread-safe with mutex)
+    sm.instancesMu.Lock()
+    sm.instances[instanceID] = instance
+    sm.instancesMu.Unlock()
+
+    // Trigger initial task scheduling (non-blocking)
+    sm.scheduleAndDispatchTasks(ctx, instanceID)
+
+    return instance, nil
+}
+```
+
+### 3. Task Scheduling Logic
+
+```go
+func (sm *Manager) scheduleAndDispatchTasks(ctx context.Context, instanceID string) {
+    instance := sm.instances[instanceID]
+    instance.Mu.Lock()
+    defer instance.Mu.Unlock()
+
+    // Iterate through all tasks
+    for taskID, taskDef := range instance.Definition.Tasks {
+        taskInstance := instance.Tasks[taskID]
+
+        if taskInstance.Status == types.TaskStatusInstancePending {
+            // Check if all dependencies are satisfied
+            if sm.dependenciesSatisfied(instance, taskDef) {
+
+                // Resolve input data from dependencies
+                resolvedInputs, err := sm.resolveTaskInputsLocked(instance, taskDef)
+
+                // Create execution request
+                execRequest := types.TaskExecutionRequest{
+                    InstanceID:     instanceID,
+                    TaskID:         taskID,
+                    PythonCode:     pythonCodeForTask,
+                    ResolvedInputs: resolvedInputs,
+                }
+
+                // Mark as dispatched before sending
+                taskInstance.Status = types.TaskStatusInstanceDispatched
+
+                // Send to Execution Coordinator (non-blocking channel send)
+                instance.Mu.Unlock()
+                err = sm.execCoordinator.ExecuteTask(ctx, execRequest)
+                instance.Mu.Lock()
+            }
+        }
+    }
+}
+```
+
+## PEP Communication & Execution
+
+### gRPC Communication Flow
+
+```mermaid
+flowchart TD
+    A[Worker Goroutine] --> B[handlePythonTask Function]
+    B --> C[Marshal Inputs to JSON]
+    C --> D[Create gRPC Request]
+    D --> E[pepClient.ExecuteTask gRPC Call]
+    E --> F[PEP Server Receives Request]
+
+    F --> G[Create Task I/O Directory]
+    G --> H[Submit to Process Pool]
+    H --> I[Python Subprocess Execution]
+    I --> J[Execute Python Function]
+    J --> K[Capture Output/Errors]
+    K --> L[Return gRPC Response]
+
+    L --> M[Worker Updates State Manager]
+    M --> N[Store Output in DataStore]
+    N --> O[Trigger Next Scheduling Cycle]
+```
+
+### Worker Task Processing
+
+```go
+func (ec *Manager) handlePythonTask(ctx context.Context, req *types.TaskExecutionRequest) {
+    // 1. Prepare gRPC request
+    resolvedInputsJSON, err := json.Marshal(req.ResolvedInputs)
+
+    // 2. Create path for task I/O isolation
+    allowedIOPath := fmt.Sprintf("%s/%s/%s", req.UserID, req.WorkflowID, req.TaskID)
+
+    // 3. Build gRPC request
+    pepRequest := &pep_pb.ExecutePythonTaskRequest{
+        TaskId:                req.TaskID,
+        InstanceId:            req.InstanceID,
+        FunctionName:          req.FunctionName,
+        PythonCode:            req.PythonCode,
+        ResolvedInputsJsonStr: string(resolvedInputsJSON),
+        AllowedIoPath:         allowedIOPath,
+    }
+
+    // 4. Make gRPC call to PEP (blocking call)
+    pepResponse, err := ec.pepClient.ExecuteTask(ctx, pepRequest)
+
+    // 5. Process response and update state
+    switch pepResponse.Status {
+    case pep_pb.Status_COMPLETED:
+        var outputMap map[string]any
+        json.Unmarshal([]byte(pepResponse.OutputJsonStr), &outputMap)
+        ec.stateManager.UpdateTaskStatus(ctx, req.InstanceID, req.TaskID,
+            types.TaskStatusInstanceCompleted, "Task completed successfully", outputMap)
+
+    case pep_pb.Status_FAILED:
+        ec.stateManager.UpdateTaskStatus(ctx, req.InstanceID, req.TaskID,
+            types.TaskStatusInstanceFailed, pepResponse.ErrorMessage, nil)
+    }
+}
+```
+
+## Python Execution Plane (PEP) Internals
+
+### PEP Server Architecture
+
+```mermaid
+flowchart TD
+    A[gRPC Server] --> B[PythonExecutionServiceImpl]
+    B --> C[ExecuteTask Method]
+    C --> D[Create Task I/O Path]
+    D --> E[Submit to ProcessPoolExecutor]
+
+    E --> F[Python Subprocess 1]
+    E --> G[Python Subprocess 2]
+    E --> H[Python Subprocess N]
+
+    F --> I[_execute_code_in_subprocess]
+    G --> I
+    H --> I
+
+    I --> J[Load Python Code]
+    J --> K[Execute Function]
+    K --> L[Capture stdout/stderr]
+    L --> M[Return Results]
+```
+
+### PEP Task Execution Process
+
+```python
+# PEP Server - ExecuteTask gRPC handler
+async def ExecuteTask(self, request, context):
+    task_id = request.task_id
+
+    # 1. Create isolated I/O directory for task
+    task_io_path = _get_task_io_path(ALLOWED_BASE_IO_PATH,
+                                     request.user_id,
+                                     request.workflow_id,
+                                     task_id)
+
+    # 2. Submit to process pool (async execution)
+    loop = asyncio.get_running_loop()
+    output_json_str, error_msg, stdout_log, stderr_log, status_enum = await loop.run_in_executor(
+        process_pool,                           # ProcessPoolExecutor
+        _execute_code_in_subprocess,            # Function to run
+        request.python_code,                    # Python code string
+        request.function_name,                  # Function name to call
+        request.resolved_inputs_json_str,       # Input parameters as JSON
+        task_io_path,                          # Allowed I/O path
+        timeout                                # Execution timeout
+    )
+
+    # 3. Return gRPC response
+    return pep_pb2.ExecutePythonTaskResponse(
+        task_id=task_id,
+        instance_id=request.instance_id,
+        status=status_enum,
+        output_json_str=output_json_str,
+        error_message=error_msg
+    )
+```
+
+### Subprocess Execution Isolation
+
+```python
+def _execute_code_in_subprocess(python_code, function_name, inputs_json_str,
+                                task_io_path, timeout):
+    # 1. Parse inputs from JSON
+    inputs = json.loads(inputs_json_str)
+
+    # 2. Create isolated working directory
+    os.makedirs(task_io_path, exist_ok=True)
+    os.chdir(task_io_path)
+
+    # 3. Execute Python code in isolated namespace
+    namespace = {}
+    exec(python_code, namespace)          # Load function definition
+
+    # 4. Call the specific function
+    if function_name in namespace:
+        result = namespace[function_name](**inputs)
+        output_json = json.dumps(result)
+        return output_json, None, "", "", pep_pb2.Status.COMPLETED
+    else:
+        return None, f"Function {function_name} not found", "", "", pep_pb2.Status.FAILED
+```
+
+## State Manager Callback & Scheduling Loop
+
+### Task Status Updates & Continuation
+
+```mermaid
+flowchart TD
+    A[PEP Returns Result] --> B[Worker Calls UpdateTaskStatus]
+    B --> C[State Manager Updates Task Instance]
+    C --> D[Store Output in DataStore]
+    D --> E[Check if More Tasks Ready]
+    E --> F{Dependencies Satisfied?}
+    F -->|Yes| G[scheduleAndDispatchTasks Again]
+    F -->|No| H[Wait for More Completions]
+    G --> I[New Tasks Sent to Channel]
+    I --> J[Workers Pick Up New Tasks]
+
+    C --> K{All Tasks Complete?}
+    K -->|Yes| L[Mark Workflow COMPLETED]
+    K -->|No| M[Continue Execution]
+```
+
+### Completion Detection & Response
+
+```go
+func (sm *Manager) UpdateTaskStatus(ctx context.Context, instanceID, taskID string,
+    newStatus types.TaskInstanceStatus, message string, output interface{}) error {
+
+    instance := sm.instances[instanceID]
+    instance.Mu.Lock()
+
+    // Update task status
+    taskInstance := instance.Tasks[taskID]
+    taskInstance.Status = newStatus
+
+    if newStatus == types.TaskStatusInstanceCompleted && output != nil {
+        instance.DataStore[taskID] = output  // Store for data dependencies
+    }
+
+    // Check if workflow is complete
+    sm.checkWorkflowCompletionLocked(instance)
+
+    shouldSchedule := (newStatus == types.TaskStatusInstanceCompleted)
+    instance.Mu.Unlock()
+
+    // Schedule next tasks if this one completed successfully
+    if shouldSchedule && instance.Status != types.InstanceStatusCompleted {
+        sm.scheduleAndDispatchTasks(ctx, instanceID)  // Recursive scheduling
+    }
+
+    return nil
+}
+```
+
+### Waiting for Completion (Blocking)
+
+```go
+func (sm *Manager) WaitForWorkflowCompletion(ctx context.Context, instanceID string,
+    timeoutSeconds int) (*types.ExecuteWorkflowResponse, error) {
+
+    ticker := time.NewTicker(10 * time.Millisecond)  // Poll every 10ms
+    defer ticker.Stop()
+
+    for {
+        select {
+        case <-ticker.C:
+            instance := sm.instances[instanceID]
+            instance.Mu.RLock()
+            status := instance.Status
+            instance.Mu.RUnlock()
+
+            // Check for terminal states
+            if status == types.InstanceStatusCompleted || status == types.InstanceStatusFailed {
+                // Collect all results and return
+                return sm.buildExecuteWorkflowResponse(instance), nil
+            }
+
+        case <-time.After(timeout):
+            return nil, fmt.Errorf("timeout waiting for workflow completion")
+        }
+    }
+}
+```
+
+## Summary: Complete Flow
+
+1. **HTTP Request** → `TriggerWorkflow` handler extracts parameters
+2. **State Manager** → Creates instance, calls `scheduleAndDispatchTasks`
+3. **Task Scheduling** → Checks dependencies, creates `TaskExecutionRequest`
+4. **Channel Send** → Non-blocking send to `taskQueue` channel
+5. **Worker Goroutine** → Blocks on channel, receives task
+6. **gRPC Call** → Worker calls PEP via `pepClient.ExecuteTask`
+7. **PEP Processing** → Async subprocess execution with isolation
+8. **Result Return** → gRPC response back to worker
+9. **State Update** → Worker calls `UpdateTaskStatus` callback
+10. **Recursive Scheduling** → State Manager schedules next ready tasks
+11. **Completion Polling** → `WaitForWorkflowCompletion` polls until done
+12. **HTTP Response** → Final results returned to client
+
+This architecture provides **concurrent task execution**, **fault isolation**, and **efficient resource utilization** through Go's concurrency primitives and Python's process isolation.
