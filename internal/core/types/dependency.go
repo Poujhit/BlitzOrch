@@ -12,7 +12,7 @@ type DependencyDB struct {
 	Source      string    `json:"source"`                           // Source (e.g., "pypi", custom URL)
 	Username    string    `json:"username"`                         // Username for private PyPI server authentication
 	Password    string    `json:"password"`                         // Password for private PyPI server authentication
-	PackageInfo []byte    `gorm:"type:blob" json:"-"`               // Full PipPackage info as JSON blob
+	PackageInfo []byte    `json:"-"`                                // Full PipPackage info as JSON blob
 	CreatedAt   time.Time `gorm:"autoCreateTime" json:"created_at"`
 	UpdatedAt   time.Time `gorm:"autoUpdateTime" json:"updated_at"`
 }
