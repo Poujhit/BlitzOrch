@@ -68,189 +68,163 @@ graph TB
 
 ```mermaid
 flowchart TD
-    A[🖥️ Frontend Client] -->|1. POST /workflows/ID/trigger| B[🌐 HTTP API Server]
-    B -->|2. Validate JWT| C[🔐 JWT Middleware]
-    C -->|3. Extract User Claims| D[📋 API Handler]
+    A[Frontend Client] -->|1. POST /workflows/ID/trigger| B[HTTP API Server]
+    B -->|2. Validate JWT| C[JWT Middleware]
+    C -->|3. Extract User Claims| D[API Handler]
 
-    D -->|4. CreateWorkflowInstance| E[📊 State Manager]
-    E -->|5. GetWorkflowDefinition| F[📚 Workflow Manager]
-    F -->|6. Query Definition| G[💾 Database]
+    D -->|4. CreateWorkflowInstance| E[State Manager]
+    E -->|5. GetWorkflowDefinition| F[Workflow Manager]
+    F -->|6. Query Definition| G[Database]
     G -->|7. Return Definition| F
     F -->|8. Internal Definition| E
 
-    E -->|9. Generate Instance| H[📋 Workflow Instance]
-    H -->|10. Store Instance| I[🗂️ In-Memory Store]
-    E -->|11. scheduleAndDispatchTasks| J[⚙️ Task Scheduler]
+    E -->|9. Generate Instance| H[Workflow Instance]
+    H -->|10. Store Instance| I[In-Memory Store]
+    E -->|11. scheduleAndDispatchTasks| J[Task Scheduler]
 
-    J -->|12. Ready Tasks| K[🔄 Execution Coordinator]
-    K -->|13. Worker Pool| L[👷 EC Workers]
-    L -->|14. gRPC ExecuteTask| M[🐍 Python Execution Plane]
+    J -->|12. Ready Tasks| K[Execution Coordinator]
+    K -->|13. Worker Pool| L[EC Workers]
+    L -->|14. gRPC ExecuteTask| M[Python Execution Plane]
 
-    M -->|15. Subprocess Pool| N[🔧 Python Subprocess]
-    N -->|16. Execute Function| O[💻 Python Runtime]
+    M -->|15. Subprocess Pool| N[Python Subprocess]
+    N -->|16. Execute Function| O[Python Runtime]
     O -->|17. Task Results| N
     N -->|18. Results| M
     M -->|19. gRPC Response| L
 
     L -->|20. UpdateTaskStatus| E
-    E -->|21. Store Output| P[📦 Data Store]
+    E -->|21. Store Output| P[Data Store]
     E -->|22. Check Completion| Q{All Tasks Done?}
     Q -->|No| J
-    Q -->|Yes| R[✅ Workflow Complete]
+    Q -->|Yes| R[Workflow Complete]
 
     R -->|23. Final Response| D
     D -->|24. JSON Response| A
-
-    style A fill:#e1f5fe
-    style B fill:#f3e5f5
-    style E fill:#e8f5e8
-    style K fill:#fff3e0
-    style M fill:#fce4ec
-    style O fill:#e0f2f1
 ```
 
 ### Data Flow Architecture
 
 ```mermaid
 flowchart LR
-    subgraph "Input Data Flow"
-        A[User Input] -->|initial_context| B[Request Body]
-        C[JWT Token] -->|user_id| D[Authentication Data]
-        E[URL Path] -->|workflow_id| F[Route Parameters]
+    subgraph Input["Input Data Flow"]
+        A[User Input] --> B[Request Body]
+        C[JWT Token] --> D[Authentication Data]
+        E[URL Path] --> F[Route Parameters]
     end
 
-    subgraph "Processing Data Flow"
+    subgraph Processing["Processing Data Flow"]
         B --> G[State Manager]
         D --> G
         F --> G
-        G -->|Workflow Definition| H[Workflow Manager]
-        H -->|Tasks + Code| I[Task Instances]
-        I -->|Execution Requests| J[Execution Coordinator]
-        J -->|Python Code + Inputs| K[Python Execution Plane]
+        G --> H[Workflow Manager]
+        H --> I[Task Instances]
+        I --> J[Execution Coordinator]
+        J --> K[Python Execution Plane]
     end
 
-    subgraph "Output Data Flow"
-        K -->|Task Results| L[Task Outputs]
-        L -->|Aggregated| M[Data Store]
-        M -->|Complete Results| N[Workflow Response]
-        N -->|JSON| O[HTTP Response]
+    subgraph Output["Output Data Flow"]
+        K --> L[Task Results]
+        L --> M[Data Store]
+        M --> N[Workflow Response]
+        N --> O[HTTP Response]
     end
 
-    subgraph "State Data Flow"
-        P[Workflow Instance] -->|Status Updates| Q[Event Log]
-        R[Task Instances] -->|State Changes| P
-        S[Execution Timeline] -->|Events| Q
+    subgraph State["State Data Flow"]
+        P[Workflow Instance] --> Q[Event Log]
+        R[Task Instances] --> P
+        S[Execution Timeline] --> Q
     end
-
-    style A fill:#bbdefb
-    style G fill:#c8e6c9
-    style J fill:#ffcc80
-    style K fill:#f8bbd9
-    style M fill:#d1c4e9
 ```
 
 ### Component Communication Patterns
 
 ```mermaid
 flowchart TD
-    subgraph "Synchronous Communication"
-        A[API Handler] -.->|HTTP Request/Response| B[Client]
-        A -->|Direct Method Calls| C[State Manager]
-        C -->|Direct Method Calls| D[Workflow Manager]
-        D -->|SQL Queries| E[Database]
+    subgraph Sync["Synchronous Communication"]
+        A[API Handler] --> B[Client]
+        A --> C[State Manager]
+        C --> D[Workflow Manager]
+        D --> E[Database]
     end
 
-    subgraph "Asynchronous Communication"
-        F[State Manager] -->|Task Queue| G[Execution Coordinator]
-        G -->|Worker Pool| H[EC Workers]
-        H -->|gRPC Async| I[Python Execution Plane]
-        I -->|Process Pool| J[Python Subprocesses]
+    subgraph Async["Asynchronous Communication"]
+        F[State Manager] --> G[Execution Coordinator]
+        G --> H[EC Workers]
+        H --> I[Python Execution Plane]
+        I --> J[Python Subprocesses]
     end
 
-    subgraph "Callback Communication"
-        H -.->|Status Updates| C
-        C -.->|Completion Events| K[Event System]
-        K -.->|Notifications| L[Monitoring]
+    subgraph Callback["Callback Communication"]
+        H --> C
+        C --> K[Event System]
+        K --> L[Monitoring]
     end
 
-    subgraph "Data Store Communication"
-        C <-->|Read/Write| M[Instance Store]
-        D <-->|Read/Write| E
-        C <-->|Read/Write| N[Data Store]
+    subgraph DataStore["Data Store Communication"]
+        C --> M[Instance Store]
+        D --> E
+        C --> N[Data Store]
     end
-
-    style A fill:#e3f2fd
-    style F fill:#e8f5e8
-    style H fill:#fff8e1
-    style I fill:#fce4ec
-    style C fill:#f1f8e9
 ```
 
 ### Task Execution Flow Between Components
 
 ```mermaid
 flowchart TB
-    A[🎯 Task Ready for Execution] --> B[📋 State Manager]
+    A[Task Ready for Execution] --> B[State Manager]
 
     B --> C{Dependency Check}
-    C -->|❌ Not Ready| D[⏸️ Keep in PENDING]
-    C -->|✅ Ready| E[🔄 Mark as READY]
+    C -->|Not Ready| D[Keep in PENDING]
+    C -->|Ready| E[Mark as READY]
 
-    E --> F[🔍 Resolve Inputs]
-    F --> G[📦 Create Execution Request]
-    G --> H[📤 Send to Execution Coordinator]
+    E --> F[Resolve Inputs]
+    F --> G[Create Execution Request]
+    G --> H[Send to Execution Coordinator]
 
-    H --> I[👷 EC Worker Pool]
-    I --> J[🏭 Worker Assignment]
-    J --> K[📡 gRPC Call to PEP]
+    H --> I[EC Worker Pool]
+    I --> J[Worker Assignment]
+    J --> K[gRPC Call to PEP]
 
-    K --> L[🐍 Python Execution Plane]
-    L --> M[📁 Create Task Directory]
-    M --> N[🔧 Subprocess Execution]
+    K --> L[Python Execution Plane]
+    L --> M[Create Task Directory]
+    M --> N[Subprocess Execution]
 
-    N --> O[💻 Python Function Call]
+    N --> O[Python Function Call]
     O --> P{Execution Result}
-    P -->|✅ Success| Q[📊 Capture Output]
-    P -->|❌ Error| R[🚨 Capture Error]
-    P -->|⏰ Timeout| S[⏰ Timeout Error]
+    P -->|Success| Q[Capture Output]
+    P -->|Error| R[Capture Error]
+    P -->|Timeout| S[Timeout Error]
 
-    Q --> T[📡 Return Success to EC]
-    R --> U[📡 Return Error to EC]
-    S --> V[📡 Return Timeout to EC]
+    Q --> T[Return Success to EC]
+    R --> U[Return Error to EC]
+    S --> V[Return Timeout to EC]
 
-    T --> W[📋 Update State Manager: COMPLETED]
-    U --> X[📋 Update State Manager: FAILED]
-    V --> Y[📋 Update State Manager: TIMEOUT]
+    T --> W[Update State Manager: COMPLETED]
+    U --> X[Update State Manager: FAILED]
+    V --> Y[Update State Manager: TIMEOUT]
 
-    W --> Z[📦 Store Output in DataStore]
-    X --> AA[📝 Log Error Message]
-    Y --> BB[📝 Log Timeout Message]
+    W --> Z[Store Output in DataStore]
+    X --> AA[Log Error Message]
+    Y --> BB[Log Timeout Message]
 
-    Z --> CC[🔄 Trigger Next Task Scheduling]
+    Z --> CC[Trigger Next Task Scheduling]
     AA --> CC
     BB --> CC
 
     CC --> DD{More Tasks?}
     DD -->|Yes| A
-    DD -->|No| EE[🏁 Workflow Complete]
-
-    style A fill:#e8f5e8
-    style L fill:#fce4ec
-    style O fill:#e0f2f1
-    style W fill:#c8e6c9
-    style X fill:#ffcdd2
-    style Y fill:#fff3e0
+    DD -->|No| EE[Workflow Complete]
 ```
 
 ### Deployment Architecture Flow
 
 ```mermaid
 flowchart TB
-    subgraph "Frontend Tier"
-        A[React App] -->|HTTP/HTTPS| B[Load Balancer]
+    subgraph Frontend["Frontend Tier"]
+        A[React App] --> B[Load Balancer]
     end
 
-    subgraph "API Tier"
+    subgraph API["API Tier"]
         B --> C[API Server Instance 1]
         B --> D[API Server Instance 2]
         C --> E[JWT Middleware]
@@ -259,7 +233,7 @@ flowchart TB
         F --> H[Handler Layer]
     end
 
-    subgraph "Business Logic Tier"
+    subgraph Business["Business Logic Tier"]
         G --> I[State Manager]
         H --> I
         I --> J[Workflow Manager]
@@ -267,151 +241,117 @@ flowchart TB
         K --> L[Worker Pool]
     end
 
-    subgraph "Execution Tier"
-        L -->|gRPC| M[PEP Service 1]
-        L -->|gRPC| N[PEP Service 2]
+    subgraph Execution["Execution Tier"]
+        L --> M[PEP Service 1]
+        L --> N[PEP Service 2]
         M --> O[Python Process Pool 1]
         N --> P[Python Process Pool 2]
     end
 
-    subgraph "Data Tier"
-        J -->|SQL| Q[Workflow Database]
-        I -->|Memory| R[Instance Cache]
-        I -->|Memory| S[Data Store Cache]
+    subgraph Data["Data Tier"]
+        J --> Q[Workflow Database]
+        I --> R[Instance Cache]
+        I --> S[Data Store Cache]
     end
-
-    subgraph "Infrastructure"
-        T[Container Orchestrator]
-        U[Service Discovery]
-        V[Configuration Management]
-        W[Monitoring & Logging]
-    end
-
-    style A fill:#e1f5fe
-    style C fill:#f3e5f5
-    style I fill:#e8f5e8
-    style M fill:#fce4ec
-    style Q fill:#fff3e0
 ```
 
 ### Comprehensive System Interaction Flow
 
 ```mermaid
 flowchart TB
-    subgraph "Client Layer"
-        CLI[🖥️ User Interface]
-        API_CLI[📱 API Client]
+    subgraph Client["Client Layer"]
+        CLI[User Interface]
+        API_CLI[API Client]
     end
 
-    subgraph "Gateway Layer"
-        LB[⚖️ Load Balancer]
-        CORS[🔗 CORS Handler]
+    subgraph Gateway["Gateway Layer"]
+        LB[Load Balancer]
+        CORS[CORS Handler]
     end
 
-    subgraph "Security Layer"
-        JWT[🔐 JWT Validator]
-        AUTH[👤 User Context]
+    subgraph Security["Security Layer"]
+        JWT[JWT Validator]
+        AUTH[User Context]
     end
 
-    subgraph "API Layer"
-        ROUTER[🗺️ HTTP Router]
-        HANDLER[📋 Trigger Handler]
-        VALIDATOR[✅ Input Validator]
+    subgraph API["API Layer"]
+        ROUTER[HTTP Router]
+        HANDLER[Trigger Handler]
+        VALIDATOR[Input Validator]
     end
 
-    subgraph "Core Orchestration"
-        SM[📊 State Manager]
-        WM[📚 Workflow Manager]
-        SCHEDULER[⚙️ Task Scheduler]
-        INSTANCE[📋 Workflow Instance]
+    subgraph Core["Core Orchestration"]
+        SM[State Manager]
+        WM[Workflow Manager]
+        SCHEDULER[Task Scheduler]
+        INSTANCE[Workflow Instance]
     end
 
-    subgraph "Execution Layer"
-        EC[🔄 Execution Coordinator]
-        WORKER_POOL[👷 Worker Pool]
-        TASK_QUEUE[📤 Task Queue]
+    subgraph ExecutionLayer["Execution Layer"]
+        EC[Execution Coordinator]
+        WORKER_POOL[Worker Pool]
+        TASK_QUEUE[Task Queue]
     end
 
-    subgraph "Runtime Environment"
-        PEP[🐍 Python Execution Plane]
-        PROC_POOL[🔧 Process Pool]
-        SUBPROCESS[💻 Python Subprocess]
-        SANDBOX[🏖️ Execution Sandbox]
+    subgraph Runtime["Runtime Environment"]
+        PEP[Python Execution Plane]
+        PROC_POOL[Process Pool]
+        SUBPROCESS[Python Subprocess]
+        SANDBOX[Execution Sandbox]
     end
 
-    subgraph "Data Management"
-        DB[(💾 Workflow Database)]
-        INSTANCE_STORE[🗂️ Instance Store]
-        DATA_STORE[📦 Output Data Store]
-        EVENT_LOG[📝 Event Logger]
+    subgraph DataMgmt["Data Management"]
+        DB[Workflow Database]
+        INSTANCE_STORE[Instance Store]
+        DATA_STORE[Output Data Store]
+        EVENT_LOG[Event Logger]
     end
 
-    subgraph "Monitoring & Control"
-        METRICS[📊 Metrics Collector]
-        LOGGER[📋 System Logger]
-        HEALTH[💓 Health Monitor]
+    subgraph Monitoring["Monitoring & Control"]
+        METRICS[Metrics Collector]
+        LOGGER[System Logger]
+        HEALTH[Health Monitor]
     end
 
-    %% Request Flow
-    CLI -->|1. Trigger Request| API_CLI
-    API_CLI -->|2. HTTP POST| LB
-    LB -->|3. Route| CORS
-    CORS -->|4. Validate Origin| JWT
-    JWT -->|5. Validate Token| AUTH
-    AUTH -->|6. Extract User| ROUTER
-    ROUTER -->|7. Route to Handler| HANDLER
-    HANDLER -->|8. Validate Input| VALIDATOR
+    CLI --> API_CLI
+    API_CLI --> LB
+    LB --> CORS
+    CORS --> JWT
+    JWT --> AUTH
+    AUTH --> ROUTER
+    ROUTER --> HANDLER
+    HANDLER --> VALIDATOR
 
-    %% Core Processing
-    VALIDATOR -->|9. Create Instance| SM
-    SM -->|10. Get Definition| WM
-    WM -->|11. Query DB| DB
-    DB -->|12. Return Definition| WM
-    WM -->|13. Workflow Data| SM
-    SM -->|14. Create Instance| INSTANCE
-    INSTANCE -->|15. Store| INSTANCE_STORE
-    SM -->|16. Schedule Tasks| SCHEDULER
+    VALIDATOR --> SM
+    SM --> WM
+    WM --> DB
+    DB --> WM
+    WM --> SM
+    SM --> INSTANCE
+    INSTANCE --> INSTANCE_STORE
+    SM --> SCHEDULER
 
-    %% Task Execution
-    SCHEDULER -->|17. Ready Tasks| EC
-    EC -->|18. Queue Task| TASK_QUEUE
-    TASK_QUEUE -->|19. Assign Worker| WORKER_POOL
-    WORKER_POOL -->|20. Execute Task| PEP
-    PEP -->|21. Subprocess| PROC_POOL
-    PROC_POOL -->|22. Run Code| SUBPROCESS
-    SUBPROCESS -->|23. Execute in| SANDBOX
+    SCHEDULER --> EC
+    EC --> TASK_QUEUE
+    TASK_QUEUE --> WORKER_POOL
+    WORKER_POOL --> PEP
+    PEP --> PROC_POOL
+    PROC_POOL --> SUBPROCESS
+    SUBPROCESS --> SANDBOX
 
-    %% Result Processing
-    SANDBOX -->|24. Results| SUBPROCESS
-    SUBPROCESS -->|25. Output| PROC_POOL
-    PROC_POOL -->|26. Response| PEP
-    PEP -->|27. Task Result| WORKER_POOL
-    WORKER_POOL -->|28. Update Status| SM
-    SM -->|29. Store Output| DATA_STORE
-    SM -->|30. Log Event| EVENT_LOG
-    SM -->|31. Check Complete| SCHEDULER
+    SANDBOX --> SUBPROCESS
+    SUBPROCESS --> PROC_POOL
+    PROC_POOL --> PEP
+    PEP --> WORKER_POOL
+    WORKER_POOL --> SM
+    SM --> DATA_STORE
+    SM --> EVENT_LOG
+    SM --> SCHEDULER
 
-    %% Response Flow
-    SCHEDULER -->|32. Final Status| SM
-    SM -->|33. Workflow Result| HANDLER
-    HANDLER -->|34. JSON Response| API_CLI
-    API_CLI -->|35. Display Result| CLI
-
-    %% Monitoring
-    SM -.->|Status Updates| METRICS
-    EC -.->|Performance Data| METRICS
-    PEP -.->|Execution Metrics| METRICS
-    HANDLER -.->|Request Logs| LOGGER
-    PEP -.->|Health Status| HEALTH
-
-    %% Styling
-    style CLI fill:#e1f5fe
-    style SM fill:#e8f5e8
-    style EC fill:#fff3e0
-    style PEP fill:#fce4ec
-    style DB fill:#f3e5f5
-    style METRICS fill:#e0f2f1
-    style SANDBOX fill:#ffebee
+    SCHEDULER --> SM
+    SM --> HANDLER
+    HANDLER --> API_CLI
+    API_CLI --> CLI
 ```
 
 ## Trigger Workflow Detailed Flow
