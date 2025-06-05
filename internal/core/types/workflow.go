@@ -42,7 +42,7 @@ type WorkflowMetadataDB struct {
 	Name                       string    `json:"name"`
 	Description                string    `json:"description"`
 	UserID                     string    `json:"user_id,omitempty"`
-	GlobalPipPackagesByteArray []byte    `gorm:"type:blob" json:"-"` // Store as JSON blob
+	GlobalPipPackagesByteArray []byte    `json:"-"` // Store as JSON blob
 	CreatedAt                  time.Time `gorm:"autoCreateTime" json:"created_at"`
 	UpdatedAt                  time.Time `gorm:"autoUpdateTime" json:"updated_at"`
 
@@ -60,10 +60,10 @@ type TaskDB struct {
 	WorkflowID       string           `gorm:"index;not null" json:"workflow_id"` // Foreign Key to WorkflowMetadataDB.ID
 	Type             string           `json:"type"`
 	FunctionName     string           `json:"function_name"`
-	PythonCode       CompressedString `gorm:"type:blob" json:"python_code"`
-	InitialInputs    []byte           `gorm:"type:blob" json:"-"` // Store as JSON blob
-	DataDependencies []byte           `gorm:"type:blob" json:"-"` // Store as JSON blob
-	NextTasks        []byte           `gorm:"type:blob" json:"-"` // Store as JSON blob
+	PythonCode       CompressedString `json:"python_code"`
+	InitialInputs    []byte           `json:"-"` // Store as JSON blob
+	DataDependencies []byte           `json:"-"` // Store as JSON blob
+	NextTasks        []byte           `json:"-"` // Store as JSON blob
 	CreatedAt        time.Time        `gorm:"autoCreateTime" json:"created_at"`
 	UpdatedAt        time.Time        `gorm:"autoUpdateTime" json:"updated_at"`
 }
