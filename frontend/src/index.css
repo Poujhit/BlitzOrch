@@ -4,45 +4,43 @@
 
 @layer base {
   :root {
-    /* Bold Tokyo Night Dark Theme - Enhanced Contrast */
-    --background: 222 20% 6%; /* #0f0f1a - Even darker background */
-    --foreground: 230 15% 88%; /* #e2e4f0 - Much brighter text */
-    --card: 222 18% 10%; /* #1a1d29 - Darker card background */
-    --card-foreground: 230 15% 88%; /* #e2e4f0 - Bright card text */
-    --popover: 222 18% 10%; /* #1a1d29 - Darker popover background */
-    --popover-foreground: 230 15% 88%; /* #e2e4f0 - Bright popover text */
-    --primary: 213 100% 68%; /* #3b82f6 - Bolder blue primary */
-    --primary-foreground: 0 0% 100%; /* #ffffff - Pure white text */
-    --secondary: 220 18% 25%; /* #3a4556 - Much darker secondary */
-    --secondary-foreground: 230 15% 88%; /* #e2e4f0 - Bright secondary text */
-    --muted: 220 18% 15%; /* #252936 - Darker muted background */
-    --muted-foreground: 225 12% 65%; /* #8b95a7 - Much brighter muted text */
-    --accent: 267 100% 75%; /* #a855f7 - Bolder purple accent */
-    --accent-foreground: 0 0% 100%; /* #ffffff - Pure white accent text */
-    --destructive: 0 100% 65%; /* #ef4444 - Bolder red */
-    --destructive-foreground: 0 0% 100%; /* #ffffff - Pure white destructive text */
-    --border: 220 18% 28%; /* #42495b - Much stronger borders */
-    --input: 220 18% 12%; /* #1e2230 - Darker input background */
-    --ring: 213 100% 68%; /* #3b82f6 - Bold focus ring */
-    --radius: 0.75rem; /* Border radius */
+    /* Clean Professional Dark Theme */
+    --background: 222 20% 8%; /* #12141a - Dark background */
+    --foreground: 230 15% 90%; /* #e4e6f0 - Light text */
+    --card: 222 18% 12%; /* #1c1f29 - Card background */
+    --card-foreground: 230 15% 90%; /* #e4e6f0 - Card text */
+    --popover: 222 18% 12%; /* #1c1f29 - Popover background */
+    --popover-foreground: 230 15% 90%; /* #e4e6f0 - Popover text */
+    --primary: 213 100% 68%; /* #3b82f6 - Blue primary */
+    --primary-foreground: 0 0% 100%; /* #ffffff - White text */
+    --secondary: 220 18% 20%; /* #313847 - Secondary */
+    --secondary-foreground: 230 15% 90%; /* #e4e6f0 - Secondary text */
+    --muted: 220 18% 15%; /* #252936 - Muted background */
+    --muted-foreground: 225 12% 70%; /* #9ca3af - Muted text */
+    --accent: 267 84% 70%; /* #8b5cf6 - Purple accent */
+    --accent-foreground: 0 0% 100%; /* #ffffff - White accent text */
+    --destructive: 0 84% 60%; /* #ef4444 - Red */
+    --destructive-foreground: 0 0% 100%; /* #ffffff - White destructive text */
+    --border: 220 18% 25%; /* #3a4250 - Borders */
+    --input: 220 18% 14%; /* #222530 - Input background */
+    --ring: 213 100% 68%; /* #3b82f6 - Focus ring */
+    --radius: 0.5rem; /* Border radius */
 
-    /* Enhanced semantic colors */
-    --success: 142 65% 55%; /* #22c55e - Bolder green */
+    /* Semantic colors */
+    --success: 142 76% 36%; /* #16a34a - Green */
     --success-foreground: 0 0% 100%;
-    --warning: 45 100% 60%; /* #f59e0b - Bolder orange */
+    --warning: 45 93% 47%; /* #f59e0b - Orange */
     --warning-foreground: 0 0% 100%;
-    --info: 199 100% 60%; /* #06b6d4 - Bolder cyan */
+    --info: 199 89% 48%; /* #0ea5e9 - Cyan */
     --info-foreground: 0 0% 100%;
 
     /* Special UI colors */
-    --surface: 220 18% 8%; /* #171922 - Darker surface */
-    --surface-foreground: 230 15% 88%;
-    --highlight: 213 100% 68%; /* #3b82f6 - Bold highlight */
-    --highlight-foreground: 0 0% 100%;
+    --surface: 220 18% 10%; /* #1a1d24 - Surface */
+    --surface-foreground: 230 15% 90%;
   }
 
   .light {
-    /* Light theme (kept for potential theme switching) */
+    /* Light theme */
     --background: 0 0% 100%;
     --foreground: 222.2 84% 4.9%;
     --card: 0 0% 100%;
@@ -62,7 +60,7 @@
     --border: 214.3 31.8% 91.4%;
     --input: 214.3 31.8% 91.4%;
     --ring: 221.2 83.2% 53.3%;
-    --radius: 0.75rem;
+    --radius: 0.5rem;
   }
 }
 
@@ -73,27 +71,26 @@
 
   body {
     @apply bg-background text-foreground font-sans antialiased;
-    font-feature-settings: 'rlig' 1, 'calt' 1, 'kern' 1;
-    font-synthesis: none;
+    font-feature-settings: 'rlig' 1, 'calt' 1;
     text-rendering: optimizeLegibility;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
-    font-weight: 400;
   }
 
-  /* Enhanced typography for better readability */
+  /* Typography */
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    @apply text-foreground font-semibold;
+    line-height: 1.3;
+  }
+
   p {
     @apply text-foreground;
-    line-height: 1.7;
-    font-weight: 450;
-    color: hsl(var(--foreground));
-  }
-
-  /* Ensure all paragraph-like text has good contrast */
-  .text-gray-600,
-  .text-gray-500,
-  .text-gray-700 {
-    @apply text-muted-foreground;
+    line-height: 1.6;
   }
 
   /* Smooth scrolling */
@@ -101,31 +98,25 @@
     scroll-behavior: smooth;
   }
 
-  /* Custom scrollbar for webkit browsers */
+  /* Custom scrollbar */
   ::-webkit-scrollbar {
-    width: 12px;
-    height: 12px;
+    width: 8px;
+    height: 8px;
   }
 
   ::-webkit-scrollbar-track {
-    @apply bg-surface;
-    border-radius: 10px;
+    @apply bg-muted;
+    border-radius: 4px;
   }
 
   ::-webkit-scrollbar-thumb {
-    @apply bg-accent/40 hover:bg-accent/60;
-    border-radius: 10px;
-    border: 2px solid transparent;
-    background-clip: content-box;
-  }
-
-  ::-webkit-scrollbar-thumb:hover {
-    @apply bg-accent/70;
+    @apply bg-border hover:bg-accent/60;
+    border-radius: 4px;
   }
 
   /* Selection styling */
   ::selection {
-    @apply bg-primary/40 text-primary-foreground;
+    @apply bg-primary/30 text-primary-foreground;
   }
 
   /* Focus styles */
@@ -133,60 +124,18 @@
     @apply outline-none ring-2 ring-ring ring-offset-2 ring-offset-background;
   }
 
-  /* Typography improvements */
-  h1,
-  h2,
-  h3,
-  h4,
-  h5,
-  h6 {
-    @apply text-foreground;
-    font-weight: 700;
-    line-height: 1.2;
-    letter-spacing: -0.025em;
-  }
-
   /* Code styling */
   code {
-    @apply bg-muted text-accent px-2 py-1 rounded-md text-sm font-mono;
+    @apply bg-muted text-accent-foreground px-2 py-1 rounded text-sm font-mono;
     border: 1px solid hsl(var(--border));
   }
 
   pre {
-    @apply bg-surface p-4 rounded-lg text-sm font-mono overflow-x-auto;
-    border: 2px solid hsl(var(--border));
+    @apply bg-muted p-3 rounded text-sm font-mono overflow-x-auto;
+    border: 1px solid hsl(var(--border));
   }
 
   pre code {
     @apply bg-transparent p-0 border-0;
-  }
-
-  /* Enhanced animations */
-  @keyframes fadeIn {
-    from {
-      opacity: 0;
-    }
-    to {
-      opacity: 1;
-    }
-  }
-
-  @keyframes slideUp {
-    from {
-      opacity: 0;
-      transform: translateY(10px);
-    }
-    to {
-      opacity: 1;
-      transform: translateY(0);
-    }
-  }
-
-  .animate-fade-in {
-    animation: fadeIn 0.3s ease-out;
-  }
-
-  .animate-slide-up {
-    animation: slideUp 0.4s ease-out;
   }
 }

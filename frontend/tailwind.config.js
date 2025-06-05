@@ -53,20 +53,11 @@ export default {
           DEFAULT: 'hsl(var(--surface))',
           foreground: 'hsl(var(--surface-foreground))',
         },
-        highlight: {
-          DEFAULT: 'hsl(var(--highlight))',
-          foreground: 'hsl(var(--highlight-foreground))',
-        },
       },
       borderRadius: {
         lg: 'var(--radius)',
         md: 'calc(var(--radius) - 2px)',
         sm: 'calc(var(--radius) - 4px)',
-      },
-      borderWidth: {
-        3: '3px',
-        5: '5px',
-        6: '6px',
       },
       fontFamily: {
         sans: [
@@ -91,15 +82,6 @@ export default {
           'Courier New',
           'monospace',
         ],
-      },
-      animation: {
-        'fade-in': 'fadeIn 0.3s ease-out',
-        'slide-up': 'slideUp 0.4s ease-out',
-      },
-      boxShadow: {
-        glow: '0 0 20px rgba(59, 130, 246, 0.15)',
-        'glow-lg': '0 0 30px rgba(59, 130, 246, 0.2)',
-        'inner-glow': 'inset 0 2px 4px 0 rgba(59, 130, 246, 0.1)',
       },
     },
   },
