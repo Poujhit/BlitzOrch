@@ -12,6 +12,16 @@ type Config struct {
 	WorkerPoolSize int    `mapstructure:"worker_pool_size"`
 	JwtSecretKey   string `mapstructure:"jwt_secret_key"`
 	FrontendURL    string `mapstructure:"frontend_url"`
+
+	// Database configuration
+	DatabaseType     string `mapstructure:"database_type"` // "sqlite" or "postgres"
+	DatabaseHost     string `mapstructure:"database_host"`
+	DatabasePort     int    `mapstructure:"database_port"`
+	DatabaseName     string `mapstructure:"database_name"`
+	DatabaseUser     string `mapstructure:"database_user"`
+	DatabasePassword string `mapstructure:"database_password"`
+	DatabaseSSLMode  string `mapstructure:"database_ssl_mode"`
+	SQLiteDBPath     string `mapstructure:"sqlite_db_path"`
 }
 
 // LoadConfig loads configuration from .env file and environment variables.
@@ -24,8 +34,19 @@ func LoadConfig() (*Config, error) {
 		fmt.Println("Warning: .env file not found or could not be loaded. Relying solely on system environment variables and defaults.")
 	}
 
+	// Set defaults
 	viper.SetDefault("http_server_port", 8080)                // Default HTTP port
 	viper.SetDefault("frontend_url", "http://localhost:3000") // Default frontend URL
+
+	// Database defaults
+	viper.SetDefault("database_type", "sqlite") // Default to SQLite for development
+	viper.SetDefault("database_host", "localhost")
+	viper.SetDefault("database_port", 5432)
+	viper.SetDefault("database_name", "blitzorch")
+	viper.SetDefault("database_user", "postgres")
+	viper.SetDefault("database_password", "")
+	viper.SetDefault("database_ssl_mode", "prefer")
+	viper.SetDefault("sqlite_db_path", "./workflows.db")
 
 	viper.SetEnvPrefix("ORCHESTRATOR")
 	viper.AutomaticEnv()

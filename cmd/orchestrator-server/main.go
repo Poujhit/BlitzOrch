@@ -7,12 +7,10 @@ import (
 	"BlitzOrch/internal/core/dependency_manager"
 	"BlitzOrch/internal/core/execution_coordinator"
 	"BlitzOrch/internal/core/workflow_manager"
+	"BlitzOrch/internal/database"
 	"BlitzOrch/internal/logging"
 	"BlitzOrch/internal/state_manager"
 	"os"
-
-	"gorm.io/driver/sqlite"
-	"gorm.io/gorm"
 )
 
 func main() {
@@ -26,17 +24,10 @@ func main() {
 	}
 	logging.LogInfo("Configs loaded: %+v", cfg)
 
-	// Get database path from environment variable, fallback to default
-	dbPath := os.Getenv("SQLITE_DB_PATH")
-	if dbPath == "" {
-		dbPath = "./workflows.db"
-	}
-	logging.LogInfo("Using SQLite database at: %s", dbPath)
-
-	// Initialize the database connection
-	db, err := gorm.Open(sqlite.Open(dbPath), &gorm.Config{})
+	// Initialize the database connection using the new database package
+	db, err := database.InitDatabase(cfg)
 	if err != nil {
-		logging.Fatal("Failed to open GORM SQLite database at "+dbPath, err)
+		logging.Fatal("Failed to initialize database", err)
 	}
 
 	// Initialize the Workflow Manager
