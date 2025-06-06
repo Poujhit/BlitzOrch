@@ -50,6 +50,107 @@ BlitzOrch consists of several core components working together to provide a comp
 - **Historical Logs** - Complete execution history with timestamps
 - **Dashboard Monitoring** - Web-based dashboard with system health overview
 
+## 🎯 Use Cases: In-Memory vs Traditional Orchestrators
+
+### What BlitzOrch is Optimized For
+
+BlitzOrch is designed for **synchronous, fast-turnaround workflows** where you need immediate results, rather than traditional batch processing scenarios. Here's how it differs from orchestrators like Airflow, Prefect, or Temporal:
+
+#### ✅ **Ideal Use Cases for BlitzOrch**
+
+**1. API-Driven Data Processing**
+
+- **Real-time API responses** requiring multi-step data processing
+- **Web application backends** where users wait for workflow results
+- **Interactive data analysis** where scientists need immediate feedback
+- **Synchronous workflows** that complete in seconds to minutes
+
+**2. Fast Development & Testing**
+
+- **Rapid prototyping** of data pipelines without infrastructure overhead
+- **Local development** with minimal setup requirements
+- **Integration testing** where you need deterministic, immediate results
+- **Educational environments** for learning workflow concepts
+
+**3. Microservice-Style Orchestration**
+
+- **Request-response patterns** where workflows are triggered by HTTP calls
+- **Lightweight task coordination** within larger applications
+- **Container-native deployment** requiring minimal external dependencies
+- **Low-latency task execution** with sub-second task dispatch
+
+**4. Development & CI/CD Pipelines**
+
+- **Build pipelines** requiring immediate feedback
+- **Testing workflows** that need to complete quickly
+- **Data validation** and quality checks in real-time
+- **Configuration deployment** and environment setup
+
+#### ❌ **When to Use Traditional Orchestrators Instead**
+
+**Traditional orchestrators (Airflow, Prefect, Temporal) are better for:**
+
+**1. Production Batch Processing**
+
+- **Scheduled ETL jobs** running on cron-like schedules
+- **Large-scale data processing** taking hours or days
+- **Complex retry and failure recovery** scenarios
+- **Multi-day workflows** with long-running tasks
+
+**2. Enterprise Requirements**
+
+- **Persistent workflow history** across restarts/deployments
+- **Multi-tenancy** with complex user/team isolation
+- **Advanced scheduling** with complex dependencies and triggers
+- **Audit trails** and compliance reporting
+
+**3. Resource-Intensive Workflows**
+
+- **Distributed processing** across multiple machines
+- **Spark/Hadoop integration** for big data workloads
+- **GPU-intensive tasks** requiring specialized hardware
+- **Workflows requiring external system coordination** (databases, queues, etc.)
+
+**4. Long-Running Operations**
+
+- **Human-in-the-loop** workflows requiring manual approvals
+- **Multi-hour processing** with intermediate checkpoints
+- **Cross-system orchestration** spanning multiple services/databases
+- **Workflow versioning** and migration strategies
+
+### 🚀 Performance Characteristics
+
+| Aspect                    | BlitzOrch (In-Memory) | Traditional Orchestrators |
+| ------------------------- | --------------------- | ------------------------- |
+| **Task Dispatch Latency** | < 100ms               | 1-10 seconds              |
+| **Workflow Setup**        | Instant               | Minutes (with scheduler)  |
+| **Memory Usage**          | Low (in-memory state) | High (persistent storage) |
+| **Startup Time**          | < 5 seconds           | 1-5 minutes               |
+| **Best Execution Time**   | Seconds to minutes    | Minutes to hours          |
+| **State Persistence**     | Memory (volatile)     | Database (persistent)     |
+| **Scalability**           | Single-node focused   | Multi-node clusters       |
+| **Dependencies**          | SQLite, Go binary     | Complex infrastructure    |
+
+### 🎯 Perfect Fit Scenarios
+
+**BlitzOrch excels when you need:**
+
+1. **"Function-as-a-Service" style orchestration** - where workflows are triggered on-demand
+2. **Development velocity** - quick iteration without infrastructure complexity
+3. **Container-first deployment** - single binary + database, no external dependencies
+4. **Immediate feedback loops** - users/APIs waiting for workflow completion
+5. **Lightweight coordination** - orchestrating a few related tasks, not massive DAGs
+6. **Educational/demo purposes** - teaching workflow concepts without operational overhead
+
+**Choose traditional orchestrators when you need:**
+
+1. **Production-grade scheduling** - complex time-based triggers and retries
+2. **Massive scale** - thousands of tasks across distributed infrastructure
+3. **Enterprise features** - RBAC, audit logs, compliance reporting
+4. **Long-running workflows** - processes spanning hours, days, or weeks
+5. **Complex integrations** - deep integration with databases, message queues, external APIs
+6. **High availability** - multi-node deployments with failover capabilities
+
 ## 🏛️ Component Deep Dive
 
 ### 1. Orchestrator Server (`cmd/orchestrator-server`)
