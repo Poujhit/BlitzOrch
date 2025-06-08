@@ -44,31 +44,35 @@ func main() {
 	logging.Info("Workflow Manager initialized.")
 
 	// Initialize Dependency Manager using the same database connection
-	dm, err := dependency_manager.NewManager(db)
+	dm, err := dependency_manager.NewManager(db, cfg.PythonExecutionMode)
 	if err != nil {
 		logging.Fatal("Failed to initialize Dependency Manager", err)
 		os.Exit(1)
 	}
 	logging.Info("Dependency Manager initialized.")
 
-	// Start Supervisor to manage the PEP server
-	logging.Info("Starting Supervisor daemon for PEP server management...")
-	if err := dm.StartSupervisor(); err != nil {
-		logging.LogError("Failed to start Supervisor: %v", err)
-		logging.LogError("The orchestrator will continue but PEP server management may not work properly")
-	} else {
-		logging.Info("Supervisor started successfully")
-	}
-
-	// Setup graceful shutdown for Supervisor
-	defer func() {
-		logging.Info("Shutting down Supervisor daemon...")
-		if err := dm.StopSupervisor(); err != nil {
-			logging.LogError("Failed to stop Supervisor gracefully: %v", err)
+	// Start Supervisor to manage the PEP server (only in gRPC mode)
+	if cfg.PythonExecutionMode == "grpc" {
+		logging.Info("Starting Supervisor daemon for PEP server management (gRPC mode)...")
+		if err := dm.StartSupervisor(); err != nil {
+			logging.LogError("Failed to start Supervisor: %v", err)
+			logging.LogError("The orchestrator will continue but PEP server management may not work properly")
 		} else {
-			logging.Info("Supervisor stopped successfully")
+			logging.Info("Supervisor started successfully")
 		}
-	}()
+
+		// Setup graceful shutdown for Supervisor
+		defer func() {
+			logging.Info("Shutting down Supervisor daemon...")
+			if err := dm.StopSupervisor(); err != nil {
+				logging.LogError("Failed to stop Supervisor gracefully: %v", err)
+			} else {
+				logging.Info("Supervisor stopped successfully")
+			}
+		}()
+	} else {
+		logging.Info("Direct execution mode enabled - skipping Supervisor/PEP server startup")
+	}
 
 	// Initialize the Agent Hook
 	ah := agent_hook.NewSimpleAgentHook()
@@ -83,7 +87,10 @@ func main() {
 		cfg.WorkerPoolSize,
 		stm,
 		ah,
-		"localhost:50051",
+		cfg.PythonExecutionMode,
+		"localhost:50051",     // PEP service address (used only in gRPC mode)
+		cfg.PythonInterpreter, // Python interpreter (used only in direct mode)
+		cfg.AllowedBaseIOPath, // Base I/O path (used only in direct mode)
 	)
 	if err != nil {
 		logging.Fatal("Failed to initialize Execution Coordinator", err)

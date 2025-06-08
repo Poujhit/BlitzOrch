@@ -1,0 +1,93 @@
+version: '3.8'
+
+services:
+  # BlitzOrch Orchestrator in Direct Mode
+  blitzorch-direct:
+    build:
+      context: .
+      dockerfile: Dockerfile.go-direct
+    container_name: blitzorch-orchestrator
+    environment:
+      # Database Configuration (PostgreSQL Cloud)
+      ORCHESTRATOR_DATABASE_TYPE: postgres
+      ORCHESTRATOR_DATABASE_HOST: ${DB_HOST}
+      ORCHESTRATOR_DATABASE_PORT: ${DB_PORT:-5432}
+      ORCHESTRATOR_DATABASE_NAME: ${DB_NAME}
+      ORCHESTRATOR_DATABASE_USER: ${DB_USER}
+      ORCHESTRATOR_DATABASE_PASSWORD: ${DB_PASSWORD}
+      ORCHESTRATOR_DATABASE_SSL_MODE: ${DB_SSL_MODE:-require}
+
+      # HTTP Server Configuration
+      ORCHESTRATOR_HTTP_SERVER_PORT: 8000
+      HTTP_PORT: 8000
+
+      # Execution Mode Configuration (Direct Mode)
+      ORCHESTRATOR_PYTHON_EXECUTION_MODE: direct
+      ORCHESTRATOR_ALLOWED_BASE_IO_PATH: ./pep_io_tasks
+      ORCHESTRATOR_PYTHON_INTERPRETER: python3
+
+      # Application Configuration
+      ORCHESTRATOR_FRONTEND_URL: http://localhost:3000
+      ORCHESTRATOR_WORKER_POOL_SIZE: 10
+      ORCHESTRATOR_JWT_SECRET_KEY: your-super-secret-jwt-key-change-in-production
+
+      # Logging and Debug
+      LOG_LEVEL: INFO
+      GIN_MODE: release
+      DIRECT_MODE: true
+
+      # Python Environment
+      PYTHON_PATH: /app/python_execution_plane
+      PYTHONPATH: /app/python_execution_plane
+      PEP_LOG_LEVEL: INFO
+      INSTALL_DEPENDENCIES: true
+
+      # Dependency Management
+      ORCHESTRATOR_DEPS_ENDPOINT: http://blitzorch:8000/api/dependencies
+    ports:
+      - '8000:8000'
+    volumes:
+      - blitzorch_data:/app/data
+      - blitzorch_logs:/app/logs
+      - blitzorch_tasks:/app/pep_io_tasks
+      # Mount local workflows for development (optional)
+      # - ./pep_io_tasks:/app/pep_io_tasks
+    # No local dependencies - using cloud database
+    healthcheck:
+      test: ['CMD', 'curl', '-f', 'http://localhost:8000/health']
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    restart: unless-stopped
+    networks:
+      - blitzorch-network
+
+  # Optional: Frontend (if you have one)
+  # frontend:
+  #   build:
+  #     context: ./frontend
+  #     dockerfile: Dockerfile
+  #   container_name: blitzorch-frontend
+  #   environment:
+  #     REACT_APP_API_URL: http://localhost:8000
+  #   ports:
+  #     - "3000:3000"
+  #   depends_on:
+  #     - blitzorch
+  #   networks:
+  #     - blitzorch-network
+
+  # pgAdmin removed - using cloud database
+
+volumes:
+  blitzorch_data:
+    driver: local
+  blitzorch_logs:
+    driver: local
+  blitzorch_tasks:
+    driver: local
+
+networks:
+  blitzorch-network:
+    driver: bridge

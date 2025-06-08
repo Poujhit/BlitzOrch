@@ -13,6 +13,11 @@ type Config struct {
 	JwtSecretKey   string `mapstructure:"jwt_secret_key"`
 	FrontendURL    string `mapstructure:"frontend_url"`
 
+	// Execution mode configuration
+	PythonExecutionMode string `mapstructure:"python_execution_mode"` // "grpc" or "direct"
+	AllowedBaseIOPath   string `mapstructure:"allowed_base_io_path"`  // Base path for direct execution sandbox
+	PythonInterpreter   string `mapstructure:"python_interpreter"`    // Python interpreter path for direct execution
+
 	// Database configuration
 	DatabaseType     string `mapstructure:"database_type"` // "sqlite" or "postgres"
 	DatabaseHost     string `mapstructure:"database_host"`
@@ -37,6 +42,11 @@ func LoadConfig() (*Config, error) {
 	// Set defaults
 	viper.SetDefault("http_server_port", 8080)                // Default HTTP port
 	viper.SetDefault("frontend_url", "http://localhost:3000") // Default frontend URL
+
+	// Execution mode defaults
+	viper.SetDefault("python_execution_mode", "grpc")          // Default to gRPC mode for backward compatibility
+	viper.SetDefault("allowed_base_io_path", "./pep_io_tasks") // Default sandbox path for direct execution
+	viper.SetDefault("python_interpreter", "python3")          // Default Python interpreter
 
 	// Database defaults
 	viper.SetDefault("database_type", "sqlite") // Default to SQLite for development

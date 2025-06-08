@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -22,20 +23,24 @@ type Manager struct {
 	cachedDependencies   []types.PipPackage
 	pepRestartInProgress bool
 	workingDir           string // Cache the working directory
+	executionMode        string // "grpc" or "direct" - determines if PEP server management is needed
 }
 
 // NewManager creates a new dependency manager
-func NewManager(db *gorm.DB) (*Manager, error) {
+func NewManager(db *gorm.DB, executionMode string) (*Manager, error) {
 	dm := &Manager{
-		db: db,
+		db:            db,
+		executionMode: executionMode,
 	}
 
-	// Find the working directory containing supervisor scripts
-	workingDir, err := dm.findWorkingDirectory()
-	if err != nil {
-		return nil, fmt.Errorf("failed to find working directory: %w", err)
+	// Find the working directory containing supervisor scripts (only needed for gRPC mode)
+	if executionMode == "grpc" {
+		workingDir, err := dm.findWorkingDirectory()
+		if err != nil {
+			return nil, fmt.Errorf("failed to find working directory: %w", err)
+		}
+		dm.workingDir = workingDir
 	}
-	dm.workingDir = workingDir
 
 	// Initialize the dependencies table
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -50,8 +55,12 @@ func NewManager(db *gorm.DB) (*Manager, error) {
 		return nil, fmt.Errorf("failed to load dependencies into cache: %w", err)
 	}
 
-	logging.LogInfo("Dependency Manager initialized with %d cached dependencies", len(dm.cachedDependencies))
-	logging.LogInfo("Working directory: %s", dm.workingDir)
+	logging.LogInfo("Dependency Manager initialized with %d cached dependencies (execution mode: %s)", len(dm.cachedDependencies), executionMode)
+	if executionMode == "grpc" {
+		logging.LogInfo("Working directory: %s", dm.workingDir)
+	} else {
+		logging.LogInfo("Direct execution mode - PEP server management disabled")
+	}
 	return dm, nil
 }
 
@@ -109,7 +118,7 @@ func (dm *Manager) UpsertDependencies(ctx context.Context, dependencies []types.
 	dm.mu.Lock()
 	defer dm.mu.Unlock()
 
-	if dm.pepRestartInProgress {
+	if dm.executionMode == "grpc" && dm.pepRestartInProgress {
 		return fmt.Errorf("PEP server restart already in progress, please wait")
 	}
 
@@ -154,8 +163,14 @@ func (dm *Manager) UpsertDependencies(ctx context.Context, dependencies []types.
 
 	logging.LogInfo("Successfully upserted %d dependencies", len(dependencies))
 
-	// Restart PEP server asynchronously
-	go dm.restartPEPServer()
+	// Handle dependency installation based on execution mode
+	if dm.executionMode == "grpc" {
+		// Restart PEP server asynchronously
+		go dm.restartPEPServer()
+	} else {
+		// Install dependencies directly via Python subprocess
+		go dm.installDependenciesDirectly()
+	}
 
 	return nil
 }
@@ -173,6 +188,11 @@ func (dm *Manager) GetDependencies() []types.PipPackage {
 
 // restartPEPServer restarts the PEP server using Supervisor
 func (dm *Manager) restartPEPServer() {
+	if dm.executionMode != "grpc" {
+		logging.LogInfo("Direct execution mode - PEP server restart not applicable")
+		return
+	}
+
 	dm.pepRestartInProgress = true
 	defer func() {
 		dm.pepRestartInProgress = false
@@ -192,8 +212,106 @@ func (dm *Manager) restartPEPServer() {
 	logging.LogInfo("PEP server restarted successfully: %s", string(output))
 }
 
+// installDependenciesDirectly installs dependencies by directly executing pip commands
+func (dm *Manager) installDependenciesDirectly() {
+	// Get current dependencies from cache
+	dependencies := dm.GetDependencies()
+
+	if len(dependencies) == 0 {
+		logging.LogInfo("No dependencies to install in direct mode")
+		return
+	}
+
+	logging.LogInfo("Installing %d dependencies directly via pip subprocess...", len(dependencies))
+
+	// Install each dependency
+	for _, dep := range dependencies {
+		if err := dm.installSingleDependency(dep); err != nil {
+			logging.LogError("Failed to install dependency %s: %v", dep.Name, err)
+			// Continue with other dependencies rather than failing completely
+		}
+	}
+
+	logging.LogInfo("Finished installing dependencies directly")
+}
+
+// installSingleDependency installs a single Python dependency using pip
+func (dm *Manager) installSingleDependency(dep types.PipPackage) error {
+	if dep.Name == "" {
+		return fmt.Errorf("dependency name is empty")
+	}
+
+	logging.LogInfo("Installing dependency: %s", dep.Name)
+
+	// Build pip install command
+	args := []string{"-m", "pip", "install"}
+
+	// Handle version specification
+	packageSpec := dep.Name
+	if dep.Version != "" {
+		packageSpec = dep.Name + dep.Version
+	}
+
+	// Handle custom source with authentication
+	if dep.Source != "" && dep.Source != "pypi" {
+		if dep.Username != "" && dep.Password != "" {
+			// Construct authenticated URL
+			authSource := dep.Source
+			if !strings.Contains(authSource, "://") {
+				// Assume https if no protocol specified
+				authSource = "https://" + authSource
+			}
+
+			// Insert credentials into URL
+			if strings.HasPrefix(authSource, "http://") {
+				authSource = strings.Replace(authSource, "http://", fmt.Sprintf("http://%s:%s@", dep.Username, dep.Password), 1)
+			} else if strings.HasPrefix(authSource, "https://") {
+				authSource = strings.Replace(authSource, "https://", fmt.Sprintf("https://%s:%s@", dep.Username, dep.Password), 1)
+			}
+
+			args = append(args, "--index-url", authSource)
+			logging.LogInfo("Installing %s from authenticated source: %s", dep.Name, dep.Source)
+		} else {
+			// No authentication
+			args = append(args, "--index-url", dep.Source)
+			logging.LogInfo("Installing %s from custom source: %s", dep.Name, dep.Source)
+		}
+	} else {
+		logging.LogInfo("Installing %s from PyPI", dep.Name)
+	}
+
+	args = append(args, packageSpec)
+
+	// Create and execute pip command with timeout
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+
+	cmd := exec.CommandContext(ctx, "python3", args...)
+	output, err := cmd.CombinedOutput()
+
+	if err != nil {
+		// Log error without sensitive credentials
+		safeArgs := make([]string, len(args))
+		copy(safeArgs, args)
+		for i, arg := range safeArgs {
+			if dep.Username != "" && dep.Password != "" && strings.Contains(arg, dep.Username+":"+dep.Password) {
+				safeArgs[i] = strings.Replace(arg, dep.Username+":"+dep.Password, "***:***", -1)
+			}
+		}
+		return fmt.Errorf("pip install failed for %s. Command: python3 %v. Error: %w. Output: %s",
+			dep.Name, safeArgs, err, string(output))
+	}
+
+	logging.LogInfo("Successfully installed %s", packageSpec)
+	return nil
+}
+
 // StartSupervisor starts the Supervisor daemon
 func (dm *Manager) StartSupervisor() error {
+	if dm.executionMode != "grpc" {
+		return fmt.Errorf("supervisor not needed in direct execution mode")
+	}
+
 	logging.LogInfo("Starting Supervisor from directory: %s", dm.workingDir)
 
 	cmd := exec.Command("bash", "manage_supervisor.sh", "start-clean")
@@ -210,6 +328,10 @@ func (dm *Manager) StartSupervisor() error {
 
 // StopSupervisor stops the Supervisor daemon
 func (dm *Manager) StopSupervisor() error {
+	if dm.executionMode != "grpc" {
+		return fmt.Errorf("supervisor not running in direct execution mode")
+	}
+
 	logging.LogInfo("Stopping Supervisor...")
 
 	cmd := exec.Command("bash", "manage_supervisor.sh", "stop")
@@ -228,11 +350,19 @@ func (dm *Manager) StopSupervisor() error {
 func (dm *Manager) IsRestartInProgress() bool {
 	dm.mu.RLock()
 	defer dm.mu.RUnlock()
+	// In direct mode, there's never a PEP server restart (dependencies are installed directly)
+	if dm.executionMode != "grpc" {
+		return false
+	}
 	return dm.pepRestartInProgress
 }
 
 // GetPEPServerStatus returns the current status of the PEP server
 func (dm *Manager) GetPEPServerStatus() (string, error) {
+	if dm.executionMode != "grpc" {
+		return "Direct execution mode - no PEP server", nil
+	}
+
 	cmd := exec.Command("bash", "manage_supervisor.sh", "status")
 	cmd.Dir = dm.workingDir
 	output, err := cmd.CombinedOutput()

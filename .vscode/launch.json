@@ -11,6 +11,39 @@
       "mode": "auto",
       "program": "${workspaceFolder}/cmd/orchestrator-server/main.go",
       "envFile": "${workspaceFolder}/.env"
+    },
+    {
+      "name": "Launch Orchestrator Server (with venv)",
+      "type": "go",
+      "request": "launch",
+      "mode": "auto",
+      "program": "${workspaceFolder}/cmd/orchestrator-server/main.go",
+      "envFile": "${workspaceFolder}/.env",
+      "env": {
+        "VIRTUAL_ENV": "${workspaceFolder}/.venv",
+        "PATH": "${workspaceFolder}/.venv/bin:${env:PATH}",
+        "ORCHESTRATOR_PYTHON_INTERPRETER": "${workspaceFolder}/.venv/bin/python",
+        "ORCHESTRATOR_PYTHON_EXECUTION_MODE": "direct"
+      },
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "Launch Orchestrator Server (with venv + gRPC)",
+      "type": "go",
+      "request": "launch",
+      "mode": "auto",
+      "program": "${workspaceFolder}/cmd/orchestrator-server/main.go",
+      "envFile": "${workspaceFolder}/config/development.env",
+      "env": {
+        "VIRTUAL_ENV": "${workspaceFolder}/.venv",
+        "PATH": "${workspaceFolder}/.venv/bin:${env:PATH}",
+        "ORCHESTRATOR_PYTHON_INTERPRETER": "${workspaceFolder}/.venv/bin/python",
+        "ORCHESTRATOR_PYTHON_EXECUTION_MODE": "grpc",
+        "ORCHESTRATOR_ALLOWED_BASE_IO_PATH": "${workspaceFolder}/python_execution_plane"
+      },
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal"
     }
   ]
 }

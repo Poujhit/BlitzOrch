@@ -24,19 +24,32 @@ type Manager struct {
 	workerPoolSize int
 	stateManager   StateUpdater // Interface for STM
 	agentHook      agent_hook.AgentActuator
-	pepClient      pep_pb.PythonExecutionServiceClient // gRPC client for PEP
-	pepConn        *grpc.ClientConn                    // gRPC connection to PEP
+
+	// Execution mode configuration
+	executionMode string // "grpc" or "direct"
+
+	// gRPC mode fields
+	pepClient pep_pb.PythonExecutionServiceClient // gRPC client for PEP
+	pepConn   *grpc.ClientConn                    // gRPC connection to PEP
+
+	// Direct execution mode fields
+	directExecutor *PythonExecutor // Direct Python executor
 
 	wg   sync.WaitGroup
 	quit chan struct{}
 }
 
 // NewManager creates a new ExecutionCoordinator Manager.
+// If executionMode is "direct", pepServiceAddress can be empty and directExecutor config is used.
+// If executionMode is "grpc", pepServiceAddress is required and gRPC client is initialized.
 func NewManager(
 	poolSize int,
 	stm StateUpdater,
 	ah agent_hook.AgentActuator,
-	pepServiceAddress string, // Address for the PEP gRPC server
+	executionMode string,
+	pepServiceAddress string, // Address for the PEP gRPC server (used only in gRPC mode)
+	pythonInterpreter string, // Python interpreter path (used only in direct mode)
+	allowedBaseIOPath string, // Base I/O path for direct execution (used only in direct mode)
 ) (*Manager, error) {
 
 	if poolSize <= 0 {
@@ -49,37 +62,58 @@ func NewManager(
 	if ah == nil {
 		return nil, fmt.Errorf("agentHook cannot be nil for ExecutionCoordinator")
 	}
-	if pepServiceAddress == "" {
-		return nil, fmt.Errorf("PEP service address cannot be empty")
-	}
 
-	// --- Connect to PEP gRPC Server ---
-	// For UDS (recommended if on same host/pod): "unix:///tmp/orchestrator_pep.sock"
-	// For TCP: "localhost:50052" or "pep-service:50052"
-	conn, err := grpc.NewClient(pepServiceAddress,
-		grpc.WithTransportCredentials(insecure.NewCredentials()), // Use secure credentials in production!
-	)
-	if err != nil {
-		return nil, fmt.Errorf("failed to connect to Python Execution Plane at %s: %w", pepServiceAddress, err)
+	if executionMode != "grpc" && executionMode != "direct" {
+		return nil, fmt.Errorf("invalid execution mode '%s'. Must be 'grpc' or 'direct'", executionMode)
 	}
-	pepClient := pep_pb.NewPythonExecutionServiceClient(conn)
-	logging.Info(fmt.Sprintf("Successfully connected to Python Execution Plane at %s", pepServiceAddress))
 
 	ec := &Manager{
 		taskQueue:      make(chan types.TaskExecutionRequest, poolSize*2),
 		workerPoolSize: poolSize,
 		stateManager:   stm,
 		agentHook:      ah,
-		pepClient:      pepClient,
-		pepConn:        conn,
+		executionMode:  executionMode,
 		quit:           make(chan struct{}),
+	}
+
+	// Initialize based on execution mode
+	if executionMode == "grpc" {
+		if pepServiceAddress == "" {
+			return nil, fmt.Errorf("PEP service address cannot be empty in gRPC mode")
+		}
+
+		// --- Connect to PEP gRPC Server ---
+		// For UDS (recommended if on same host/pod): "unix:///tmp/orchestrator_pep.sock"
+		// For TCP: "localhost:50052" or "pep-service:50052"
+		conn, err := grpc.NewClient(pepServiceAddress,
+			grpc.WithTransportCredentials(insecure.NewCredentials()), // Use secure credentials in production!
+		)
+		if err != nil {
+			return nil, fmt.Errorf("failed to connect to Python Execution Plane at %s: %w", pepServiceAddress, err)
+		}
+		pepClient := pep_pb.NewPythonExecutionServiceClient(conn)
+		logging.Info(fmt.Sprintf("Successfully connected to Python Execution Plane at %s", pepServiceAddress))
+
+		ec.pepClient = pepClient
+		ec.pepConn = conn
+	} else { // direct mode
+		if allowedBaseIOPath == "" {
+			return nil, fmt.Errorf("allowed base I/O path cannot be empty in direct mode")
+		}
+
+		defaultTimeout := 5 * time.Minute // Default timeout for direct execution
+		directExecutor := NewPythonExecutor(pythonInterpreter, allowedBaseIOPath, defaultTimeout)
+		ec.directExecutor = directExecutor
+
+		logging.Info(fmt.Sprintf("Initialized direct Python executor with interpreter '%s' and base I/O path '%s'",
+			pythonInterpreter, allowedBaseIOPath))
 	}
 
 	ec.wg.Add(poolSize)
 	for i := range poolSize {
 		go ec.worker(i + 1) // Use 1-based ID for logging
 	}
-	logging.Info(fmt.Sprintf("Execution Coordinator initialized with %d workers.", poolSize))
+	logging.Info(fmt.Sprintf("Execution Coordinator initialized with %d workers in %s mode.", poolSize, executionMode))
 	return ec, nil
 }
 
@@ -174,8 +208,21 @@ func (ec *Manager) worker(id int) {
 	}
 }
 
-// handlePythonTask makes a real gRPC call to the PEP.
+// handlePythonTask executes a Python task using the configured execution mode (gRPC or direct).
 func (ec *Manager) handlePythonTask(ctx context.Context, req *types.TaskExecutionRequest) (interface{}, error, types.TaskInstanceStatus) {
+	if ec.executionMode == "direct" {
+		if ec.directExecutor == nil {
+			return nil, fmt.Errorf("direct executor not initialized"), types.TaskStatusInstanceFailed
+		}
+		logging.Info(fmt.Sprintf("EC: Executing Python task '%s' directly for instance '%s'", req.TaskID, req.InstanceID))
+		return ec.directExecutor.ExecutePythonTask(ctx, req)
+	} else {
+		return ec.handlePythonTaskGRPC(ctx, req)
+	}
+}
+
+// handlePythonTaskGRPC makes a real gRPC call to the PEP.
+func (ec *Manager) handlePythonTaskGRPC(ctx context.Context, req *types.TaskExecutionRequest) (interface{}, error, types.TaskInstanceStatus) {
 	logging.Info(fmt.Sprintf("EC: Preparing to execute Python task '%s' via PEP for instance '%s'", req.TaskID, req.InstanceID))
 
 	resolvedInputsJSON, err := json.Marshal(req.ResolvedInputs)
@@ -296,17 +343,32 @@ func (ec *Manager) Shutdown() {
 	close(ec.quit) // Signal workers to stop
 	ec.wg.Wait()   // Wait for all workers to finish their current task and exit
 
-	if ec.pepConn != nil {
+	// Clean up based on execution mode
+	if ec.executionMode == "grpc" && ec.pepConn != nil {
 		logging.Info("EC: Closing connection to Python Execution Plane...")
 		if err := ec.pepConn.Close(); err != nil {
 			logging.LogError(fmt.Sprintf("EC: Error closing PEP connection: %v", err))
 		}
+	} else if ec.executionMode == "direct" {
+		logging.Info("EC: Direct execution mode - no external connections to close")
 	}
+
 	logging.Info("EC: All workers stopped. Execution Coordinator shut down.")
 }
 
 // CheckPEPStatus checks if the Python Execution Plane is reachable and responsive
 func (ec *Manager) CheckPEPStatus(ctx context.Context) (bool, error) {
+	if ec.executionMode == "direct" {
+		// In direct mode, we check if the direct executor is available
+		if ec.directExecutor == nil {
+			return false, fmt.Errorf("direct executor not initialized")
+		}
+		// For direct mode, we can do a simple check to see if Python is available
+		// This is always "healthy" if direct executor is initialized
+		return true, nil
+	}
+
+	// gRPC mode health check
 	if ec.pepClient == nil {
 		return false, fmt.Errorf("PEP client not initialized")
 	}

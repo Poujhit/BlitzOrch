@@ -21,7 +21,7 @@ import (
 )
 
 func StartHTTPServer(port int, cfg *config.Config, wm *workflow_manager.Manager, stm *state_manager.Manager, dm *dependency_manager.Manager, ec *execution_coordinator.Manager) error {
-	handler := NewAPIHandler(wm, stm, dm, ec)
+	handler := NewAPIHandler(wm, stm, dm, ec, cfg.PythonExecutionMode)
 	router := chi.NewRouter()
 
 	router.Use(middleware.RequestID)

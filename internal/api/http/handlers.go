@@ -25,15 +25,17 @@ type APIHandler struct {
 	StateManager         *state_manager.Manager
 	DependencyManager    *dependency_manager.Manager
 	ExecutionCoordinator *execution_coordinator.Manager
+	ExecutionMode        string // "grpc" or "direct"
 }
 
 // NewAPIHandler creates a new APIHandler instance
-func NewAPIHandler(wm *workflow_manager.Manager, sm *state_manager.Manager, dm *dependency_manager.Manager, ec *execution_coordinator.Manager) *APIHandler {
+func NewAPIHandler(wm *workflow_manager.Manager, sm *state_manager.Manager, dm *dependency_manager.Manager, ec *execution_coordinator.Manager, executionMode string) *APIHandler {
 	return &APIHandler{
 		WorkflowManager:      wm,
 		StateManager:         sm,
 		DependencyManager:    dm,
 		ExecutionCoordinator: ec,
+		ExecutionMode:        executionMode,
 	}
 }
 
@@ -508,8 +510,8 @@ func (h *APIHandler) UpsertDependencies(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	// Check if restart is already in progress
-	if h.DependencyManager.IsRestartInProgress() {
+	// Check if restart is already in progress (only relevant in gRPC mode)
+	if h.ExecutionMode == "grpc" && h.DependencyManager.IsRestartInProgress() {
 		logging.LogError("UpsertDependencies failed: PEP server restart already in progress")
 		http.Error(w, "PEP server restart already in progress, please wait", http.StatusConflict)
 		return
@@ -523,11 +525,22 @@ func (h *APIHandler) UpsertDependencies(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	// Customize response message based on execution mode
+	var message string
+	var restartTriggered bool
+	if h.ExecutionMode == "grpc" {
+		message = "Dependencies updated successfully. PEP server restart initiated."
+		restartTriggered = true
+	} else {
+		message = "Dependencies updated successfully. Direct execution mode - no server restart needed."
+		restartTriggered = false
+	}
+
 	resp := types.UpsertDependenciesResponse{
 		Success:          true,
-		Message:          "Dependencies updated successfully. PEP server restart initiated.",
+		Message:          message,
 		DependencyCount:  len(req.Dependencies),
-		RestartTriggered: true,
+		RestartTriggered: restartTriggered,
 	}
 
 	w.Header().Set("Content-Type", "application/json")
@@ -535,7 +548,7 @@ func (h *APIHandler) UpsertDependencies(w http.ResponseWriter, r *http.Request) 
 	if err := json.NewEncoder(w).Encode(resp); err != nil {
 		logging.LogError("Failed to encode UpsertDependencies response: %v", err)
 	}
-	logging.LogInfo("UpsertDependencies completed successfully by user %s. %d dependencies updated.", claims.Username, len(req.Dependencies))
+	logging.LogInfo("UpsertDependencies completed successfully by user %s. %d dependencies updated (mode: %s).", claims.Username, len(req.Dependencies), h.ExecutionMode)
 }
 
 // GetDependencies handles the GET /api/dependencies endpoint
@@ -568,49 +581,62 @@ func (h *APIHandler) GetPEPStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Check PEP connectivity status
+	// Check execution status based on mode
 	isOnline, err := h.ExecutionCoordinator.CheckPEPStatus(r.Context())
 
 	var status string
 	var message string
 
-	if isOnline {
+	if h.ExecutionMode == "direct" {
 		status = "online"
-		message = "Python Execution Plane is online and responsive"
+		message = "Direct execution mode - Python tasks execute locally"
 	} else {
-		status = "offline"
-		if err != nil {
-			message = fmt.Sprintf("Python Execution Plane is offline: %v", err)
+		// gRPC mode
+		if isOnline {
+			status = "online"
+			message = "Python Execution Plane is online and responsive"
 		} else {
-			message = "Python Execution Plane is offline"
+			status = "offline"
+			if err != nil {
+				message = fmt.Sprintf("Python Execution Plane is offline: %v", err)
+			} else {
+				message = "Python Execution Plane is offline"
+			}
 		}
 	}
 
-	// Get Supervisor status
-	supervisorStatus, supervisorErr := h.DependencyManager.GetPEPServerStatus()
+	// Get Supervisor status (only relevant in gRPC mode)
 	var supervisorInfo map[string]interface{}
-
-	if supervisorErr != nil {
-		supervisorInfo = map[string]interface{}{
-			"status":    "error",
-			"message":   fmt.Sprintf("Failed to get Supervisor status: %v", supervisorErr),
-			"processes": nil,
+	if h.ExecutionMode == "grpc" {
+		supervisorStatus, supervisorErr := h.DependencyManager.GetPEPServerStatus()
+		if supervisorErr != nil {
+			supervisorInfo = map[string]interface{}{
+				"status":    "error",
+				"message":   fmt.Sprintf("Failed to get Supervisor status: %v", supervisorErr),
+				"processes": nil,
+			}
+		} else {
+			supervisorInfo = map[string]interface{}{
+				"status":    "available",
+				"message":   "Supervisor status retrieved successfully",
+				"processes": supervisorStatus,
+			}
 		}
 	} else {
 		supervisorInfo = map[string]interface{}{
-			"status":    "available",
-			"message":   "Supervisor status retrieved successfully",
-			"processes": supervisorStatus,
+			"status":  "not_applicable",
+			"message": "Direct execution mode - no supervisor/PEP server",
 		}
 	}
 
-	// Check if restart is in progress
+	// Check if restart is in progress (only relevant in gRPC mode)
 	restartInProgress := h.DependencyManager.IsRestartInProgress()
 
 	resp := map[string]interface{}{
 		"status":              status,
 		"online":              isOnline,
 		"message":             message,
+		"execution_mode":      h.ExecutionMode,
 		"supervisor":          supervisorInfo,
 		"restart_in_progress": restartInProgress,
 		"timestamp":           time.Now().UTC().Format(time.RFC3339),
@@ -619,6 +645,9 @@ func (h *APIHandler) GetPEPStatus(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	if isOnline {
 		w.WriteHeader(http.StatusOK)
+	} else if h.ExecutionMode == "direct" {
+		// In direct mode, we're always "online"
+		w.WriteHeader(http.StatusOK)
 	} else {
 		w.WriteHeader(http.StatusServiceUnavailable)
 	}
@@ -626,6 +655,6 @@ func (h *APIHandler) GetPEPStatus(w http.ResponseWriter, r *http.Request) {
 	if err := json.NewEncoder(w).Encode(resp); err != nil {
 		logging.LogError("Failed to encode GetPEPStatus response: %v", err)
 	}
-	logging.LogInfo("GetPEPStatus completed. Status: %s, Supervisor: %s, Restart in progress: %v",
-		status, supervisorInfo["status"], restartInProgress)
+	logging.LogInfo("GetPEPStatus completed. Mode: %s, Status: %s, Supervisor: %s, Restart in progress: %v",
+		h.ExecutionMode, status, supervisorInfo["status"], restartInProgress)
 }
