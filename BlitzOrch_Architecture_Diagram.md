@@ -441,38 +441,38 @@ This architecture provides high-performance Python task execution with minimal o
 ```mermaid
 graph TB
     subgraph "Execution Coordinator Manager"
-        EC_MAIN[Main EC Thread<br/>Coordinates & Manages]
+        EC_MAIN["Main EC Thread\n(Coordinates & Manages)"]
 
         subgraph "Worker Pool Go Routines"
-            EC_W1[EC Worker 1<br/>Goroutine]
-            EC_W2[EC Worker 2<br/>Goroutine]
-            EC_W3[EC Worker 3<br/>Goroutine]
-            EC_WN[EC Worker N<br/>Goroutine]
+            EC_W1["EC Worker 1\n(Goroutine)"]
+            EC_W2["EC Worker 2\n(Goroutine)"]
+            EC_W3["EC Worker 3\n(Goroutine)"]
+            EC_WN["EC Worker N\n(Goroutine)"]
         end
 
-        EC_QUEUE[Task Queue Channel<br/>chan TaskExecutionRequest]
-        EC_QUIT[Quit Channel<br/>chan struct{}]
-        EC_WG[Wait Group<br/>sync.WaitGroup]
+        EC_QUEUE["Task Queue Channel\n(chan TaskExecutionRequest)"]
+        EC_QUIT["Quit Channel\n(chan struct{})"]
+        EC_WG["Wait Group\n(sync.WaitGroup)"]
     end
 
     subgraph "Python Worker Pool"
-        PWP_MAIN[Worker Pool Manager<br/>Main Thread]
+        PWP_MAIN["Worker Pool Manager\n(Main Thread)"]
 
         subgraph "Python Worker Processes"
-            PW1[Python Worker 1<br/>Process + 3 Goroutines]
-            PW2[Python Worker 2<br/>Process + 3 Goroutines]
-            PWN[Python Worker N<br/>Process + 3 Goroutines]
+            PW1["Python Worker 1\n(Process + 3 Goroutines)"]
+            PW2["Python Worker 2\n(Process + 3 Goroutines)"]
+            PWN["Python Worker N\n(Process + 3 Goroutines)"]
         end
     end
 
     subgraph "Individual Python Worker Goroutines"
         subgraph "Python Worker 1 Detail"
-            PW1_STDOUT[Stdout Handler<br/>Goroutine]
-            PW1_STDERR[Stderr Handler<br/>Goroutine]
-            PW1_MONITOR[Process Monitor<br/>Goroutine]
-            PW1_PROCESS[Python Process<br/>worker_runner.py]
-            PW1_RESULT[Result Channel<br/>chan *TaskResult]
-            PW1_HEALTH[Health Channel<br/>chan bool]
+            PW1_STDOUT["Stdout Handler\n(Goroutine)"]
+            PW1_STDERR["Stderr Handler\n(Goroutine)"]
+            PW1_MONITOR["Process Monitor\n(Goroutine)"]
+            PW1_PROCESS["Python Process\n(worker_runner.py)"]
+            PW1_RESULT["Result Channel\n(chan *TaskResult)"]
+            PW1_HEALTH["Health Channel\n(chan bool)"]
         end
     end
 
@@ -670,21 +670,21 @@ func (w *PythonWorker) handleStdout() {
 ```mermaid
 graph TB
     subgraph "Error Recovery Patterns"
-        EC_PANIC[EC Worker Panic]
-        PW_PANIC[Python Worker Goroutine Panic]
-        PROCESS_CRASH[Python Process Crash]
+        EC_PANIC["EC Worker Panic"]
+        PW_PANIC["Python Worker Goroutine Panic"]
+        PROCESS_CRASH["Python Process Crash"]
 
-        EC_PANIC --> EC_RECOVER[defer recover()]
-        PW_PANIC --> PW_RECOVER[defer recover()]
-        PROCESS_CRASH --> PW_RESTART[Auto Restart Process]
+        EC_PANIC --> EC_RECOVER["defer recover()"]
+        PW_PANIC --> PW_RECOVER["defer recover()"]
+        PROCESS_CRASH --> PW_RESTART["Auto Restart Process"]
 
-        EC_RECOVER --> EC_LOG[Log Error & Continue]
-        PW_RECOVER --> PW_LOG[Log Error & Continue]
-        PW_RESTART --> PW_NEW_GOROUTINES[Start New Goroutines]
+        EC_RECOVER --> EC_LOG["Log Error & Continue"]
+        PW_RECOVER --> PW_LOG["Log Error & Continue"]
+        PW_RESTART --> PW_NEW_GOROUTINES["Start New Goroutines"]
 
-        EC_LOG --> EC_CONTINUE[Worker Continues]
-        PW_LOG --> PW_CONTINUE[Goroutine Continues]
-        PW_NEW_GOROUTINES --> PW_MONITOR[Resume Monitoring]
+        EC_LOG --> EC_CONTINUE["Worker Continues"]
+        PW_LOG --> PW_CONTINUE["Goroutine Continues"]
+        PW_NEW_GOROUTINES --> PW_MONITOR["Resume Monitoring"]
     end
 ```
 
