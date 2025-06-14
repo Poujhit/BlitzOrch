@@ -433,3 +433,274 @@ type PoolStats struct {
 ```
 
 This architecture provides high-performance Python task execution with minimal overhead while maintaining reliability and scalability for workflow orchestration workloads.
+
+## Go Routines Architecture
+
+### Execution Coordinator Go Routines
+
+```mermaid
+graph TB
+    subgraph "Execution Coordinator Manager"
+        EC_MAIN[Main EC Thread<br/>Coordinates & Manages]
+
+        subgraph "Worker Pool Go Routines"
+            EC_W1[EC Worker 1<br/>Goroutine]
+            EC_W2[EC Worker 2<br/>Goroutine]
+            EC_W3[EC Worker 3<br/>Goroutine]
+            EC_WN[EC Worker N<br/>Goroutine]
+        end
+
+        EC_QUEUE[Task Queue Channel<br/>chan TaskExecutionRequest]
+        EC_QUIT[Quit Channel<br/>chan struct{}]
+        EC_WG[Wait Group<br/>sync.WaitGroup]
+    end
+
+    subgraph "Python Worker Pool"
+        PWP_MAIN[Worker Pool Manager<br/>Main Thread]
+
+        subgraph "Python Worker Processes"
+            PW1[Python Worker 1<br/>Process + 3 Goroutines]
+            PW2[Python Worker 2<br/>Process + 3 Goroutines]
+            PWN[Python Worker N<br/>Process + 3 Goroutines]
+        end
+    end
+
+    subgraph "Individual Python Worker Goroutines"
+        subgraph "Python Worker 1 Detail"
+            PW1_STDOUT[Stdout Handler<br/>Goroutine]
+            PW1_STDERR[Stderr Handler<br/>Goroutine]
+            PW1_MONITOR[Process Monitor<br/>Goroutine]
+            PW1_PROCESS[Python Process<br/>worker_runner.py]
+            PW1_RESULT[Result Channel<br/>chan *TaskResult]
+            PW1_HEALTH[Health Channel<br/>chan bool]
+        end
+    end
+
+    %% Connections
+    EC_MAIN --> EC_QUEUE
+    EC_MAIN --> EC_QUIT
+    EC_MAIN --> EC_WG
+
+    EC_W1 --> EC_QUEUE
+    EC_W2 --> EC_QUEUE
+    EC_W3 --> EC_QUEUE
+    EC_WN --> EC_QUEUE
+
+    EC_W1 --> PWP_MAIN
+    EC_W2 --> PWP_MAIN
+    EC_W3 --> PWP_MAIN
+    EC_WN --> PWP_MAIN
+
+    PWP_MAIN --> PW1
+    PWP_MAIN --> PW2
+    PWP_MAIN --> PWN
+
+    PW1 --> PW1_STDOUT
+    PW1 --> PW1_STDERR
+    PW1 --> PW1_MONITOR
+    PW1 --> PW1_PROCESS
+
+    PW1_STDOUT --> PW1_RESULT
+    PW1_STDOUT --> PW1_HEALTH
+    PW1_STDERR --> PW1_PROCESS
+    PW1_MONITOR --> PW1_PROCESS
+```
+
+### Go Routine Communication Patterns
+
+```mermaid
+sequenceDiagram
+    participant STM as State Manager
+    participant EC_Main as EC Main Thread
+    participant EC_Worker as EC Worker Goroutine
+    participant PWP as Worker Pool
+    participant PW_Main as Python Worker Main
+    participant PW_Stdout as Python Worker Stdout Goroutine
+    participant PW_Monitor as Python Worker Monitor Goroutine
+    participant Python_Process as Python Process
+
+    Note over STM,Python_Process: Task Execution Flow with Goroutines
+
+    STM->>EC_Main: ExecuteTask(request)
+    EC_Main->>EC_Worker: Send via taskQueue channel
+
+    EC_Worker->>PWP: ExecuteTask(request)
+    PWP->>PW_Main: findAvailableWorker()
+    PW_Main->>Python_Process: Send JSON via stdin
+
+    Note over PW_Stdout,PW_Monitor: Concurrent Goroutines Monitor Process
+
+    PW_Stdout->>PW_Stdout: handleStdout() - JSON parsing
+    PW_Monitor->>PW_Monitor: monitorProcess() - Health check
+
+    Python_Process->>PW_Stdout: JSON response via stdout
+    PW_Stdout->>PW_Main: Send via resultChan
+    PW_Main->>PWP: Return TaskResult
+    PWP->>EC_Worker: Return result
+
+    EC_Worker->>STM: UpdateTaskStatus()
+
+    Note over EC_Worker: Worker continues listening on taskQueue
+    Note over PW_Stdout,PW_Monitor: Goroutines continue monitoring
+```
+
+### Goroutine Lifecycle Management
+
+```mermaid
+stateDiagram-v2
+    [*] --> EC_Init: NewManager()
+
+    state EC_Init {
+        [*] --> Create_Workers
+        Create_Workers --> Start_Goroutines
+        Start_Goroutines --> Workers_Running
+    }
+
+    EC_Init --> EC_Running
+
+    state EC_Running {
+        state "Worker Pool" as WP {
+            [*] --> Worker_Idle
+            Worker_Idle --> Worker_Busy: Task Available
+            Worker_Busy --> Worker_Idle: Task Complete
+            Worker_Busy --> Worker_Failed: Task Error
+            Worker_Failed --> Worker_Restart: Auto Restart
+            Worker_Restart --> Worker_Idle: Success
+            Worker_Restart --> Worker_Dead: Max Retries
+        }
+
+        state "Python Worker Goroutines" as PWG {
+            [*] --> Stdout_Listening
+            [*] --> Stderr_Listening
+            [*] --> Process_Monitoring
+
+            Stdout_Listening --> Stdout_Processing: Message Received
+            Stdout_Processing --> Stdout_Listening: Message Handled
+
+            Process_Monitoring --> Process_Failed: Process Exit
+            Process_Failed --> Goroutine_Cleanup
+        }
+    }
+
+    EC_Running --> EC_Shutdown: Shutdown()
+
+    state EC_Shutdown {
+        [*] --> Close_TaskQueue
+        Close_TaskQueue --> Signal_Quit
+        Signal_Quit --> Wait_Workers
+        Wait_Workers --> Cleanup_Resources
+        Cleanup_Resources --> [*]
+    }
+
+    EC_Shutdown --> [*]
+```
+
+### Goroutine Synchronization Patterns
+
+#### Execution Coordinator Workers
+
+```go
+// Worker Pool Initialization
+ec.wg.Add(poolSize)
+for i := range poolSize {
+    go ec.worker(i + 1) // Start worker goroutines
+}
+
+// Worker Goroutine Pattern
+func (ec *Manager) worker(id int) {
+    defer ec.wg.Done()
+    for {
+        select {
+        case taskReq := <-ec.taskQueue:
+            // Process task
+        case <-ec.quit:
+            return // Graceful shutdown
+        }
+    }
+}
+
+// Shutdown Synchronization
+close(ec.quit)    // Signal all workers to stop
+ec.wg.Wait()      // Wait for all workers to finish
+```
+
+#### Python Worker Goroutines
+
+```go
+// Per-Worker Goroutine Startup
+go w.handleStdout()   // JSON message parsing
+go w.handleStderr()   // Error logging
+go w.monitorProcess() // Process health monitoring
+
+// Channel Communication
+type PythonWorker struct {
+    resultChan chan *TaskResult  // Task results
+    healthChan chan bool         // Health check responses
+    mu         sync.RWMutex      // State protection
+}
+
+// Goroutine Communication Pattern
+func (w *PythonWorker) handleStdout() {
+    for w.stdout.Scan() {
+        var msg WorkerMessage
+        json.Unmarshal([]byte(line), &msg)
+
+        switch msg.Type {
+        case "SUCCESS", "ERROR":
+            w.resultChan <- result
+        case "PONG":
+            w.healthChan <- true
+        }
+    }
+}
+```
+
+### Performance Characteristics by Goroutine
+
+| Component             | Goroutines   | CPU Usage      | Memory Usage | Scalability          |
+| --------------------- | ------------ | -------------- | ------------ | -------------------- |
+| EC Manager            | 1            | Low            | ~10MB        | Single instance      |
+| EC Workers            | 5-10         | Medium         | ~5MB each    | Configurable pool    |
+| Python Worker Pool    | 1            | Low            | ~5MB         | Manages workers      |
+| Python Worker Process | 3 per worker | Low-Medium     | ~50MB each   | 5-10 workers typical |
+| **Total per Worker**  | **3**        | **Low-Medium** | **~55MB**    | **Linear scaling**   |
+
+### Goroutine Error Handling
+
+```mermaid
+graph TB
+    subgraph "Error Recovery Patterns"
+        EC_PANIC[EC Worker Panic]
+        PW_PANIC[Python Worker Goroutine Panic]
+        PROCESS_CRASH[Python Process Crash]
+
+        EC_PANIC --> EC_RECOVER[defer recover()]
+        PW_PANIC --> PW_RECOVER[defer recover()]
+        PROCESS_CRASH --> PW_RESTART[Auto Restart Process]
+
+        EC_RECOVER --> EC_LOG[Log Error & Continue]
+        PW_RECOVER --> PW_LOG[Log Error & Continue]
+        PW_RESTART --> PW_NEW_GOROUTINES[Start New Goroutines]
+
+        EC_LOG --> EC_CONTINUE[Worker Continues]
+        PW_LOG --> PW_CONTINUE[Goroutine Continues]
+        PW_NEW_GOROUTINES --> PW_MONITOR[Resume Monitoring]
+    end
+```
+
+### Resource Management
+
+#### Channel Buffer Sizes
+
+- `taskQueue`: `poolSize * 2` (prevents blocking)
+- `resultChan`: `1` (single result buffer)
+- `healthChan`: `1` (latest health status)
+
+#### Goroutine Cleanup
+
+- Graceful shutdown via `quit` channel
+- WaitGroup ensures all workers complete
+- Python process cleanup via SIGTERM/SIGKILL
+- Automatic goroutine cleanup on process exit
+
+This goroutine architecture provides high concurrency, fault tolerance, and efficient resource utilization for the BlitzOrch workflow orchestration system.
