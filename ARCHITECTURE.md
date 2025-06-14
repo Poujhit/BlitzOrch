@@ -259,14 +259,54 @@ flowchart TD
 ### 6. Python Execution Plane (PEP)
 
 **Location**: `python_execution_plane/`
-**Purpose**: Secure, isolated Python code execution
+**Purpose**: Secure, isolated Python code execution using prewarmed process pools
 
 **Architecture Components:**
 
-- **gRPC Server**: Async request handling
-- **Process Pool**: Subprocess isolation for security
-- **I/O Sandboxing**: Restricted file system access
-- **Resource Management**: CPU and memory limits
+- **gRPC Server**: Async request handling with asyncio
+- **Prewarmed Process Pool**: ProcessPoolExecutor with ready-to-use Python subprocesses
+- **I/O Sandboxing**: Restricted file system access per task
+- **Resource Management**: CPU and memory limits per subprocess
+- **Dependency Management**: System-wide package installation at startup
+
+**Prewarmed Process Pool Architecture:**
+
+```mermaid
+flowchart TB
+    subgraph "PEP Server Initialization"
+        A[PEP Server Startup] --> B[Install System Dependencies]
+        B --> C[Create ProcessPoolExecutor]
+        C --> D[Spawn N Worker Processes]
+        D --> E[Workers Wait for Tasks]
+    end
+
+    subgraph "Process Pool (Prewarmed)"
+        F[Python Process 1<br/>Ready & Waiting]
+        G[Python Process 2<br/>Ready & Waiting]
+        H[Python Process N<br/>Ready & Waiting]
+        Pool[ProcessPoolExecutor<br/>max_workers=4]
+    end
+
+    subgraph "Task Execution Flow"
+        I[Task Request] --> J[Submit to Pool]
+        J --> K[Pick Available Process]
+        K --> L[Execute in Subprocess]
+        L --> M[Return to Pool]
+    end
+
+    C --> Pool
+    Pool --> F
+    Pool --> G
+    Pool --> H
+    E --> I
+    J --> Pool
+    K --> F
+    K --> G
+    K --> H
+    M --> F
+    M --> G
+    M --> H
+```
 
 **Task Execution Flow:**
 
@@ -274,14 +314,15 @@ flowchart TD
 flowchart TD
     A[gRPC Request Received] --> B[Parse Task Parameters]
     B --> C[Create Task I/O Directory]
-    C --> D[Submit to Process Pool]
-    D --> E[Spawn Python Subprocess]
-    E --> F[Load Python Code]
+    C --> D[Submit to Prewarmed Process Pool]
+    D --> E[Acquire Available Python Subprocess]
+    E --> F[Load Python Code in Subprocess]
     F --> G[Execute Function with Inputs]
     G --> H[Capture stdout/stderr]
     H --> I[Collect Function Output]
-    I --> J[Cleanup Resources]
-    J --> K[Return gRPC Response]
+    I --> J[Return Subprocess to Pool]
+    J --> K[Cleanup Task Resources]
+    K --> L[Return gRPC Response]
 
     subgraph "Subprocess Isolation"
         F
@@ -289,6 +330,205 @@ flowchart TD
         H
         I
     end
+
+    subgraph "Process Pool Management"
+        D
+        E
+        J
+    end
+```
+
+**Process Pool Configuration:**
+
+```python
+# PEP Server Configuration
+PEP_MAX_WORKERS_SUBPROCESS = 4  # Configurable worker count
+process_pool = concurrent.futures.ProcessPoolExecutor(
+    max_workers=PEP_MAX_WORKERS_SUBPROCESS
+)
+
+# Resource Limits per Subprocess
+DEFAULT_SUBPROCESS_CPU_LIMIT_SECONDS = 280
+DEFAULT_SUBPROCESS_MEM_LIMIT_BYTES = 512 * 1024 * 1024  # 512 MB
+```
+
+## Prewarmed Process Pool Deep Dive
+
+### Process Pool Lifecycle Management
+
+The Python Execution Plane uses a prewarmed process pool to minimize task execution latency by eliminating the overhead of subprocess creation for each task.
+
+**Initialization Sequence:**
+
+```mermaid
+sequenceDiagram
+    participant Main as PEP Main Process
+    participant Pool as ProcessPoolExecutor
+    participant P1 as Python Worker 1
+    participant P2 as Python Worker 2
+    participant PN as Python Worker N
+
+    Main->>Main: Install System Dependencies
+    Main->>Pool: Create ProcessPoolExecutor(max_workers=4)
+    Pool->>P1: Spawn subprocess
+    Pool->>P2: Spawn subprocess
+    Pool->>PN: Spawn subprocess
+    P1->>Pool: Ready for tasks
+    P2->>Pool: Ready for tasks
+    PN->>Pool: Ready for tasks
+    Pool->>Main: Pool initialized
+    Main->>Main: Start gRPC server
+```
+
+**Task Execution with Prewarmed Pool:**
+
+```mermaid
+sequenceDiagram
+    participant GO as Go Orchestrator
+    participant PEP as PEP gRPC Server
+    participant Pool as Process Pool
+    participant Worker as Python Worker
+
+    GO->>PEP: ExecuteTask gRPC call
+    PEP->>PEP: Create task I/O directory
+    PEP->>Pool: Submit task to pool
+    Pool->>Worker: Assign task to available worker
+
+    Note over Worker: Worker already running,<br/>no subprocess spawn overhead
+
+    Worker->>Worker: Load & execute Python code
+    Worker->>Worker: Capture output/errors
+    Worker->>Pool: Return results
+    Pool->>PEP: Task completion
+    PEP->>GO: gRPC response
+
+    Note over Worker: Worker returns to pool,<br/>ready for next task
+```
+
+### Performance Benefits
+
+**Latency Comparison:**
+
+| Execution Model      | Task Startup Time | Memory Overhead      | CPU Overhead        |
+| -------------------- | ----------------- | -------------------- | ------------------- |
+| **Fresh Subprocess** | 50-200ms          | High (new process)   | High (fork/exec)    |
+| **Prewarmed Pool**   | 1-5ms             | Low (reused process) | Low (task dispatch) |
+
+**Process Reuse Strategy:**
+
+```mermaid
+flowchart TD
+    subgraph "Traditional Approach"
+        A1[Task Request] --> B1[Spawn New Python Process]
+        B1 --> C1[Import Libraries]
+        C1 --> D1[Execute Code]
+        D1 --> E1[Terminate Process]
+    end
+
+    subgraph "Prewarmed Pool Approach"
+        A2[Task Request] --> B2[Get Process from Pool]
+        B2 --> C2[Execute Code<br/>Libraries Already Loaded]
+        C2 --> D2[Return Process to Pool]
+        D2 --> E2[Process Ready for Next Task]
+    end
+
+    style B1 fill:#ffcdd2
+    style E1 fill:#ffcdd2
+    style B2 fill:#c8e6c9
+    style D2 fill:#c8e6c9
+    style E2 fill:#c8e6c9
+```
+
+### Resource Management
+
+**Per-Process Resource Limits:**
+
+```python
+def set_subprocess_resource_limits():
+    """Applied to each worker process in the pool"""
+    # CPU time limit per task
+    resource.setrlimit(resource.RLIMIT_CPU, (280, 280))
+    # Memory limit per process
+    resource.setrlimit(resource.RLIMIT_AS, (512*1024*1024, 512*1024*1024))
+```
+
+**Pool Configuration Options:**
+
+```python
+# Environment Variables for PEP Configuration
+PEP_MAX_WORKERS_SUBPROCESS = 4          # Number of worker processes
+PEP_DEFAULT_EXECUTION_TIMEOUT_SECONDS = 300  # Task timeout
+PEP_ALLOWED_BASE_IO_PATH = "/mnt/orchestrator_data"  # I/O sandbox base
+```
+
+### Task Isolation Within Pool
+
+**File System Isolation:**
+
+```mermaid
+flowchart TB
+    subgraph "Shared Process Pool"
+        subgraph "Worker Process 1"
+            Task1[Task A<br/>CWD: /user1/workflow1/taskA]
+        end
+        subgraph "Worker Process 2"
+            Task2[Task B<br/>CWD: /user2/workflow2/taskB]
+        end
+        subgraph "Worker Process 3"
+            Task3[Task C<br/>CWD: /user1/workflow1/taskC]
+        end
+    end
+
+    subgraph "File System"
+        Base[Base Path: /mnt/orchestrator_data]
+        User1[/user1/workflow1/]
+        User2[/user2/workflow2/]
+        TaskA[/taskA/]
+        TaskB[/taskB/]
+        TaskC[/taskC/]
+    end
+
+    Task1 --> TaskA
+    Task2 --> TaskB
+    Task3 --> TaskC
+    TaskA --> User1
+    TaskB --> User2
+    TaskC --> User1
+    User1 --> Base
+    User2 --> Base
+```
+
+**Memory and Process Isolation:**
+
+- Each worker process has its own memory space
+- Python global variables are isolated per process
+- Process-level resource limits prevent resource exhaustion
+- Task failures don't affect other workers in the pool
+
+### Error Handling and Recovery
+
+**Worker Process Failure Handling:**
+
+```mermaid
+flowchart TD
+    A[Task Execution Error] --> B{Error Type}
+    B -->|Task Code Error| C[Return Error to Orchestrator]
+    B -->|Process Crash| D[ProcessPoolExecutor Detects Crash]
+    D --> E[Spawn New Worker Process]
+    E --> F[Pool Size Maintained]
+    C --> G[Worker Returns to Pool]
+    F --> H[Continue Operation]
+    G --> H
+```
+
+**Graceful Shutdown:**
+
+```python
+# PEP Server Shutdown Sequence
+async def shutdown():
+    logger.info("Shutting down process pool...")
+    process_pool.shutdown(wait=True, cancel_futures=True)
+    await server.stop(grace=5)
 ```
 
 ## Execution Modes
@@ -446,19 +686,21 @@ sequenceDiagram
 
 ## Performance Characteristics
 
-### Latency Breakdown (gRPC Mode)
+### Latency Breakdown (gRPC Mode with Prewarmed Pool)
 
-| Component                  | Typical Latency | Notes                          |
-| -------------------------- | --------------- | ------------------------------ |
-| HTTP Request Processing    | < 1ms           | JWT validation, routing        |
-| Workflow Instance Creation | < 5ms           | In-memory state initialization |
-| Task Scheduling            | < 1ms           | Dependency resolution          |
-| Task Dispatch to Worker    | < 1ms           | Channel communication          |
-| gRPC Call to PEP           | 1-5ms           | Network + serialization        |
-| Python Subprocess Spawn    | 10-50ms         | Process creation overhead      |
-| Python Code Execution      | Variable        | User code dependent            |
-| Result Collection          | 1-5ms           | Serialization + network        |
-| State Update               | < 1ms           | In-memory operations           |
+| Component                   | Typical Latency | Notes                           |
+| --------------------------- | --------------- | ------------------------------- |
+| HTTP Request Processing     | < 1ms           | JWT validation, routing         |
+| Workflow Instance Creation  | < 5ms           | In-memory state initialization  |
+| Task Scheduling             | < 1ms           | Dependency resolution           |
+| Task Dispatch to Worker     | < 1ms           | Channel communication           |
+| gRPC Call to PEP            | 1-5ms           | Network + serialization         |
+| **Process Pool Assignment** | **1-2ms**       | **Prewarmed worker allocation** |
+| Python Code Execution       | Variable        | User code dependent             |
+| Result Collection           | 1-5ms           | Serialization + network         |
+| State Update                | < 1ms           | In-memory operations            |
+
+**Note**: Traditional subprocess spawn (10-50ms) is eliminated by using prewarmed processes.
 
 ### Throughput Characteristics
 
