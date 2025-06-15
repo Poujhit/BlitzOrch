@@ -169,7 +169,7 @@ func (dm *Manager) UpsertDependencies(ctx context.Context, dependencies []types.
 		go dm.restartPEPServer()
 	} else {
 		// Install dependencies directly via Python subprocess
-		go dm.installDependenciesDirectly()
+		go dm.InstallDependenciesDirectly()
 	}
 
 	return nil
@@ -213,7 +213,7 @@ func (dm *Manager) restartPEPServer() {
 }
 
 // installDependenciesDirectly installs dependencies by directly executing pip commands
-func (dm *Manager) installDependenciesDirectly() {
+func (dm *Manager) InstallDependenciesDirectly() {
 	// Get current dependencies from cache
 	dependencies := dm.GetDependencies()
 
@@ -372,4 +372,100 @@ func (dm *Manager) GetPEPServerStatus() (string, error) {
 	}
 
 	return string(output), nil
+}
+
+// InstallUserPythonPackages installs Python packages from database in user site-packages directory
+func (dm *Manager) InstallUserPythonPackages() error {
+	logging.LogInfo("Installing Python packages from database in user site-packages directory...")
+
+	// Get dependencies from database
+	dependencies := dm.GetDependencies()
+	if len(dependencies) == 0 {
+		logging.LogInfo("No dependencies found in database, skipping installation")
+		return nil
+	}
+
+	// Install each dependency individually to handle private repositories
+	for _, dep := range dependencies {
+		if err := dm.installSingleDependencyAsUser(dep); err != nil {
+			logging.LogError("Failed to install dependency %s in user site-packages: %v", dep.Name, err)
+			// Continue with other dependencies rather than failing completely
+		}
+	}
+
+	logging.LogInfo("Finished installing %d Python packages in user site-packages", len(dependencies))
+	return nil
+}
+
+// installSingleDependencyAsUser installs a single Python dependency in user site-packages
+func (dm *Manager) installSingleDependencyAsUser(dep types.PipPackage) error {
+	if dep.Name == "" {
+		return fmt.Errorf("dependency name is empty")
+	}
+
+	logging.LogInfo("Installing dependency in user site-packages: %s", dep.Name)
+
+	// Build pip install command
+	args := []string{"install", "--user", "--no-cache-dir"}
+
+	// Handle version specification
+	packageSpec := dep.Name
+	if dep.Version != "" {
+		packageSpec = dep.Name + dep.Version
+	}
+
+	// Handle custom source with authentication
+	if dep.Source != "" && dep.Source != "pypi" {
+		if dep.Username != "" && dep.Password != "" {
+			// Construct authenticated URL
+			authSource := dep.Source
+			if !strings.Contains(authSource, "://") {
+				// Assume https if no protocol specified
+				authSource = "https://" + authSource
+			}
+
+			// Insert credentials into URL
+			if strings.HasPrefix(authSource, "http://") {
+				authSource = strings.Replace(authSource, "http://", fmt.Sprintf("http://%s:%s@", dep.Username, dep.Password), 1)
+			} else if strings.HasPrefix(authSource, "https://") {
+				authSource = strings.Replace(authSource, "https://", fmt.Sprintf("https://%s:%s@", dep.Username, dep.Password), 1)
+			}
+
+			args = append(args, "--index-url", authSource)
+			logging.LogInfo("Installing %s from authenticated source: %s", dep.Name, dep.Source)
+		} else {
+			// No authentication
+			args = append(args, "--index-url", dep.Source)
+			logging.LogInfo("Installing %s from custom source: %s", dep.Name, dep.Source)
+		}
+	} else {
+		logging.LogInfo("Installing %s from PyPI", dep.Name)
+	}
+
+	args = append(args, packageSpec)
+
+	// Create and execute pip command with timeout
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+
+	cmd := exec.CommandContext(ctx, "pip3", args...)
+	cmd.Env = append(os.Environ(), "PYTHONUSERBASE=/app/.local")
+
+	output, err := cmd.CombinedOutput()
+
+	if err != nil {
+		// Log error without sensitive credentials
+		safeArgs := make([]string, len(args))
+		copy(safeArgs, args)
+		for i, arg := range safeArgs {
+			if dep.Username != "" && dep.Password != "" && strings.Contains(arg, dep.Username+":"+dep.Password) {
+				safeArgs[i] = strings.Replace(arg, dep.Username+":"+dep.Password, "***:***", -1)
+			}
+		}
+		return fmt.Errorf("pip install failed for %s. Command: pip3 %v. Error: %w. Output: %s",
+			dep.Name, safeArgs, err, string(output))
+	}
+
+	logging.LogInfo("Successfully installed %s in user site-packages", packageSpec)
+	return nil
 }

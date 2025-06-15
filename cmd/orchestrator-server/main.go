@@ -71,7 +71,14 @@ func main() {
 			}
 		}()
 	} else {
-		logging.Info("Direct execution mode enabled - skipping Supervisor/PEP server startup")
+		logging.Info("Direct execution mode enabled - skipping Supervisor/PEP server startup and installing dependencies directly")
+		// Install Python packages in user site-packages directory
+		if os.Getenv("DOCKER_MODE") == "true" {
+			// if err := dm.InstallUserPythonPackages(); err != nil {
+			// 	logging.LogError("Failed to install user Python packages: %v", err)
+			// }
+			dm.InstallDependenciesDirectly()
+		}
 	}
 
 	// Initialize the Agent Hook

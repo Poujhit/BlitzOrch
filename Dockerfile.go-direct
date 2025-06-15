@@ -72,6 +72,7 @@ ENV DIRECT_MODE=true
 ENV GIN_MODE=release
 ENV PYTHON_PATH=/app/python_execution_plane
 ENV PYTHONPATH=/app/python_execution_plane
+ENV DOCKER_MODE=true
 
 # Expose port 8000 for the orchestrator
 EXPOSE 8000

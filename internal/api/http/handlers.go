@@ -658,3 +658,113 @@ func (h *APIHandler) GetPEPStatus(w http.ResponseWriter, r *http.Request) {
 	logging.LogInfo("GetPEPStatus completed. Mode: %s, Status: %s, Supervisor: %s, Restart in progress: %v",
 		h.ExecutionMode, status, supervisorInfo["status"], restartInProgress)
 }
+
+// GetWorkerPoolDebug handles the GET /debug/workers endpoint
+func (h *APIHandler) GetWorkerPoolDebug(w http.ResponseWriter, r *http.Request) {
+	logging.LogInfo("Received GetWorkerPoolDebug request")
+
+	if h.ExecutionCoordinator == nil {
+		logging.LogError("GetWorkerPoolDebug failed: ExecutionCoordinator not available")
+		http.Error(w, "ExecutionCoordinator not available", http.StatusInternalServerError)
+		return
+	}
+
+	// Check if direct executor is available
+	directExecutor := h.ExecutionCoordinator.GetDirectExecutor()
+	if directExecutor == nil {
+		resp := map[string]interface{}{
+			"status":         "not_available",
+			"message":        "Direct executor not available (likely in gRPC mode)",
+			"execution_mode": h.ExecutionMode,
+			"timestamp":      time.Now().UTC().Format(time.RFC3339),
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		json.NewEncoder(w).Encode(resp)
+		return
+	}
+
+	// Get worker pool stats
+	var workerPoolInfo map[string]interface{}
+
+	if !directExecutor.IsWorkerPoolEnabled() {
+		workerPoolInfo = map[string]interface{}{
+			"enabled": false,
+			"message": "Worker pool is disabled",
+			"stats":   nil,
+			"workers": nil,
+		}
+	} else {
+		stats := directExecutor.GetWorkerPoolStats()
+		config := directExecutor.GetWorkerPoolConfig()
+
+		workerPoolInfo = map[string]interface{}{
+			"enabled": true,
+			"stats":   stats,
+			"config":  config,
+			"message": "Worker pool is enabled and running",
+		}
+	}
+
+	resp := map[string]interface{}{
+		"status":         "available",
+		"execution_mode": h.ExecutionMode,
+		"worker_pool":    workerPoolInfo,
+		"timestamp":      time.Now().UTC().Format(time.RFC3339),
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	if err := json.NewEncoder(w).Encode(resp); err != nil {
+		logging.LogError("Failed to encode GetWorkerPoolDebug response: %v", err)
+	}
+	logging.LogInfo("GetWorkerPoolDebug completed. Pool enabled: %v",
+		directExecutor.IsWorkerPoolEnabled())
+}
+
+// TestWorkerPoolConnectivity handles POST /debug/workers/test endpoint
+func (h *APIHandler) TestWorkerPoolConnectivity(w http.ResponseWriter, r *http.Request) {
+	logging.LogInfo("Received TestWorkerPoolConnectivity request")
+
+	if h.ExecutionCoordinator == nil {
+		logging.LogError("TestWorkerPoolConnectivity failed: ExecutionCoordinator not available")
+		http.Error(w, "ExecutionCoordinator not available", http.StatusInternalServerError)
+		return
+	}
+
+	// Check if direct executor is available
+	directExecutor := h.ExecutionCoordinator.GetDirectExecutor()
+	if directExecutor == nil || !directExecutor.IsWorkerPoolEnabled() {
+		resp := map[string]interface{}{
+			"status":    "not_available",
+			"message":   "Worker pool not available for testing",
+			"timestamp": time.Now().UTC().Format(time.RFC3339),
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		json.NewEncoder(w).Encode(resp)
+		return
+	}
+
+	// Run connectivity test
+	start := time.Now()
+	testResult := directExecutor.TestWorkerPoolConnectivity()
+	duration := time.Since(start)
+
+	resp := map[string]interface{}{
+		"status":      "completed",
+		"test_result": testResult,
+		"duration_ms": duration.Milliseconds(),
+		"message":     "Worker pool connectivity test completed",
+		"timestamp":   time.Now().UTC().Format(time.RFC3339),
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	if err := json.NewEncoder(w).Encode(resp); err != nil {
+		logging.LogError("Failed to encode TestWorkerPoolConnectivity response: %v", err)
+	}
+	logging.LogInfo("TestWorkerPoolConnectivity completed in %v", duration)
+}

@@ -107,6 +107,10 @@ func NewManager(
 
 		logging.Info(fmt.Sprintf("Initialized direct Python executor with interpreter '%s' and base I/O path '%s'",
 			pythonInterpreter, allowedBaseIOPath))
+
+		// Add debug logging to verify worker pool initialization
+		CheckWorkerRunnerScript()
+		logging.LogInfo("Direct mode: Worker pool will be initialized with %d workers", poolSize)
 	}
 
 	ec.wg.Add(poolSize)
@@ -337,23 +341,37 @@ func (ec *Manager) handlePythonTaskGRPC(ctx context.Context, req *types.TaskExec
 	return taskOutput, nil, finalStatus
 }
 
-// Shutdown method needs to close the gRPC connection
+// Shutdown gracefully shuts down the ExecutionCoordinator.
 func (ec *Manager) Shutdown() {
-	logging.Info("EC: Shutting down Execution Coordinator...")
-	close(ec.quit) // Signal workers to stop
-	ec.wg.Wait()   // Wait for all workers to finish their current task and exit
+	logging.Info("EC: Shutting down...")
+	close(ec.quit)
 
-	// Clean up based on execution mode
+	// Close task queue
+	close(ec.taskQueue)
+
+	// Wait for all workers to finish
+	ec.wg.Wait()
+
+	// Shutdown execution mode specific resources
 	if ec.executionMode == "grpc" && ec.pepConn != nil {
-		logging.Info("EC: Closing connection to Python Execution Plane...")
 		if err := ec.pepConn.Close(); err != nil {
-			logging.LogError(fmt.Sprintf("EC: Error closing PEP connection: %v", err))
+			logging.LogError("Failed to close PEP gRPC connection: %v", err)
 		}
-	} else if ec.executionMode == "direct" {
-		logging.Info("EC: Direct execution mode - no external connections to close")
+	} else if ec.executionMode == "direct" && ec.directExecutor != nil {
+		if err := ec.directExecutor.Shutdown(); err != nil {
+			logging.LogError("Failed to shutdown direct executor: %v", err)
+		}
 	}
 
-	logging.Info("EC: All workers stopped. Execution Coordinator shut down.")
+	logging.Info("EC: Shutdown complete.")
+}
+
+// GetDirectExecutor returns the direct executor (for debugging purposes)
+func (ec *Manager) GetDirectExecutor() *PythonExecutor {
+	if ec.executionMode == "direct" {
+		return ec.directExecutor
+	}
+	return nil
 }
 
 // CheckPEPStatus checks if the Python Execution Plane is reachable and responsive
