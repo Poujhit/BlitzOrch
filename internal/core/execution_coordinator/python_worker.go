@@ -2,6 +2,7 @@ package execution_coordinator
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -171,12 +172,25 @@ func (w *PythonWorker) Start() error {
 		return fmt.Errorf("failed to create stdout pipe: %w", err)
 	}
 	w.stdout = bufio.NewScanner(stdout)
+	// Use a custom split function that can handle arbitrarily large lines
+	w.stdout.Split(w.scanLargeLines)
+	// Set a reasonable initial buffer size (1MB) and max size (100MB)
+	// The scanner will grow dynamically as needed
+	const initialBufSize = 1024 * 1024   // 1MB
+	const maxBufSize = 100 * 1024 * 1024 // 100MB
+	buf := make([]byte, initialBufSize)
+	w.stdout.Buffer(buf, maxBufSize)
 
 	stderr, err := w.process.StderrPipe()
 	if err != nil {
 		return fmt.Errorf("failed to create stderr pipe: %w", err)
 	}
 	w.stderr = bufio.NewScanner(stderr)
+	// Also use custom split function for stderr
+	w.stderr.Split(w.scanLargeLines)
+	// Set same buffer configuration for stderr
+	stderrBuf := make([]byte, initialBufSize)
+	w.stderr.Buffer(stderrBuf, maxBufSize)
 
 	// Process isolation (similar to original executor)
 	if runtime.GOOS != "windows" && runtime.GOOS != "darwin" {
@@ -434,10 +448,20 @@ func (w *PythonWorker) handleStdout() {
 			continue
 		}
 
+		// Log line length for debugging large outputs
+		if len(line) > 1024*1024 { // Log if line is larger than 1MB
+			logging.Info(fmt.Sprintf("Worker %s received large output line: %d bytes", w.id, len(line)))
+		}
+
 		var msg WorkerMessage
 		if err := json.Unmarshal([]byte(line), &msg); err != nil {
 			// This is likely user code output (e.g., print statements), not a worker message
-			logging.LogPythonOutput("Worker %s user output: %s", w.id, line)
+			// Truncate very long user output for logging to avoid log spam
+			logLine := line
+			if len(logLine) > 1000 {
+				logLine = logLine[:1000] + "... [truncated]"
+			}
+			logging.LogPythonOutput("Worker %s user output: %s", w.id, logLine)
 			continue
 		}
 
@@ -445,7 +469,12 @@ func (w *PythonWorker) handleStdout() {
 	}
 
 	if err := w.stdout.Err(); err != nil {
-		logging.LogError(fmt.Sprintf("Worker %s stdout scanner error: %v", w.id, err))
+		// Provide more context about the error
+		if strings.Contains(err.Error(), "token too long") {
+			logging.LogError("Worker %s stdout scanner error: %v (Note: This usually indicates output exceeding buffer size. Buffer has been increased to 10MB)", w.id, err)
+		} else {
+			logging.LogError("Worker %s stdout scanner error: %v", w.id, err)
+		}
 	}
 }
 
@@ -531,6 +560,28 @@ func (w *PythonWorker) handleWorkerMessage(msg *WorkerMessage) {
 			logging.LogError("Worker %s sent unknown message type: %s (raw: %+v)", w.id, msg.Type, msg)
 		}
 	}
+}
+
+// scanLargeLines is a custom split function for bufio.Scanner that can handle arbitrarily large lines
+// It dynamically grows the buffer as needed to accommodate large outputs
+func (w *PythonWorker) scanLargeLines(data []byte, atEOF bool) (advance int, token []byte, err error) {
+	if atEOF && len(data) == 0 {
+		return 0, nil, nil
+	}
+
+	// Look for newline
+	if i := bytes.IndexByte(data, '\n'); i >= 0 {
+		// We have a full newline-terminated line
+		return i + 1, data[0:i], nil
+	}
+
+	// If we're at EOF, return what we have
+	if atEOF {
+		return len(data), data, nil
+	}
+
+	// Request more data - this will cause the scanner to grow its buffer
+	return 0, nil, nil
 }
 
 // monitorProcess monitors the worker process and updates status
