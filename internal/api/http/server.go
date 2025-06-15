@@ -46,6 +46,10 @@ func StartHTTPServer(port int, cfg *config.Config, wm *workflow_manager.Manager,
 	// Python Execution Plane status endpoint
 	router.Get("/pep/status", handler.GetPEPStatus)
 
+	// Debug endpoints for worker pool monitoring
+	router.Get("/debug/workers", handler.GetWorkerPoolDebug)
+	router.Post("/debug/workers/test", handler.TestWorkerPoolConnectivity)
+
 	// Protected routes
 	router.Group(func(r chi.Router) {
 		r.Use(JWTMiddleware(wm))

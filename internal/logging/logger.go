@@ -47,3 +47,13 @@ func LogInfo(msg string, args ...any) {
 func LogError(msg string, args ...any) {
 	Logger.WithOptions(zap.AddCallerSkip(1)).Sugar().Errorf(msg, args...)
 }
+
+// LogPythonOutput logs Python output/stderr with a specific format for better visibility
+func LogPythonOutput(msg string, args ...any) {
+	Logger.WithOptions(zap.AddCallerSkip(1)).Sugar().Infof("[PYTHON-OUTPUT] "+msg, args...)
+}
+
+// LogWorkerStatus logs worker status updates with a specific format
+func LogWorkerStatus(msg string, args ...any) {
+	Logger.WithOptions(zap.AddCallerSkip(1)).Sugar().Infof("[WORKER-STATUS] "+msg, args...)
+}

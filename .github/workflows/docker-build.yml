@@ -10,7 +10,7 @@ on:
 env:
   REGISTRY: docker.io
   BACKEND_IMAGE: poujhit112313/blitzorch
-  FRONTEND_IMAGE: poujhit112313/blitzorch-frontend
+  # FRONTEND_IMAGE: poujhit112313/blitzorch-frontend
 
 jobs:
   build-and-push:
@@ -48,19 +48,19 @@ jobs:
             type=raw,value=latest,enable={{is_default_branch}}
             type=sha,prefix={{branch}}-,format=short
 
-      - name: Extract frontend metadata
-        id: frontend-meta
-        uses: docker/metadata-action@v5
-        with:
-          images: ${{ env.REGISTRY }}/${{ env.FRONTEND_IMAGE }}
-          tags: |
-            type=ref,event=branch,prefix=branch-
-            type=ref,event=pr,prefix=pr-
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=semver,pattern={{major}}
-            type=raw,value=latest,enable={{is_default_branch}}
-            type=sha,prefix={{branch}}-,format=short
+      # - name: Extract frontend metadata
+      #   id: frontend-meta
+      #   uses: docker/metadata-action@v5
+      #   with:
+      #     images: ${{ env.REGISTRY }}/${{ env.FRONTEND_IMAGE }}
+      #     tags: |
+      #       type=ref,event=branch,prefix=branch-
+      #       type=ref,event=pr,prefix=pr-
+      #       type=semver,pattern={{version}}
+      #       type=semver,pattern={{major}}.{{minor}}
+      #       type=semver,pattern={{major}}
+      #       type=raw,value=latest,enable={{is_default_branch}}
+      #       type=sha,prefix={{branch}}-,format=short
 
       - name: Build and push backend image
         uses: docker/build-push-action@v5
@@ -74,19 +74,19 @@ jobs:
           cache-from: type=gha,scope=backend
           cache-to: type=gha,mode=max,scope=backend
 
-      - name: Build and push frontend image
-        uses: docker/build-push-action@v5
-        with:
-          context: ./frontend
-          file: ./frontend/Dockerfile
-          platforms: linux/amd64
-          push: ${{ github.event_name != 'pull_request' }}
-          tags: ${{ steps.frontend-meta.outputs.tags }}
-          labels: ${{ steps.frontend-meta.outputs.labels }}
-          cache-from: type=gha,scope=frontend
-          cache-to: type=gha,mode=max,scope=frontend
+      # - name: Build and push frontend image
+      #   uses: docker/build-push-action@v5
+      #   with:
+      #     context: ./frontend
+      #     file: ./frontend/Dockerfile
+      #     platforms: linux/amd64
+      #     push: ${{ github.event_name != 'pull_request' }}
+      #     tags: ${{ steps.frontend-meta.outputs.tags }}
+      #     labels: ${{ steps.frontend-meta.outputs.labels }}
+      #     cache-from: type=gha,scope=frontend
+      #     cache-to: type=gha,mode=max,scope=frontend
 
       - name: Image digests
         run: |
           echo "Backend digest: ${{ steps.build-backend.outputs.digest }}"
-          echo "Frontend digest: ${{ steps.build-frontend.outputs.digest }}"
+          # echo "Frontend digest: ${{ steps.build-frontend.outputs.digest }}"

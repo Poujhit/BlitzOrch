@@ -1,7 +1,7 @@
 version: '3.8'
 
 services:
-  # BlitzOrch Orchestrator in Direct Mode
+  # BlitzOrch Orchestrator in Direct Mode using Prewarmed pool of python workers
   blitzorch-direct:
     build:
       context: .
@@ -41,6 +41,7 @@ services:
       PYTHONPATH: /app/python_execution_plane
       PEP_LOG_LEVEL: INFO
       INSTALL_DEPENDENCIES: true
+      DOCKER_MODE: true
 
       # Dependency Management
       ORCHESTRATOR_DEPS_ENDPOINT: http://blitzorch:8000/api/dependencies
@@ -62,23 +63,6 @@ services:
     restart: unless-stopped
     networks:
       - blitzorch-network
-
-  # Optional: Frontend (if you have one)
-  # frontend:
-  #   build:
-  #     context: ./frontend
-  #     dockerfile: Dockerfile
-  #   container_name: blitzorch-frontend
-  #   environment:
-  #     REACT_APP_API_URL: http://localhost:8000
-  #   ports:
-  #     - "3000:3000"
-  #   depends_on:
-  #     - blitzorch
-  #   networks:
-  #     - blitzorch-network
-
-  # pgAdmin removed - using cloud database
 
 volumes:
   blitzorch_data:
