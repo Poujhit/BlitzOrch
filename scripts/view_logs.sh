@@ -20,8 +20,6 @@ tail_logs() {
     # Use multitail if available, otherwise fall back to tail
     if command -v multitail &> /dev/null; then
         multitail \
-            -l "tail -f logs/pep_server.log" \
-            -l "tail -f logs/supervisord.log" \
             -l "journalctl -f -u blitzorch 2>/dev/null || echo 'No systemd service logs'" \
             -s 2
     else
@@ -29,18 +27,9 @@ tail_logs() {
         echo "For now, using basic tail. Install multitail with: sudo apt-get install multitail"
         echo ""
         
-        # Basic approach - tail the main PEP server log
-        if [ -f "logs/pep_server.log" ]; then
-            echo "Tailing PEP server logs (includes subprocess output):"
-            tail -f logs/pep_server.log
-        else
-            echo "No logs found yet. Make sure the server is running."
-            echo "Watching for log file creation..."
-            while [ ! -f "logs/pep_server.log" ]; do
-                sleep 1
-            done
-            tail -f logs/pep_server.log
-        fi
+        # Basic approach - tail the main log dir if possible, or just wait
+        echo "Watching for logs..."
+        tail -f logs/*.log 2>/dev/null || echo "No logs found yet"
     fi
 }
 

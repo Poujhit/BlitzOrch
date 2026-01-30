@@ -4,8 +4,8 @@ services:
   # BlitzOrch Orchestrator in Direct Mode using Prewarmed pool of python workers
   blitzorch-direct:
     build:
-      context: .
-      dockerfile: Dockerfile.go-direct
+      context: ..
+      dockerfile: docker/Dockerfile.go-direct
     container_name: blitzorch-orchestrator
     environment:
       # Database Configuration (PostgreSQL Cloud)
@@ -53,9 +53,9 @@ services:
       - blitzorch_tasks:/app/pep_io_tasks
       # Mount local workflows for development (optional)
       # - ./pep_io_tasks:/app/pep_io_tasks
-    # No local dependencies - using cloud database
+      # No local dependencies - using cloud database
     healthcheck:
-      test: ['CMD', 'curl', '-f', 'http://localhost:8000/health']
+      test: [ 'CMD', 'curl', '-f', 'http://localhost:8000/health' ]
       interval: 30s
       timeout: 10s
       retries: 3

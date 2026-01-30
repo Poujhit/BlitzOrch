@@ -37,7 +37,7 @@ COPY python_execution_plane/requirements.txt ./
 
 # Install Python dependencies with cache mount
 RUN --mount=type=cache,target=/root/.cache/pip \
-  pip install --no-cache-dir -r requirements.txt supervisor
+  pip install --no-cache-dir -r requirements.txt
 
 # ============================================
 # Stage 3: Final Runtime Image
@@ -52,8 +52,7 @@ RUN apt-get update && \
   apt-get install -y --no-install-recommends \
   curl \
   sqlite3 \
-  ca-certificates \
-  supervisor && \
+  ca-certificates && \
   rm -rf /var/lib/apt/lists/* && \
   apt-get clean
 
@@ -75,8 +74,8 @@ COPY --from=go-builder /build/internal/core/execution_coordinator/worker_runner.
 COPY python_execution_plane/ ./python_execution_plane/
 
 # Copy configuration and scripts
-COPY supervisord.conf manage_supervisor.sh run_pep.sh ./
-RUN chmod +x manage_supervisor.sh run_pep.sh orchestrator
+# Copy scripts
+COPY scripts/ ./scripts/
 
 # Create necessary directories
 RUN mkdir -p logs data pep_io_tasks

@@ -10,6 +10,7 @@ export DOCKER_BUILDKIT=1
 docker build \
     --platform linux/arm64 \
     --progress=plain \
+    -f docker/Dockerfile \
     -t blitzorch:latest .
 
 echo "✅ Build completed!"
