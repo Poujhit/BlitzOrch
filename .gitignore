@@ -40,3 +40,5 @@ logs/*
 
 # supervisord pid
 supervisord.pid
+
+dist/
