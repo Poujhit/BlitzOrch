@@ -2,7 +2,6 @@ package workflow
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -398,28 +397,4 @@ func (m *Manager) dbWorkflowToAPIDefinition(wf *models.Workflow) (*models.Workfl
 	}
 
 	return apiDef, nil
-}
-
-// LegacyGetInternalWorkflowWithCompressedCode is kept for backwards compatibility during migration.
-// Deprecated: Use GetWorkflowRuntime instead.
-func (m *Manager) GetInternalWorkflowWithCompressedCode(ctx context.Context, workflowID string) (*models.WorkflowRuntime, error) {
-	return m.GetWorkflowRuntime(ctx, workflowID)
-}
-
-// LegacyGetTaskCode retrieves Python code for a specific node.
-// Deprecated: Access PythonCode directly from the node.
-func (m *Manager) GetTaskCode(ctx context.Context, workflowID, nodeID string) (string, error) {
-	var node models.Node
-	if err := m.db.WithContext(ctx).Where("workflow_id = ? AND node_id = ?", workflowID, nodeID).First(&node).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return "", fmt.Errorf("node '%s' not found in workflow '%s'", nodeID, workflowID)
-		}
-		return "", err
-	}
-	return node.PythonCode, nil
-}
-
-// Helper function to convert node inputs to JSON for storage
-func nodesToJSON(nodes []models.Node) ([]byte, error) {
-	return json.Marshal(nodes)
 }

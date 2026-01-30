@@ -143,36 +143,7 @@ func (ec *Manager) handlePythonNode(ctx context.Context, req *models.NodeExecuti
 	if ec.directExecutor == nil {
 		return nil, fmt.Errorf("executor not initialized"), models.NodeStatusFailed
 	}
-	return ec.directExecutor.ExecutePythonNode(ctx, req)
-}
-
-func (ec *Manager) handleHTTPNode(ctx context.Context, req *models.NodeExecutionRequest) (interface{}, error, models.NodeInstanceStatus) {
-	// TODO: Implement HTTP node
-	logging.Info(fmt.Sprintf("HTTP node '%s' - not yet implemented", req.NodeID))
-	return map[string]interface{}{"status": "not_implemented"}, nil, models.NodeStatusCompleted
-}
-
-func (ec *Manager) handleTransformNode(ctx context.Context, req *models.NodeExecutionRequest) (interface{}, error, models.NodeInstanceStatus) {
-	// TODO: Implement Transform node
-	logging.Info(fmt.Sprintf("Transform node '%s' - not yet implemented", req.NodeID))
-	return req.ResolvedInputs, nil, models.NodeStatusCompleted
-}
-
-func (ec *Manager) handleConditionalNode(ctx context.Context, req *models.NodeExecutionRequest) (interface{}, error, models.NodeInstanceStatus) {
-	// TODO: Implement Conditional node
-	logging.Info(fmt.Sprintf("Conditional node '%s' - not yet implemented", req.NodeID))
-	return map[string]interface{}{"branch": "true"}, nil, models.NodeStatusCompleted
-}
-
-func (ec *Manager) handleDelayNode(ctx context.Context, req *models.NodeExecutionRequest) (interface{}, error, models.NodeInstanceStatus) {
-	durationMs := 1000 // Default 1 second
-	if d, ok := req.Config["duration_ms"]; ok {
-		if dv, ok := d.(float64); ok {
-			durationMs = int(dv)
-		}
-	}
-	time.Sleep(time.Duration(durationMs) * time.Millisecond)
-	return map[string]interface{}{"delayed_ms": durationMs}, nil, models.NodeStatusCompleted
+	return ec.directExecutor.ExecuteWithWorkerPool(ctx, req)
 }
 
 // Shutdown gracefully shuts down the executor.
