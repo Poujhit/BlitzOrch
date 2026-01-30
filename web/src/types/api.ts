@@ -127,3 +127,36 @@ export interface PEPStatusResponse {
   online: boolean;
   message: string;
 }
+
+// Node Types API
+export interface NodeTypeInfo {
+  type: string;
+  name: string;
+  description: string;
+  category: string;
+  config_spec?: Record<string, unknown>;
+  input_schema?: Record<string, unknown>;
+  output_schema?: Record<string, unknown>;
+}
+
+export interface GetNodeTypesResponse {
+  node_types: NodeTypeInfo[];
+  count: number;
+}
+
+// Speedrun / Schema Discovery API
+export interface SpeedrunRequest {
+  node_type: string;
+  python_code?: string;
+  config?: Record<string, unknown>;
+  test_inputs: Record<string, unknown>;
+}
+
+export interface SpeedrunResponse {
+  success: boolean;
+  output?: unknown;
+  inferred_schema?: Record<string, unknown>;
+  execution_time_ms: number;
+  error_message?: string;
+}
+

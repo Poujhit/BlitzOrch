@@ -15,10 +15,12 @@ import {
   BackgroundVariant,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { Plus, Save, Play } from 'lucide-react';
-import Editor from '@monaco-editor/react';
+import { Save, Play } from 'lucide-react';
 import { toast } from 'react-hot-toast';
 import TaskNode, { type TaskNodeData } from './TaskNode';
+import NodePalette, { NODE_TYPES } from './NodePalette';
+import NodeEditorPanel from './NodeEditorPanel';
+import apiClient from '@/lib/api';
 import type { WorkflowDefinition, TaskDefinition } from '@/types/api';
 
 const nodeTypes = {
@@ -233,13 +235,47 @@ export default function WorkflowCanvas({
     [setEdges]
   );
 
-  const addNewTask = useCallback(() => {
-    const taskId = `task_${Date.now()}`;
+  // Add node by type (supports all NodeTypes from palette)
+  const addNodeByType = useCallback((nodeType: string) => {
+    const typeInfo = NODE_TYPES.find(t => t.type === nodeType);
+    const nodeId = `node_${Date.now()}`;
+    const nodeNum = nodes.length + 1;
+
+    // Generate default code based on node type
+    let pythonCode = '';
+    let functionName = '';
+
+    switch (nodeType) {
+      case 'python':
+        functionName = `process_${nodeNum}`;
+        pythonCode = `def ${functionName}(inputs):\n    # Your code here\n    return {"result": inputs}`;
+        break;
+      case 'http':
+        functionName = `http_request_${nodeNum}`;
+        pythonCode = `def ${functionName}(inputs):\n    import requests\n    resp = requests.get(inputs.get('url', 'https://api.example.com'))\n    return {"status": resp.status_code, "body": resp.json()}`;
+        break;
+      case 'transform':
+        functionName = `transform_${nodeNum}`;
+        pythonCode = `def ${functionName}(inputs):\n    # Transform data\n    data = inputs.get('data', {})\n    return {"transformed": data}`;
+        break;
+      case 'conditional':
+        functionName = `check_${nodeNum}`;
+        pythonCode = `def ${functionName}(inputs):\n    condition = inputs.get('value', False)\n    return {"result": condition, "branch": "true" if condition else "false"}`;
+        break;
+      case 'delay':
+        functionName = `wait_${nodeNum}`;
+        pythonCode = `def ${functionName}(inputs):\n    import time\n    duration = inputs.get('duration_ms', 1000) / 1000\n    time.sleep(duration)\n    return {"waited": duration}`;
+        break;
+      default:
+        functionName = `node_${nodeNum}`;
+        pythonCode = `def ${functionName}(inputs):\n    return inputs`;
+    }
+
     const taskData: TaskNodeData = {
-      task_id: taskId,
-      function_name: `task_${nodes.length + 1}`,
-      python_code: `def task_${nodes.length + 1}(inputs):\n    # Your code here\n    return {"result": "Hello World"}`,
-      type: 'python',
+      task_id: nodeId,
+      function_name: functionName,
+      python_code: pythonCode,
+      type: nodeType,
       status: 'idle',
       onDelete: (id: string) => {
         setNodes((nds) => nds.filter((n) => n.id !== id));
@@ -253,13 +289,16 @@ export default function WorkflowCanvas({
         }
       },
     };
+
     const newNode: Node = {
-      id: taskId,
+      id: nodeId,
       type: 'taskNode',
       position: { x: 100 + nodes.length * 50, y: 100 + nodes.length * 50 },
       data: taskData,
     };
+
     setNodes((nds) => [...nds, newNode]);
+    toast.success(`Added ${typeInfo?.name || nodeType} node`);
   }, [nodes, setNodes, setEdges]);
 
   // Add delete/configure handlers to all nodes
@@ -343,15 +382,11 @@ export default function WorkflowCanvas({
           maskColor="hsl(var(--background) / 0.8)"
         />
 
+        {/* Node Palette */}
+        <NodePalette onAddNode={addNodeByType} />
+
         {/* Toolbar */}
-        <Panel position="top-left" className="flex gap-2">
-          <button
-            onClick={addNewTask}
-            className="flex items-center gap-2 px-3 py-2 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors shadow-md"
-          >
-            <Plus className="h-4 w-4" />
-            Add Task
-          </button>
+        <Panel position="top-left" className="flex gap-2 ml-60">
           <button
             onClick={handleSave}
             disabled={isLoading}
@@ -385,78 +420,46 @@ export default function WorkflowCanvas({
         </Panel>
       </ReactFlow>
 
-      {/* Code Editor Sidebar */}
+      {/* Node Editor Panel */}
       {showCodeEditor && selectedNode && selectedNodeData && (
-        <div className="absolute right-0 top-0 h-full w-[450px] bg-card border-l border-border shadow-2xl flex flex-col z-50">
-          <div className="flex items-center justify-between p-3 border-b border-border">
-            <h3 className="font-semibold text-foreground">Configure Task</h3>
-            <button
-              onClick={() => {
-                setShowCodeEditor(false);
-                setSelectedNode(null);
-              }}
-              className="p-1 hover:bg-secondary rounded"
-            >
-              ✕
-            </button>
-          </div>
+        <NodeEditorPanel
+          nodeData={selectedNodeData}
+          onClose={() => {
+            setShowCodeEditor(false);
+            setSelectedNode(null);
+          }}
+          onUpdateField={(field, value) => updateSelectedNodeField(field, value as string)}
+          onUpdateCode={updateSelectedNodeCode}
+          onSpeedrun={async () => {
+            if (!selectedNodeData) return;
 
-          <div className="flex-1 overflow-y-auto p-3 space-y-4">
-            {/* Task ID */}
-            <div>
-              <label className="block text-xs font-medium text-muted-foreground mb-1">Task ID</label>
-              <input
-                type="text"
-                value={selectedNodeData.task_id}
-                onChange={(e) => updateSelectedNodeField('task_id', e.target.value)}
-                className="w-full px-2 py-1.5 bg-input border border-border rounded text-sm text-foreground"
-              />
-            </div>
+            toast.loading('Discovering schema...', { id: 'speedrun' });
 
-            {/* Function Name */}
-            <div>
-              <label className="block text-xs font-medium text-muted-foreground mb-1">Function Name</label>
-              <input
-                type="text"
-                value={selectedNodeData.function_name}
-                onChange={(e) => updateSelectedNodeField('function_name', e.target.value)}
-                className="w-full px-2 py-1.5 bg-input border border-border rounded text-sm text-foreground"
-              />
-            </div>
+            try {
+              const result = await apiClient.speedrunNode(
+                selectedNodeData.type || 'python',
+                selectedNodeData.python_code || '',
+                selectedNodeData.initial_inputs || {},
+                undefined
+              );
 
-            {/* Python Code Editor */}
-            <div className="flex-1">
-              <label className="block text-xs font-medium text-muted-foreground mb-1">Python Code</label>
-              <div className="h-[300px] border border-border rounded overflow-hidden">
-                <Editor
-                  height="100%"
-                  defaultLanguage="python"
-                  theme="vs-dark"
-                  value={selectedNodeData.python_code}
-                  onChange={(value) => updateSelectedNodeCode(value || '')}
-                  options={{
-                    minimap: { enabled: false },
-                    fontSize: 13,
-                    scrollBeyondLastLine: false,
-                    automaticLayout: true,
-                  }}
-                />
-              </div>
-            </div>
-          </div>
-
-          <div className="p-3 border-t border-border">
-            <button
-              onClick={() => {
-                setShowCodeEditor(false);
-                toast.success('Task updated');
-              }}
-              className="w-full py-2 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors"
-            >
-              Done
-            </button>
-          </div>
-        </div>
+              if (result.success) {
+                toast.success(
+                  `Schema discovered in ${result.execution_time_ms}ms!`,
+                  { id: 'speedrun' }
+                );
+                // Log the result for now - can be improved to show in UI
+                console.log('Speedrun result:', result);
+                console.log('Inferred schema:', result.inferred_schema);
+              } else {
+                toast.error(result.error_message || 'Speedrun failed', { id: 'speedrun' });
+              }
+            } catch (error) {
+              console.error('Speedrun error:', error);
+              toast.error('Failed to discover schema', { id: 'speedrun' });
+            }
+          }}
+        />
       )}
     </div>
   );

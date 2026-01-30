@@ -16,6 +16,9 @@ import type {
   GetDependenciesResponse,
   HealthResponse,
   PEPStatusResponse,
+  GetNodeTypesResponse,
+  SpeedrunRequest,
+  SpeedrunResponse,
 } from '@/types/api';
 
 // Dynamic API base URL configuration
@@ -231,6 +234,34 @@ class ApiClient {
   ): Promise<UpsertDependenciesResponse> {
     const response: AxiosResponse<UpsertDependenciesResponse> =
       await this.api.post('/api/dependencies', dependencies);
+    return response.data;
+  }
+
+  // Node Types API
+  async getNodeTypes(): Promise<GetNodeTypesResponse> {
+    const response: AxiosResponse<GetNodeTypesResponse> = await this.api.get(
+      '/nodes/types'
+    );
+    return response.data;
+  }
+
+  // Speedrun / Schema Discovery API
+  async speedrunNode(
+    nodeType: string,
+    pythonCode: string,
+    testInputs: Record<string, unknown>,
+    config?: Record<string, unknown>
+  ): Promise<SpeedrunResponse> {
+    const request: SpeedrunRequest = {
+      node_type: nodeType,
+      python_code: pythonCode,
+      test_inputs: testInputs,
+      config,
+    };
+    const response: AxiosResponse<SpeedrunResponse> = await this.api.post(
+      '/nodes/speedrun',
+      request
+    );
     return response.data;
   }
 }
