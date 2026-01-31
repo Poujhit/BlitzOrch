@@ -8,6 +8,14 @@ echo "BlitzOrch Consolidated Log Viewer"
 echo "===================================="
 echo ""
 
+# Get the directory where the script is located
+SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
+# Get the project root directory (assuming script is in scripts/)
+PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
+
+# Change to project root
+cd "$PROJECT_ROOT"
+
 # Create logs directory if it doesn't exist
 mkdir -p logs
 

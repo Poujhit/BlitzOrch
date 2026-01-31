@@ -4,43 +4,29 @@
 # ============================================
 # Stage 1: Go Builder
 # ============================================
-FROM golang:1.24-bookworm AS go-builder
+FROM golang:1.25.6-bookworm AS go-builder
 
 WORKDIR /build
 
 # Copy go mod files first (changes less frequently = better caching)
-COPY go.mod go.sum ./
+COPY server/go.mod server/go.sum ./server/
 
 # Download dependencies with cache mount
+WORKDIR /build/server
 RUN --mount=type=cache,target=/go/pkg/mod \
   go mod download
 
 # Copy source code
-COPY internal/ ./internal/
-COPY cmd/ ./cmd/
+COPY server/ ./
 
 # Build with cache mount for faster rebuilds
 # Note: CGO_ENABLED=1 required for go-sqlite3
 RUN --mount=type=cache,target=/go/pkg/mod \
   --mount=type=cache,target=/root/.cache/go-build \
-  go build -ldflags="-s -w" -o orchestrator ./cmd/orchestrator-server
+  go build -ldflags="-s -w" -o ../orchestrator ./cmd/blitzorch
 
 # ============================================
-# Stage 2: Python Dependencies
-# ============================================
-FROM python:3.11-slim-bookworm AS python-deps
-
-WORKDIR /python-deps
-
-# Copy requirements first for caching
-COPY python_execution_plane/requirements.txt ./
-
-# Install Python dependencies with cache mount
-RUN --mount=type=cache,target=/root/.cache/pip \
-  pip install --no-cache-dir -r requirements.txt
-
-# ============================================
-# Stage 3: Final Runtime Image
+# Stage 2: Final Runtime Image
 # ============================================
 FROM python:3.11-slim-bookworm AS runtime
 
@@ -59,19 +45,13 @@ RUN apt-get update && \
 # Create application directory
 WORKDIR /app
 
-# Copy Python packages from python-deps stage
-COPY --from=python-deps /usr/local/lib/python3.11/site-packages /usr/local/lib/python3.11/site-packages
-COPY --from=python-deps /usr/local/bin /usr/local/bin
-
 # Copy Go binary from builder stage
 COPY --from=go-builder /build/orchestrator ./orchestrator
 
-# Copy Python runner scripts from builder stage (Go code expects them at /build/internal/...)
-COPY --from=go-builder /build/internal/core/execution_coordinator/runner.py /build/internal/core/execution_coordinator/runner.py
-COPY --from=go-builder /build/internal/core/execution_coordinator/worker_runner.py /build/internal/core/execution_coordinator/worker_runner.py
-
-# Copy Python execution plane
-COPY python_execution_plane/ ./python_execution_plane/
+# Copy Python runner scripts from builder stage (Go code expects them at locations relative to binary or config)
+# We place them in the expected structure
+COPY --from=go-builder /build/server/internal/executor/runner.py /app/server/internal/executor/runner.py
+COPY --from=go-builder /build/server/internal/executor/worker_runner.py /app/server/internal/executor/worker_runner.py
 
 # Copy configuration and scripts
 # Copy scripts

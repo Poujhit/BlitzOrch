@@ -13,18 +13,29 @@ import {
   Settings
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import type { NodeTypeInfo } from '@/types/api';
 
 export interface TaskNodeData {
-  task_id: string;
-  function_name: string;
-  python_code: string;
-  type: string;
+  node_id: string;
+  node_type: string;
+  function_name?: string;
+  python_code?: string;
+  config?: Record<string, any>;
+  inputs?: Record<string, any>;
+  test_inputs?: Record<string, any>;  // Test data for speedrun/schema discovery
+  input_schema?: Record<string, any>;
+  output_schema?: Record<string, any>;
+  connections?: Record<string, string>;
+  next_nodes?: string[];
   status?: 'idle' | 'running' | 'completed' | 'failed';
-  initial_inputs?: Record<string, string>;
-  data_dependencies?: Record<string, string>;
-  next_tasks?: string[];
+
+  // UI callbacks
   onDelete?: (id: string) => void;
   onConfigure?: (id: string) => void;
+
+  // Additional props passed for UI
+  nodeTypeInfo?: NodeTypeInfo;
+
   [key: string]: unknown;
 }
 
@@ -34,56 +45,26 @@ interface TaskNodeProps {
   selected?: boolean;
 }
 
-// Node type configuration matching NodePalette definitions
-const NODE_TYPE_CONFIG = {
-  python: {
-    name: 'Python Script',
-    icon: Code,
-    color: '#3572A5',
-    bgColor: 'bg-[#3572A5]/10',
-    borderColor: 'border-[#3572A5]',
-  },
-  http: {
-    name: 'HTTP Request',
-    icon: Globe,
-    color: '#10B981',
-    bgColor: 'bg-emerald-500/10',
-    borderColor: 'border-emerald-500',
-  },
-  transform: {
-    name: 'Transform',
-    icon: Filter,
-    color: '#8B5CF6',
-    bgColor: 'bg-violet-500/10',
-    borderColor: 'border-violet-500',
-  },
-  conditional: {
-    name: 'Conditional',
-    icon: GitBranch,
-    color: '#F59E0B',
-    bgColor: 'bg-amber-500/10',
-    borderColor: 'border-amber-500',
-  },
-  delay: {
-    name: 'Delay',
-    icon: Clock,
-    color: '#6B7280',
-    bgColor: 'bg-gray-500/10',
-    borderColor: 'border-gray-500',
-  },
-} as const;
-
-type NodeType = keyof typeof NODE_TYPE_CONFIG;
+// Fallback config if type info not provided
+const FALLBACK_CONFIG: Record<string, any> = {
+  python: { name: 'Python Script', icon: Code, color: '#3572A5' },
+  http: { name: 'HTTP Request', icon: Globe, color: '#10B981' },
+  transform: { name: 'Transform', icon: Filter, color: '#8B5CF6' },
+  conditional: { name: 'Conditional', icon: GitBranch, color: '#F59E0B' },
+  delay: { name: 'Delay', icon: Clock, color: '#6B7280' },
+};
 
 function TaskNode({ id, data, selected }: TaskNodeProps) {
-  // Get node type config with fallback to python
-  const nodeType = (data.type?.toLowerCase() || 'python') as NodeType;
-  const typeConfig = useMemo(() =>
-    NODE_TYPE_CONFIG[nodeType] || NODE_TYPE_CONFIG.python,
-    [nodeType]
-  );
+  // Use provided info or fallback
+  const typeInfo = data.nodeTypeInfo || {
+    name: data.node_type,
+    color: '#64748b',
+    icon: Code,
+    ...FALLBACK_CONFIG[data.node_type?.toLowerCase() || 'python']
+  };
 
-  const TypeIcon = typeConfig.icon;
+  // Resolve icon component
+  const IconComponent = (typeInfo.icon as any) || Code;
 
   const getStatusIcon = () => {
     switch (data.status) {
@@ -108,7 +89,7 @@ function TaskNode({ id, data, selected }: TaskNodeProps) {
         return 'border-red-500 shadow-red-500/20';
       default:
         return selected
-          ? `${typeConfig.borderColor} shadow-lg`
+          ? `border-[${typeInfo.color}] shadow-lg` // Note: dynamic classes might not work with arbitrary colors, inline style is better
           : 'border-border';
     }
   };
@@ -120,32 +101,33 @@ function TaskNode({ id, data, selected }: TaskNodeProps) {
         getBorderStyle(),
         selected && 'ring-2 ring-primary ring-offset-2 ring-offset-background'
       )}
+      style={selected ? { borderColor: typeInfo.color } : undefined}
     >
       {/* Input Handle */}
       <Handle
         type="target"
         position={Position.Top}
         className="!w-3 !h-3 !border-2 !border-background"
-        style={{ backgroundColor: typeConfig.color }}
+        style={{ backgroundColor: typeInfo.color }}
       />
 
       {/* Header with type icon */}
       <div
         className="flex items-center gap-2 px-3 py-2 rounded-t-lg"
-        style={{ backgroundColor: `${typeConfig.color}15` }}
+        style={{ backgroundColor: `${typeInfo.color}15` }}
       >
         <div
           className="w-7 h-7 rounded-lg flex items-center justify-center text-white flex-shrink-0"
-          style={{ backgroundColor: typeConfig.color }}
+          style={{ backgroundColor: typeInfo.color }}
         >
-          <TypeIcon className="h-4 w-4" />
+          <IconComponent className="h-4 w-4" />
         </div>
         <div className="flex-1 min-w-0">
           <span className="text-sm font-semibold text-foreground truncate block">
-            {data.task_id || 'Untitled'}
+            {data.node_id || 'Untitled'}
           </span>
           <span className="text-[10px] text-muted-foreground">
-            {typeConfig.name}
+            {typeInfo.name}
           </span>
         </div>
         <div className="flex items-center gap-1 flex-shrink-0">
@@ -193,20 +175,20 @@ function TaskNode({ id, data, selected }: TaskNodeProps) {
 
         {/* Schema indicators */}
         <div className="flex items-center gap-2">
-          {data.data_dependencies && Object.keys(data.data_dependencies).length > 0 && (
+          {data.connections && Object.keys(data.connections).length > 0 && (
             <span
               className="px-1.5 py-0.5 rounded text-[10px] font-medium"
               style={{
-                backgroundColor: `${typeConfig.color}20`,
-                color: typeConfig.color
+                backgroundColor: `${typeInfo.color}20`,
+                color: typeInfo.color
               }}
             >
-              {Object.keys(data.data_dependencies).length} input(s)
+              {Object.keys(data.connections).length} input(s)
             </span>
           )}
-          {data.next_tasks && data.next_tasks.length > 0 && (
+          {data.next_nodes && data.next_nodes.length > 0 && (
             <span className="px-1.5 py-0.5 bg-accent/20 text-accent-foreground rounded text-[10px] font-medium">
-              → {data.next_tasks.length}
+              → {data.next_nodes.length}
             </span>
           )}
         </div>
@@ -217,7 +199,7 @@ function TaskNode({ id, data, selected }: TaskNodeProps) {
         type="source"
         position={Position.Bottom}
         className="!w-3 !h-3 !border-2 !border-background"
-        style={{ backgroundColor: typeConfig.color }}
+        style={{ backgroundColor: typeInfo.color }}
       />
     </div>
   );

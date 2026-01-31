@@ -37,23 +37,42 @@ export interface PipPackage {
 }
 
 // Workflow Types
-export interface TaskDefinition {
-  task_id: string;
-  type: string;
-  function_name: string;
-  python_code: string;
-  initial_inputs?: Record<string, string>;
+export interface NodeDefinition {
+  node_id: string;
+  node_type: string;
+  function_name?: string;
+  python_code?: string;
+  config?: Record<string, any>;
+  input_schema?: Record<string, any>;
+  output_schema?: Record<string, any>;
+  inputs?: Record<string, any>;
+  test_inputs?: Record<string, any>;
+  connections?: Record<string, string>;
+  next_nodes?: string[];
+  position_x: number;
+  position_y: number;
+}
+
+// Legacy alias for backwards compatibility with task-based workflows
+export type TaskDefinition = NodeDefinition & {
+  task_id?: string;
+  type?: string;
+  initial_inputs?: Record<string, any>;
   data_dependencies?: Record<string, string>;
   next_tasks?: string[];
-}
+};
 
 export interface WorkflowDefinition {
   workflow_id: string;
   name: string;
   description: string;
   global_pip_packages?: PipPackage[];
-  tasks: TaskDefinition[];
+  nodes: NodeDefinition[];
+  // Legacy alias for backwards compatibility
+  tasks?: TaskDefinition[];
   user_id?: string;
+  created_at?: string;
+  updated_at?: string;
 }
 
 export interface CreateWorkflowRequest {
@@ -121,20 +140,15 @@ export interface HealthResponse {
   status: string;
 }
 
-// Python Execution Plane Status
-export interface PEPStatusResponse {
-  status: string;
-  online: boolean;
-  message: string;
-}
-
 // Node Types API
 export interface NodeTypeInfo {
   type: string;
   name: string;
   description: string;
   category: string;
-  config_spec?: Record<string, unknown>;
+  icon: string;
+  color: string;
+  config_spec?: Record<string, any>;
   input_schema?: Record<string, unknown>;
   output_schema?: Record<string, unknown>;
 }

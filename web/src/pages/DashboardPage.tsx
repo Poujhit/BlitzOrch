@@ -1,5 +1,5 @@
 import { useQuery } from 'react-query';
-import { Activity, Server, Workflow, CheckCircle, AlertCircle } from 'lucide-react';
+import { Activity, Server, Workflow } from 'lucide-react';
 import apiClient from '@/lib/api';
 import { cn } from '@/lib/utils';
 
@@ -12,44 +12,6 @@ export default function DashboardPage() {
     }
   );
 
-  const { data: pepStatus, isLoading: pepLoading } = useQuery(
-    'pep-status',
-    () => apiClient.getPEPStatus(),
-    {
-      refetchInterval: 30000, // Check every 30 seconds
-      retry: 2,
-    }
-  );
-
-  const getPEPStatusInfo = () => {
-    if (pepLoading) {
-      return {
-        value: 'Checking...',
-        icon: Server,
-        color: 'text-warning',
-        bgColor: 'bg-warning/10',
-      };
-    }
-
-    if (!pepStatus || !pepStatus.online) {
-      return {
-        value: 'Offline',
-        icon: AlertCircle,
-        color: 'text-destructive',
-        bgColor: 'bg-destructive/10',
-      };
-    }
-
-    return {
-      value: 'Online',
-      icon: CheckCircle,
-      color: 'text-success',
-      bgColor: 'bg-success/10',
-    };
-  };
-
-  const pepInfo = getPEPStatusInfo();
-
   const stats = [
     {
       name: 'System Health',
@@ -57,13 +19,6 @@ export default function DashboardPage() {
       icon: Server,
       color: health?.status === 'OK' ? 'text-success' : 'text-muted-foreground',
       bgColor: health?.status === 'OK' ? 'bg-success/10' : 'bg-muted/30',
-    },
-    {
-      name: 'Python Execution Plane',
-      value: pepInfo.value,
-      icon: pepInfo.icon,
-      color: pepInfo.color,
-      bgColor: pepInfo.bgColor,
     },
     {
       name: 'API Status',

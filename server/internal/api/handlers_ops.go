@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"regexp"
 	"time"
 
 	"blitzorch/internal/logging"
@@ -201,13 +202,26 @@ func (h *APIHandler) SpeedrunNode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Determine function name
+	funcName := "main"
+	if req.FunctionName != "" {
+		funcName = req.FunctionName
+	} else {
+		// Heuristic: Auto-detect function name if only one function is defined or try to find a function definition
+		re := regexp.MustCompile(`def\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*\(`)
+		matches := re.FindStringSubmatch(req.PythonCode)
+		if len(matches) > 1 {
+			funcName = matches[1]
+		}
+	}
+
 	// Build execution request
 	execReq := &models.NodeExecutionRequest{
 		InstanceID:     fmt.Sprintf("speedrun-%d", time.Now().UnixNano()),
 		WorkflowID:     "speedrun",
 		NodeID:         "speedrun-node",
 		NodeType:       req.NodeType,
-		FunctionName:   "main", // Default function name for speedrun
+		FunctionName:   funcName,
 		PythonCode:     req.PythonCode,
 		Config:         req.Config,
 		ResolvedInputs: req.TestInputs,

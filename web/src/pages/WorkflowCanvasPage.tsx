@@ -11,7 +11,7 @@ const newWorkflowTemplate: WorkflowDefinition = {
   workflow_id: '',
   name: 'New Workflow',
   description: 'Describe your workflow',
-  tasks: [],
+  nodes: [],
 };
 
 export default function WorkflowCanvasPage() {
@@ -20,11 +20,18 @@ export default function WorkflowCanvasPage() {
   const queryClient = useQueryClient();
   const workflowId = searchParams.get('id');
 
-  const [workflowMeta, setWorkflowMeta] = useState({
-    workflow_id: '',
-    name: 'New Workflow',
+  // Prefill with default values for new workflows
+  const [workflowMeta, setWorkflowMeta] = useState(() => ({
+    workflow_id: workflowId || `workflow_${Date.now()}`,
+    name: workflowId ? '' : 'New Workflow',
     description: '',
-  });
+  }));
+
+  // Fetch node types
+  const { data: nodeTypesData } = useQuery(
+    'nodeTypes',
+    () => apiClient.getNodeTypes()
+  );
 
   // Fetch existing workflow if editing
   const { data: existingWorkflow, isLoading: fetchLoading } = useQuery(
@@ -163,6 +170,7 @@ export default function WorkflowCanvasPage() {
         ) : (
           <WorkflowCanvas
             workflow={currentWorkflow}
+            nodeTypes={nodeTypesData?.node_types || []}
             onSave={handleSave}
             onRun={handleRun}
             isLoading={isLoading}

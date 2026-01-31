@@ -100,9 +100,10 @@ type PythonWorker struct {
 	currentTask *TaskRequest
 
 	// Synchronization
-	mu         sync.RWMutex
-	resultChan chan *TaskResult
-	healthChan chan bool
+	mu            sync.RWMutex
+	resultChan    chan *TaskResult
+	healthChan    chan bool
+	processExited chan struct{}
 
 	// Configuration
 	healthTimeout time.Duration
@@ -112,7 +113,29 @@ type PythonWorker struct {
 func NewPythonWorker(id, pythonInterpreter, allowedBaseIOPath string, maxRestarts int) *PythonWorker {
 	// Find the worker runner script
 	_, currentFile, _, _ := runtime.Caller(0)
-	runnerScriptPath := filepath.Join(filepath.Dir(currentFile), "worker_runner.py")
+
+	// Check common locations for worker_runner.py
+	locations := []string{
+		filepath.Join(filepath.Dir(currentFile), "worker_runner.py"),      // Local dev (build time path matches)
+		"/app/server/internal/executor/worker_runner.py",                  // Docker default
+		"./server/internal/executor/worker_runner.py",                     // Relative from CWD
+		filepath.Join(os.Getenv("PYTHON_RUNNER_DIR"), "worker_runner.py"), // Env var override
+	}
+
+	var runnerScriptPath string
+	for _, loc := range locations {
+		if loc == "" {
+			continue
+		}
+		if _, err := os.Stat(loc); err == nil {
+			runnerScriptPath = loc
+			break
+		}
+	}
+
+	if runnerScriptPath == "" {
+		runnerScriptPath = filepath.Join(filepath.Dir(currentFile), "worker_runner.py")
+	}
 
 	return &PythonWorker{
 		id:                id,
@@ -129,6 +152,8 @@ func NewPythonWorker(id, pythonInterpreter, allowedBaseIOPath string, maxRestart
 func (w *PythonWorker) Start() error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+
+	w.processExited = make(chan struct{})
 
 	if w.status != WorkerStatusStarting && w.status != WorkerStatusDead && w.status != WorkerStatusFailed {
 		return fmt.Errorf("worker %s is not in a startable state: %s", w.id, w.status)
@@ -240,16 +265,8 @@ func (w *PythonWorker) Stop() error {
 	}
 
 	// Give worker time to gracefully shutdown
-	done := make(chan bool, 1)
-	go func() {
-		if w.process != nil {
-			w.process.Wait()
-		}
-		done <- true
-	}()
-
 	select {
-	case <-done:
+	case <-w.processExited:
 		// logging.LogWorkerStatus("Worker %s shut down gracefully", w.id)
 	case <-time.After(5 * time.Second):
 		logging.LogError("Worker %s did not shut down gracefully, killing process", w.id)
@@ -469,6 +486,11 @@ func (w *PythonWorker) handleStdout() {
 	}
 
 	if err := w.stdout.Err(); err != nil {
+		// Suppress "file already closed" errors that happen during shutdown
+		if strings.Contains(err.Error(), "file already closed") || strings.Contains(err.Error(), "bad file descriptor") {
+			return
+		}
+
 		// Provide more context about the error
 		if strings.Contains(err.Error(), "token too long") {
 			logging.LogError("Worker %s stdout scanner error: %v (Note: This usually indicates output exceeding buffer size. Buffer has been increased to 10MB)", w.id, err)
@@ -599,8 +621,19 @@ func (w *PythonWorker) monitorProcess() {
 	// Wait for process to finish
 	err := w.process.Wait()
 
+	// Signal that the process has exited (unblocks Stop())
+	if w.processExited != nil {
+		close(w.processExited)
+	}
+
 	w.mu.Lock()
 	defer w.mu.Unlock()
+
+	// If properly shut down by Stop(), status might already be dead, or we shouldn't overwrite if we don't care.
+	// But usually we want to know if it failed.
+	if w.status == WorkerStatusDead {
+		return
+	}
 
 	if err != nil {
 		logging.LogError(fmt.Sprintf("Worker %s process exited with error: %v", w.id, err))

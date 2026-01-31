@@ -134,7 +134,7 @@ export default function DependenciesPage() {
           <div>
             <h1 className="text-2xl font-semibold text-foreground">Dependencies</h1>
             <p className="mt-1 text-muted-foreground">
-              Manage Python packages for the Python Execution Plane
+              Manage Python packages for your workflows
             </p>
           </div>
           <button
@@ -391,8 +391,8 @@ export default function DependenciesPage() {
               Dependency Management Information
             </h3>
             <ul className="text-sm text-muted-foreground space-y-1">
-              <li>• Dependencies are installed globally in the Python Execution Plane</li>
-              <li>• Adding or updating dependencies will trigger a PEP server restart</li>
+              <li>• Dependencies are installed globally for all workflows</li>
+              <li>• Adding or updating dependencies may trigger a server restart</li>
               <li>• Private repositories require authentication credentials</li>
               <li>• Version constraints follow pip syntax (e.g., {'>='}1.0.0, ==2.1.0)</li>
             </ul>

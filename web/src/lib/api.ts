@@ -15,7 +15,6 @@ import type {
   UpsertDependenciesResponse,
   GetDependenciesResponse,
   HealthResponse,
-  PEPStatusResponse,
   GetNodeTypesResponse,
   SpeedrunRequest,
   SpeedrunResponse,
@@ -131,14 +130,6 @@ class ApiClient {
   async health(): Promise<HealthResponse> {
     const response: AxiosResponse<HealthResponse> = await this.api.get(
       '/health'
-    );
-    return response.data;
-  }
-
-  // Python Execution Plane status
-  async getPEPStatus(): Promise<PEPStatusResponse> {
-    const response: AxiosResponse<PEPStatusResponse> = await this.api.get(
-      '/pep/status'
     );
     return response.data;
   }

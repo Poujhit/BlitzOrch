@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
@@ -106,7 +107,29 @@ func LogTaskExecution(taskID, functionName string, inputs interface{}) {
 // CheckWorkerRunnerScript verifies the worker runner script exists and is readable
 func CheckWorkerRunnerScript() error {
 	_, currentFile, _, _ := runtime.Caller(0)
-	scriptPath := fmt.Sprintf("%s/worker_runner.py", strings.TrimSuffix(currentFile, "debug_utils.go"))
+	// Check common locations
+	locations := []string{
+		fmt.Sprintf("%s/worker_runner.py", filepath.Dir(currentFile)),     // Local dev (build time path matches)
+		"/app/server/internal/executor/worker_runner.py",                  // Docker default
+		"./server/internal/executor/worker_runner.py",                     // Relative from CWD
+		filepath.Join(os.Getenv("PYTHON_RUNNER_DIR"), "worker_runner.py"), // Env var override
+	}
+
+	var scriptPath string
+	for _, loc := range locations {
+		if loc == "" {
+			continue
+		}
+		if _, err := os.Stat(loc); err == nil {
+			scriptPath = loc
+			break
+		}
+	}
+
+	if scriptPath == "" {
+		// Default to the runtime caller dir if nothing found, to show the error there
+		scriptPath = fmt.Sprintf("%s/worker_runner.py", filepath.Dir(currentFile))
+	}
 
 	logging.LogInfo("Checking worker runner script at: %s", scriptPath)
 

@@ -92,10 +92,11 @@ type NodeStatus struct {
 
 // SpeedrunRequest is the request payload for schema discovery
 type SpeedrunRequest struct {
-	NodeType   string                 `json:"node_type"`
-	PythonCode string                 `json:"python_code,omitempty"`
-	Config     map[string]interface{} `json:"config,omitempty"`
-	TestInputs map[string]interface{} `json:"test_inputs"`
+	NodeType     string                 `json:"node_type"`
+	FunctionName string                 `json:"function_name,omitempty"`
+	PythonCode   string                 `json:"python_code,omitempty"`
+	Config       map[string]interface{} `json:"config,omitempty"`
+	TestInputs   map[string]interface{} `json:"test_inputs"`
 }
 
 // SpeedrunResponse is the response from schema discovery execution

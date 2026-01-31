@@ -6,15 +6,26 @@ import { toast } from 'react-hot-toast';
 import Editor from '@monaco-editor/react';
 import { cn } from '@/lib/utils';
 import apiClient from '@/lib/api';
-import type { WorkflowDefinition, TaskDefinition, TaskStatus } from '@/types/api';
+import type { WorkflowDefinition, TaskStatus } from '@/types/api';
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
 import { oneDark } from 'react-syntax-highlighter/dist/esm/styles/prism';
+
+// Local task definition for the legacy form-based editor
+interface LegacyTaskDefinition {
+  task_id: string;
+  type: string;
+  function_name: string;
+  python_code: string;
+  initial_inputs: Record<string, any>;
+  data_dependencies: Record<string, string>;
+  next_tasks: string[];
+}
 
 interface WorkflowFormData {
   workflow_id: string;
   name: string;
   description: string;
-  tasks: TaskDefinition[];
+  tasks: LegacyTaskDefinition[];
 }
 
 interface WorkflowExecutionResult {
@@ -35,7 +46,7 @@ const initialFormData: WorkflowFormData = {
   tasks: []
 };
 
-const initialTask: TaskDefinition = {
+const initialTask: LegacyTaskDefinition = {
   task_id: '',
   type: 'python',
   function_name: '',
@@ -157,7 +168,7 @@ export default function WorkflowsPage() {
 
   const addTask = () => {
     const taskId = `task_${Date.now()}`;
-    const newTask: TaskDefinition = {
+    const newTask: LegacyTaskDefinition = {
       ...initialTask,
       task_id: taskId,
       function_name: `task_${formData.tasks.length + 1}`
@@ -183,7 +194,7 @@ export default function WorkflowsPage() {
     }
   };
 
-  const updateTask = (index: number, updates: Partial<TaskDefinition>) => {
+  const updateTask = (index: number, updates: Partial<LegacyTaskDefinition>) => {
     setFormData(prev => ({
       ...prev,
       tasks: prev.tasks.map((task, i) => i === index ? { ...task, ...updates } : task)
@@ -243,11 +254,21 @@ export default function WorkflowsPage() {
 
   const handleEditWorkflow = (workflow: WorkflowDefinition) => {
     setEditingWorkflow(workflow);
+    // Convert workflow.tasks (legacy) or use empty array as fallback
+    const tasks: LegacyTaskDefinition[] = (workflow.tasks || []).map(t => ({
+      task_id: t.task_id || t.node_id || '',
+      type: t.type || t.node_type || 'python',
+      function_name: t.function_name || '',
+      python_code: t.python_code || '',
+      initial_inputs: t.initial_inputs || {},
+      data_dependencies: t.data_dependencies || {},
+      next_tasks: t.next_tasks || []
+    }));
     setFormData({
       workflow_id: workflow.workflow_id,
       name: workflow.name,
       description: workflow.description,
-      tasks: workflow.tasks
+      tasks
     });
     setCurrentTaskIndex(0);
     setShowCreateForm(true);
@@ -296,10 +317,10 @@ export default function WorkflowsPage() {
     if (editingWorkflow) {
       updateWorkflowMutation.mutate({
         workflowId: editingWorkflow.workflow_id,
-        workflow: formData
+        workflow: formData as any
       });
     } else {
-      createWorkflowMutation.mutate(formData);
+      createWorkflowMutation.mutate(formData as any);
     }
   };
 
@@ -424,9 +445,9 @@ export default function WorkflowsPage() {
                 </div>
 
                 <div>
-                  <h3 className="text-lg font-semibold mb-4 text-foreground">Tasks ({selectedWorkflow.tasks.length})</h3>
+                  <h3 className="text-lg font-semibold mb-4 text-foreground">Tasks ({selectedWorkflow.tasks?.length || 0})</h3>
                   <div className="space-y-4">
-                    {selectedWorkflow.tasks.map((task, index) => (
+                    {(selectedWorkflow.tasks || []).map((task, index) => (
                       <div key={index} className="border border-border rounded-lg p-4 bg-secondary/30">
                         <div className="flex justify-between items-start mb-3">
                           <div className="flex-1">
@@ -1154,7 +1175,7 @@ export default function WorkflowsPage() {
                         {workflow.name}
                       </h3>
                       <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-primary/10 text-primary border border-primary/20">
-                        {workflow.tasks.length} tasks
+                        {workflow.tasks?.length || 0} tasks
                       </span>
                     </div>
                     <p className="mt-1 text-sm text-muted-foreground">{workflow.description}</p>

@@ -48,7 +48,29 @@ func NewPythonExecutor(pythonInterpreter, allowedBaseIOPath string, timeout time
 	}
 
 	_, currentFile, _, _ := runtime.Caller(0)
-	runnerScriptPath := filepath.Join(filepath.Dir(currentFile), "runner.py")
+
+	// Check common locations for runner.py
+	locations := []string{
+		filepath.Join(filepath.Dir(currentFile), "runner.py"),      // Local dev (build time path matches)
+		"/app/server/internal/executor/runner.py",                  // Docker default
+		"./server/internal/executor/runner.py",                     // Relative from CWD
+		filepath.Join(os.Getenv("PYTHON_RUNNER_DIR"), "runner.py"), // Env var override
+	}
+
+	var runnerScriptPath string
+	for _, loc := range locations {
+		if loc == "" {
+			continue
+		}
+		if _, err := os.Stat(loc); err == nil {
+			runnerScriptPath = loc
+			break
+		}
+	}
+
+	if runnerScriptPath == "" {
+		runnerScriptPath = filepath.Join(filepath.Dir(currentFile), "runner.py")
+	}
 
 	executor := &PythonExecutor{
 		pythonInterpreter: pythonInterpreter,
@@ -191,13 +213,13 @@ func (pe *PythonExecutor) runPythonCommand(ctx context.Context, dir, codeFile st
 	)
 
 	cmd.Dir = dir
-	cmd.Env = []string{
-		"PATH=/usr/bin:/bin:/usr/local/bin",
-		"PYTHONPATH=" + dir,
+	cmd.Env = os.Environ()
+	cmd.Env = append(cmd.Env,
+		"PYTHONPATH="+dir,
 		"PYTHONUNBUFFERED=1",
-		"HOME=" + dir,
-		"TMPDIR=" + dir,
-	}
+		"HOME="+dir,
+		"TMPDIR="+dir,
+	)
 
 	if runtime.GOOS != "windows" {
 		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: false}

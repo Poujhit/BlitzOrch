@@ -18,7 +18,7 @@ type TabId = typeof TABS[number]['id'];
 interface NodeEditorPanelProps {
   nodeData: TaskNodeData;
   onClose: () => void;
-  onUpdateField: (field: string, value: string | Record<string, string>) => void;
+  onUpdateField: (field: string, value: any) => void;
   onUpdateCode: (code: string) => void;
   onSpeedrun?: () => void; // For schema discovery
   isSpeedrunning?: boolean;
@@ -32,21 +32,17 @@ export function NodeEditorPanel({
   onSpeedrun,
   isSpeedrunning,
 }: NodeEditorPanelProps) {
-  const [activeTab, setActiveTab] = useState<TabId>('code');
+  const [activeTab, setActiveTab] = useState<TabId>('settings');
 
-  // Get node type color for styling
-  const getTypeColor = () => {
-    switch (nodeData.type?.toLowerCase()) {
-      case 'python': return '#3572A5';
-      case 'http': return '#10B981';
-      case 'transform': return '#8B5CF6';
-      case 'conditional': return '#F59E0B';
-      case 'delay': return '#6B7280';
-      default: return '#3572A5';
-    }
+  // Use type info from nodeData if available
+  const typeInfo = nodeData.nodeTypeInfo;
+
+  const typeColor = typeInfo?.color || '#3572A5';
+
+  const handleConfigUpdate = (key: string, value: any) => {
+    const newConfig = { ...nodeData.config, [key]: value };
+    onUpdateField('config', newConfig);
   };
-
-  const typeColor = getTypeColor();
 
   return (
     <div className="absolute right-0 top-0 h-full w-[480px] bg-card border-l border-border shadow-2xl flex flex-col z-50">
@@ -58,8 +54,8 @@ export function NodeEditorPanel({
             style={{ backgroundColor: typeColor }}
           />
           <div>
-            <h3 className="font-semibold text-foreground">{nodeData.task_id || 'Untitled Node'}</h3>
-            <span className="text-xs text-muted-foreground">{nodeData.type || 'python'}</span>
+            <h3 className="font-semibold text-foreground">{nodeData.node_id || 'Untitled Node'}</h3>
+            <span className="text-xs text-muted-foreground">{typeInfo?.name || nodeData.node_type}</span>
           </div>
         </div>
         <button
@@ -99,8 +95,8 @@ export function NodeEditorPanel({
               <label className="block text-xs font-medium text-muted-foreground mb-1.5">Node ID</label>
               <input
                 type="text"
-                value={nodeData.task_id}
-                onChange={(e) => onUpdateField('task_id', e.target.value)}
+                value={nodeData.node_id}
+                onChange={(e) => onUpdateField('node_id', e.target.value)}
                 className="w-full px-3 py-2 bg-input border border-border rounded-lg text-sm text-foreground focus:ring-2 focus:ring-primary/50 focus:border-primary transition-colors"
               />
             </div>
@@ -109,26 +105,54 @@ export function NodeEditorPanel({
               <label className="block text-xs font-medium text-muted-foreground mb-1.5">Function Name</label>
               <input
                 type="text"
-                value={nodeData.function_name}
+                value={nodeData.function_name || ''}
                 onChange={(e) => onUpdateField('function_name', e.target.value)}
                 className="w-full px-3 py-2 bg-input border border-border rounded-lg text-sm text-foreground focus:ring-2 focus:ring-primary/50 focus:border-primary transition-colors"
               />
             </div>
 
-            <div>
-              <label className="block text-xs font-medium text-muted-foreground mb-1.5">Node Type</label>
-              <select
-                value={nodeData.type || 'python'}
-                onChange={(e) => onUpdateField('type', e.target.value)}
-                className="w-full px-3 py-2 bg-input border border-border rounded-lg text-sm text-foreground focus:ring-2 focus:ring-primary/50 focus:border-primary transition-colors"
-              >
-                <option value="python">Python Script</option>
-                <option value="http">HTTP Request</option>
-                <option value="transform">Transform</option>
-                <option value="conditional">Conditional</option>
-                <option value="delay">Delay</option>
-              </select>
-            </div>
+            {/* Dynamic Config Fields */}
+            {typeInfo?.config_spec && Object.keys(typeInfo.config_spec).length > 0 && (
+              <div className="pt-2 border-t border-border mt-2 space-y-3">
+                <h4 className="text-xs font-semibold text-foreground uppercase tracking-wider">Configuration</h4>
+                {Object.entries(typeInfo.config_spec).map(([key, spec]) => (
+                  <div key={key}>
+                    <label className="block text-xs font-medium text-muted-foreground mb-1.5">
+                      {spec.title || key}  {spec.required && <span className="text-red-400">*</span>}
+                    </label>
+                    {spec.type === 'string' && (
+                      <input
+                        type="text"
+                        value={nodeData.config?.[key] || ''}
+                        onChange={(e) => handleConfigUpdate(key, e.target.value)}
+                        placeholder={spec.description}
+                        className="w-full px-3 py-2 bg-input border border-border rounded-lg text-sm text-foreground focus:ring-2 focus:ring-primary/50 focus:border-primary transition-colors"
+                      />
+                    )}
+                    {spec.type === 'number' && (
+                      <input
+                        type="number"
+                        value={nodeData.config?.[key] || 0}
+                        onChange={(e) => handleConfigUpdate(key, Number(e.target.value))}
+                        className="w-full px-3 py-2 bg-input border border-border rounded-lg text-sm text-foreground focus:ring-2 focus:ring-primary/50 focus:border-primary transition-colors"
+                      />
+                    )}
+                    {spec.type === 'boolean' && (
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={!!nodeData.config?.[key]}
+                          onChange={(e) => handleConfigUpdate(key, e.target.checked)}
+                          className="rounded bg-input border-border text-primary focus:ring-primary"
+                        />
+                        <span className="text-sm font-medium text-foreground">{spec.description}</span>
+                      </div>
+                    )}
+                    {/* Add select or other types as needed */}
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
 
@@ -140,7 +164,7 @@ export function NodeEditorPanel({
                 height="100%"
                 defaultLanguage="python"
                 theme="vs-dark"
-                value={nodeData.python_code}
+                value={nodeData.python_code || ''}
                 onChange={(value) => onUpdateCode(value || '')}
                 options={{
                   minimap: { enabled: false },
@@ -153,6 +177,12 @@ export function NodeEditorPanel({
                 }}
               />
             </div>
+            <p className="mt-2 text-[10px] text-muted-foreground">
+              Tip: Use <code>inputs.get('key')</code> to access input data.
+              {typeInfo && Object.keys(typeInfo.config_spec || {}).length > 0 && (
+                <span> Use <code>config.get('key')</code> to access configuration.</span>
+              )}
+            </p>
           </div>
         )}
 
@@ -163,10 +193,20 @@ export function NodeEditorPanel({
               Inputs are defined by connecting nodes. Each incoming connection provides data to this node.
             </p>
 
-            {nodeData.data_dependencies && Object.keys(nodeData.data_dependencies).length > 0 ? (
+            {/* Input Schema if available */}
+            {typeInfo?.input_schema && (
+              <div className="p-3 bg-muted/30 rounded-lg border border-border mb-4">
+                <h5 className="text-xs font-semibold text-foreground mb-2">Expected Inputs</h5>
+                <pre className="text-[10px] font-mono text-muted-foreground whitespace-pre-wrap">
+                  {JSON.stringify(typeInfo.input_schema, null, 2)}
+                </pre>
+              </div>
+            )}
+
+            {nodeData.connections && Object.keys(nodeData.connections).length > 0 ? (
               <div className="space-y-2">
                 <label className="block text-xs font-medium text-muted-foreground">Connected Inputs</label>
-                {Object.entries(nodeData.data_dependencies).map(([key, sourceId]) => (
+                {Object.entries(nodeData.connections).map(([key, sourceId]) => (
                   <div
                     key={key}
                     className="flex items-center justify-between p-2.5 bg-muted/50 rounded-lg border border-border"
@@ -189,17 +229,46 @@ export function NodeEditorPanel({
               </div>
             )}
 
-            {nodeData.initial_inputs && Object.keys(nodeData.initial_inputs).length > 0 && (
-              <div className="space-y-2">
-                <label className="block text-xs font-medium text-muted-foreground">Initial Inputs</label>
-                {Object.entries(nodeData.initial_inputs).map(([key, value]) => (
-                  <div key={key} className="flex items-center gap-2 p-2 bg-muted/30 rounded-lg">
-                    <span className="text-xs font-mono">{key}:</span>
-                    <span className="text-xs text-muted-foreground truncate">{value}</span>
-                  </div>
-                ))}
+            {/* Test Inputs for Schema Discovery */}
+            <div className="space-y-2 mt-4 pt-4 border-t border-border">
+              <div className="flex items-center justify-between">
+                <label className="block text-xs font-medium text-muted-foreground">
+                  Test Inputs (for Schema Discovery)
+                </label>
+                <Zap className="h-3.5 w-3.5 text-amber-500" />
               </div>
-            )}
+              <p className="text-[10px] text-muted-foreground mb-2">
+                Provide sample input values to test your node and discover output schema.
+                {nodeData.connections && Object.keys(nodeData.connections).length > 0 && (
+                  <span className="block mt-1">
+                    Connected inputs: <code className="bg-muted px-1 rounded">{Object.keys(nodeData.connections).join(', ')}</code>
+                  </span>
+                )}
+              </p>
+              <div className="border border-border rounded-lg overflow-hidden">
+                <Editor
+                  height="150px"
+                  defaultLanguage="json"
+                  theme="vs-dark"
+                  value={JSON.stringify(nodeData.test_inputs || {}, null, 2)}
+                  onChange={(val) => {
+                    try {
+                      const parsed = JSON.parse(val || '{}');
+                      onUpdateField('test_inputs', parsed);
+                    } catch (e) {
+                      // ignore invalid json while typing
+                    }
+                  }}
+                  options={{
+                    minimap: { enabled: false },
+                    fontSize: 11,
+                    lineNumbers: 'off',
+                    scrollBeyondLastLine: false,
+                    automaticLayout: true,
+                  }}
+                />
+              </div>
+            </div>
           </div>
         )}
 
@@ -207,7 +276,7 @@ export function NodeEditorPanel({
         {activeTab === 'outputs' && (
           <div className="space-y-4">
             <p className="text-xs text-muted-foreground">
-              Outputs are inferred from what your function returns. Use the Discover button to run your node once and infer the output schema.
+              Outputs are inferred from what your function returns.
             </p>
 
             {/* Speedrun / Discover Schema button */}
@@ -228,10 +297,22 @@ export function NodeEditorPanel({
               </button>
             )}
 
-            {nodeData.next_tasks && nodeData.next_tasks.length > 0 ? (
-              <div className="space-y-2">
+            {/* Output Schema if available */}
+            {(nodeData.output_schema || typeInfo?.output_schema) && (
+              <div className="p-3 bg-muted/30 rounded-lg border border-border mt-3">
+                <h5 className="text-xs font-semibold text-foreground mb-2">
+                  {nodeData.output_schema ? 'Inferred Output Schema' : 'Default Output Schema'}
+                </h5>
+                <pre className="text-[10px] font-mono text-muted-foreground whitespace-pre-wrap">
+                  {JSON.stringify(nodeData.output_schema || typeInfo?.output_schema, null, 2)}
+                </pre>
+              </div>
+            )}
+
+            {nodeData.next_nodes && nodeData.next_nodes.length > 0 ? (
+              <div className="space-y-2 mt-4">
                 <label className="block text-xs font-medium text-muted-foreground">Connected Outputs</label>
-                {nodeData.next_tasks.map((targetId) => (
+                {nodeData.next_nodes.map((targetId) => (
                   <div
                     key={targetId}
                     className="flex items-center justify-between p-2.5 bg-muted/50 rounded-lg border border-border"

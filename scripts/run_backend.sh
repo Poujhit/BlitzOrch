@@ -1,6 +1,14 @@
 #!/bin/bash
 set -e
 
+# Get the directory where the script is located
+SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
+# Get the project root directory (assuming script is in scripts/)
+PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
+
+# Change to project root
+cd "$PROJECT_ROOT"
+
 echo "🏗️  Building BlitzOrch Docker image..."
 
 # Enable BuildKit for cache mount features
