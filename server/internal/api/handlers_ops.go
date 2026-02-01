@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"regexp"
 	"time"
 
 	"blitzorch/internal/logging"
@@ -201,99 +200,24 @@ func (h *APIHandler) SpeedrunNode(w http.ResponseWriter, r *http.Request) {
 		respondError(w, http.StatusUnauthorized, "SpeedrunNode: Unable to get user from context")
 		return
 	}
+	userID := fmt.Sprintf("%d", claims.UserID)
 
-	// Determine function name
-	funcName := "main"
-	if req.FunctionName != "" {
-		funcName = req.FunctionName
-	} else {
-		// Heuristic: Auto-detect function name if only one function is defined or try to find a function definition
-		re := regexp.MustCompile(`def\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*\(`)
-		matches := re.FindStringSubmatch(req.PythonCode)
-		if len(matches) > 1 {
-			funcName = matches[1]
-		}
-	}
-
-	// Build execution request
-	execReq := &models.NodeExecutionRequest{
-		InstanceID:     fmt.Sprintf("speedrun-%d", time.Now().UnixNano()),
-		WorkflowID:     "speedrun",
-		NodeID:         "speedrun-node",
-		NodeType:       req.NodeType,
-		FunctionName:   funcName,
-		PythonCode:     req.PythonCode,
-		Config:         req.Config,
-		ResolvedInputs: req.TestInputs,
-		UserID:         fmt.Sprintf("%d", claims.UserID),
-	}
-
-	// Execute directly using the Python executor
-	executor := h.ExecutionCoordinator.GetDirectExecutor()
-	if executor == nil {
+	if h.ExecutionCoordinator == nil {
 		respondError(w, http.StatusInternalServerError, "SpeedrunNode: Executor not available")
 		return
 	}
 
-	start := time.Now()
-	output, execErr, status := executor.ExecuteDirectly(r.Context(), execReq)
-	duration := time.Since(start)
-
-	// Build response
-	resp := models.SpeedrunResponse{
-		Success:         status == models.NodeStatusCompleted,
-		Output:          output,
-		ExecutionTimeMs: duration.Milliseconds(),
+	result, err := h.ExecutionCoordinator.Speedrun(r.Context(), req, userID)
+	if err != nil {
+		respondError(w, http.StatusInternalServerError, "Speedrun execution failed: %v", err)
+		return
 	}
 
-	if execErr != nil {
-		resp.ErrorMessage = execErr.Error()
-	}
-
-	// Infer schema from output
-	if output != nil {
-		resp.InferredSchema = inferSchema(output)
-	}
-
-	if resp.Success {
-		respondJSON(w, http.StatusOK, resp)
+	if result.Success {
+		respondJSON(w, http.StatusOK, result)
 	} else {
-		respondJSON(w, http.StatusUnprocessableEntity, resp)
-	}
-	logging.LogInfo("SpeedrunNode completed in %dms, success=%v", duration.Milliseconds(), resp.Success)
-}
-
-// inferSchema infers a JSON schema from a value (for speedrun output)
-func inferSchema(value interface{}) map[string]interface{} {
-	if value == nil {
-		return map[string]interface{}{"type": "null"}
+		respondJSON(w, http.StatusUnprocessableEntity, result)
 	}
 
-	switch v := value.(type) {
-	case map[string]interface{}:
-		properties := make(map[string]interface{})
-		for key, val := range v {
-			properties[key] = inferSchema(val)
-		}
-		return map[string]interface{}{
-			"type":       "object",
-			"properties": properties,
-		}
-	case []interface{}:
-		if len(v) > 0 {
-			return map[string]interface{}{
-				"type":  "array",
-				"items": inferSchema(v[0]),
-			}
-		}
-		return map[string]interface{}{"type": "array", "items": map[string]interface{}{}}
-	case string:
-		return map[string]interface{}{"type": "string"}
-	case float64:
-		return map[string]interface{}{"type": "number"}
-	case bool:
-		return map[string]interface{}{"type": "boolean"}
-	default:
-		return map[string]interface{}{"type": "unknown"}
-	}
+	logging.LogInfo("SpeedrunNode completed in %dms, success=%v", result.ExecutionTimeMs, result.Success)
 }

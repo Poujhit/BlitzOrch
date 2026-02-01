@@ -47,14 +47,9 @@ func main() {
 	ah := executor.NewSimpleAgentHook()
 	logging.Info("Agent Hook (Simple) initialized.")
 
-	// Initialize the State Manager
-	stm := state.NewManager(wm, nil)
-	logging.Info("State Manager (partially initialized)")
-
 	// Initialize the Execution Coordinator (direct Python execution)
 	ec, err := executor.NewManager(
 		cfg.WorkerPoolSize,
-		stm,
 		ah,
 		cfg.PythonInterpreter,
 		cfg.AllowedBaseIOPath,
@@ -64,9 +59,9 @@ func main() {
 	}
 	defer ec.Shutdown()
 
-	// Set the Execution Coordinator in the State Manager
-	stm.SetExecutionCoordinator(ec)
-	logging.Info("State Manager: Execution Coordinator has been set and fully initialized")
+	// Initialize the State Manager
+	stm := state.NewManager(wm, ec)
+	logging.Info("State Manager initialized with Executor")
 
 	logging.Info("Starting orchestrator server")
 

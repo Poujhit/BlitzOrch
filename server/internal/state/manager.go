@@ -24,21 +24,37 @@ type Manager struct {
 
 // NewManager creates a new State Manager.
 func NewManager(wm *workflow.Manager, ec *executor.Manager) *Manager {
-	return &Manager{
+	sm := &Manager{
 		instances:       make(map[string]*models.WorkflowInstance),
 		workflowMgr:     wm,
 		execCoordinator: ec,
 	}
+
+	// Start event listener loop
+	if ec != nil {
+		go sm.consumeExecutorEvents()
+	}
+
+	return sm
 }
 
-// SetExecutionCoordinator sets the executor after initialization (to break circular deps).
-func (sm *Manager) SetExecutionCoordinator(ec *executor.Manager) {
-	sm.execCoordinator = ec
-	logging.LogInfo("StateManager: Executor has been set.")
+// consumeExecutorEvents listens to events from the executor and updates state.
+func (sm *Manager) consumeExecutorEvents() {
+	events := sm.execCoordinator.Events()
+	ctx := context.Background() // Long-lived context for background updates
+
+	for event := range events {
+		// Log receipt (optional, verbose)
+		logging.Info(fmt.Sprintf("Received event for node '%s': %s", event.NodeID, event.Status))
+
+		if err := sm.UpdateNodeStatus(ctx, event.InstanceID, event.NodeID, event.Status, event.Message, event.Output); err != nil {
+			logging.LogError(fmt.Sprintf("Failed to process event for node '%s': %v", event.NodeID, err))
+		}
+	}
 }
 
-// CreateWorkflowInstance initializes a new workflow instance and triggers execution.
-func (sm *Manager) CreateWorkflowInstance(ctx context.Context, workflowID, userID string, initialContext map[string]interface{}) (*models.WorkflowInstance, error) {
+// CreateAndStartWorkflowInstance initializes a new workflow instance and triggers execution.
+func (sm *Manager) CreateAndStartWorkflowInstance(ctx context.Context, workflowID, userID string, initialContext map[string]interface{}) (*models.WorkflowInstance, error) {
 	// Get the workflow runtime definition
 	runtime, err := sm.workflowMgr.GetWorkflowRuntime(ctx, workflowID)
 	if err != nil {
@@ -242,51 +258,133 @@ func (sm *Manager) checkWorkflowCompletionLocked(instance *models.WorkflowInstan
 
 // scheduleAndDispatchNodes finds nodes ready to execute and dispatches them
 func (sm *Manager) scheduleAndDispatchNodes(ctx context.Context, instanceID string) {
-	sm.instancesMu.RLock()
-	instance, exists := sm.instances[instanceID]
-	sm.instancesMu.RUnlock()
+	// Loop to propagate skips immediately
+	for {
+		sm.instancesMu.RLock()
+		instance, exists := sm.instances[instanceID]
+		sm.instancesMu.RUnlock()
 
-	if !exists {
-		logging.LogError(fmt.Sprintf("Instance '%s' not found for scheduling.", instanceID))
-		return
-	}
+		if !exists {
+			logging.LogError(fmt.Sprintf("Instance '%s' not found for scheduling.", instanceID))
+			return
+		}
 
-	instance.Mu.Lock()
+		instance.Mu.Lock()
 
-	// First execution - mark as running
-	if instance.Status == models.InstanceStatusQueued {
-		instance.Status = models.InstanceStatusRunning
-		instance.EventLog = append(instance.EventLog, fmt.Sprintf("%s: Workflow running.", time.Now().Format(time.RFC3339)))
-	}
+		// First execution - mark as running
+		if instance.Status == models.InstanceStatusQueued {
+			instance.Status = models.InstanceStatusRunning
+			instance.EventLog = append(instance.EventLog, fmt.Sprintf("%s: Workflow running.", time.Now().Format(time.RFC3339)))
+		}
 
-	// Find ready nodes
-	readyNodes := []string{}
-	for nodeID, nodeInstance := range instance.Nodes {
-		if nodeInstance.Status == models.NodeStatusPending {
-			// Check if all predecessors are completed
-			nodeDef := instance.Definition.Nodes[nodeID]
-			allPrevCompleted := true
-			for _, prevNodeID := range nodeDef.PrevNodes {
-				if prevNode, ok := instance.Nodes[prevNodeID]; ok {
-					if prevNode.Status != models.NodeStatusCompleted {
-						allPrevCompleted = false
-						break
-					}
+		// Find ready nodes and nodes that should be skipped
+		readyNodes := []string{}
+		nodesToSkip := []string{}
+
+		for nodeID, nodeInstance := range instance.Nodes {
+			if nodeInstance.Status == models.NodeStatusPending {
+				ready, shouldSkip, skipReason := sm.checkNodeReadiness(instance, nodeID)
+
+				if shouldSkip {
+					nodesToSkip = append(nodesToSkip, nodeID)
+					event := fmt.Sprintf("%s: Node '%s' skipped: %s", time.Now().Format(time.RFC3339), nodeID, skipReason)
+					instance.EventLog = append(instance.EventLog, event)
+				} else if ready {
+					nodeInstance.Status = models.NodeStatusReady
+					readyNodes = append(readyNodes, nodeID)
 				}
 			}
-			if allPrevCompleted {
-				nodeInstance.Status = models.NodeStatusReady
-				readyNodes = append(readyNodes, nodeID)
+		}
+
+		// Apply skips immediately
+		for _, nodeID := range nodesToSkip {
+			now := time.Now()
+			node := instance.Nodes[nodeID]
+			node.Status = models.NodeStatusSkipped
+			node.CompletedAt = &now
+		}
+
+		// Check workflow completion if we skipped nodes
+		if len(nodesToSkip) > 0 {
+			sm.checkWorkflowCompletionLocked(instance)
+		}
+
+		instance.Mu.Unlock()
+
+		// Dispatch ready nodes
+		for _, nodeID := range readyNodes {
+			sm.dispatchNode(ctx, instance, nodeID)
+		}
+
+		// If we skipped nodes, loop again to propogate skips to their children
+		if len(nodesToSkip) == 0 {
+			break
+		}
+	}
+}
+
+// checkNodeReadiness determines if a node is ready to run, should be skipped, or is still waiting.
+func (sm *Manager) checkNodeReadiness(instance *models.WorkflowInstance, nodeID string) (ready bool, skip bool, reason string) {
+	nodeDef := instance.Definition.Nodes[nodeID]
+
+	for _, prevNodeID := range nodeDef.PrevNodes {
+		prevNode, ok := instance.Nodes[prevNodeID]
+		if !ok {
+			continue
+		}
+
+		// 1. Check if predecessor is done
+		if prevNode.Status != models.NodeStatusCompleted && prevNode.Status != models.NodeStatusSkipped {
+			return false, false, "" // Still waiting
+		}
+
+		// 2. Check for Skip Propagation
+		if prevNode.Status == models.NodeStatusSkipped {
+			return false, true, "upstream node skipped"
+		}
+
+		// 3. Check Conditional Branching (n8n style)
+		if prevNode.Status == models.NodeStatusCompleted && prevNode.Output != nil {
+			allowed, branchReason := sm.checkBranchCondition(nodeDef, prevNodeID, prevNode.Output)
+			if !allowed {
+				return false, true, branchReason
 			}
 		}
 	}
 
-	instance.Mu.Unlock()
+	// All predecessors done and satisfied
+	return true, false, ""
+}
 
-	// Dispatch ready nodes
-	for _, nodeID := range readyNodes {
-		sm.dispatchNode(ctx, instance, nodeID)
+// checkBranchCondition checks if a specific connection from a completed predecessor allows execution.
+func (sm *Manager) checkBranchCondition(nodeDef *models.NodeRuntime, prevNodeID string, prevOutput interface{}) (allowed bool, reason string) {
+	outputMap, ok := prevOutput.(map[string]interface{})
+	if !ok {
+		return true, ""
 	}
+
+	branch, hasBranch := outputMap["_branch"]
+	if !hasBranch {
+		return true, ""
+	}
+
+	// Find connections from the prevNode
+	for _, sourceStr := range nodeDef.Connections {
+		parts := strings.Split(sourceStr, ":")
+		sourceNodeID := parts[0]
+
+		if sourceNodeID == prevNodeID && len(parts) > 1 {
+			handleID := parts[len(parts)-1]
+			branchName := fmt.Sprintf("%v", branch)
+
+			// If handle (e.g. "true") does not match branch taken, disallow
+			if (handleID == "true" || handleID == "false") && handleID != branchName {
+				return false, fmt.Sprintf("condition branch '%s' not taken (was '%s')", handleID, branchName)
+			}
+		}
+	}
+
+	return true, ""
 }
 
 // dispatchNode sends a node to the executor
@@ -303,17 +401,28 @@ func (sm *Manager) dispatchNode(ctx context.Context, instance *models.WorkflowIn
 		resolvedInputs[k] = v
 	}
 
-	// Resolve connections from upstream nodes
+	// Resolve connections from upstream nodes (n8n style - pass entire output)
 	for param, source := range nodeDef.Connections {
-		parts := strings.SplitN(source, ".", 2)
-		if len(parts) == 2 {
-			sourceNodeID := parts[0]
-			outputKey := parts[1]
-			if output, ok := instance.DataStore[sourceNodeID]; ok {
-				if outputMap, ok := output.(map[string]interface{}); ok {
-					resolvedInputs[param] = outputMap[outputKey]
-				}
+		// Detect control flow connections (true/false branches mapped to keys of the same name)
+		// We skip mapping these to data inputs to avoid polluting the input object,
+		// as they are primarily for establishing the dependency/condition.
+		if idx := strings.LastIndex(source, ":"); idx != -1 {
+			handle := source[idx+1:]
+			if (handle == "true" || handle == "false") && param == handle {
+				continue
 			}
+		}
+
+		// Remove handle suffix if present (e.g. "NodeID:Handle" -> "NodeID")
+		// We expect :Handle to be at the end.
+		sourceStr := source
+		if idx := strings.LastIndex(source, ":"); idx != -1 {
+			sourceStr = source[:idx]
+		}
+
+		// No dot notation support - pass entire output (n8n style)
+		if output, ok := instance.DataStore[sourceStr]; ok {
+			resolvedInputs[param] = output
 		}
 	}
 
@@ -342,9 +451,10 @@ func (sm *Manager) dispatchNode(ctx context.Context, instance *models.WorkflowIn
 	// Execute asynchronously
 	go func() {
 		if sm.execCoordinator != nil {
-			sm.execCoordinator.ExecuteNode(ctx, request, sm)
+			sm.execCoordinator.ExecuteNode(ctx, request)
 		}
 	}()
+
 }
 
 // GetInstance retrieves an instance by ID.

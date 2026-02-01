@@ -239,7 +239,7 @@ func (h *APIHandler) TriggerWorkflow(w http.ResponseWriter, r *http.Request) {
 	userID := fmt.Sprintf("%d", claims.UserID)
 
 	// Create and start the workflow instance
-	instance, err := h.StateManager.CreateWorkflowInstance(r.Context(), workflowID, userID, req.InitialContext)
+	instance, err := h.StateManager.CreateAndStartWorkflowInstance(r.Context(), workflowID, userID, req.InitialContext)
 	if err != nil {
 		if err.Error() == fmt.Sprintf("failed to get internal workflow definition '%s': workflow with ID '%s' not found in database", workflowID, workflowID) ||
 			err.Error() == fmt.Sprintf("workflow with ID '%s' not found in database", workflowID) {

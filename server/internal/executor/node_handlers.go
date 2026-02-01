@@ -16,8 +16,10 @@ import (
 	"github.com/oliveagle/jsonpath"
 )
 
-// handleHTTPNode executes an HTTP request node.
-func (ec *Manager) handleHTTPNode(ctx context.Context, req *models.NodeExecutionRequest) (interface{}, error, models.NodeInstanceStatus) {
+// HTTPNodeHandler executes an HTTP request node.
+type HTTPNodeHandler struct{}
+
+func (h *HTTPNodeHandler) Execute(ctx context.Context, req *models.NodeExecutionRequest) (interface{}, error, models.NodeInstanceStatus) {
 	// Extract config
 	url, _ := req.Config["url"].(string)
 	method, _ := req.Config["method"].(string)
@@ -98,8 +100,10 @@ func (ec *Manager) handleHTTPNode(ctx context.Context, req *models.NodeExecution
 	return output, nil, models.NodeStatusCompleted
 }
 
-// handleTransformNode executes a transformation node using JSONPath.
-func (ec *Manager) handleTransformNode(_ context.Context, req *models.NodeExecutionRequest) (interface{}, error, models.NodeInstanceStatus) {
+// TransformNodeHandler executes a transformation node using JSONPath.
+type TransformNodeHandler struct{}
+
+func (h *TransformNodeHandler) Execute(_ context.Context, req *models.NodeExecutionRequest) (interface{}, error, models.NodeInstanceStatus) {
 	expression, _ := req.Config["expression"].(string)
 	outputKey, _ := req.Config["output_key"].(string)
 	if outputKey == "" {
@@ -135,18 +139,23 @@ func (ec *Manager) handleTransformNode(_ context.Context, req *models.NodeExecut
 	}, nil, models.NodeStatusCompleted
 }
 
-// handleConditionalNode executes a conditional node by evaluating a Python expression.
-func (ec *Manager) handleConditionalNode(ctx context.Context, req *models.NodeExecutionRequest) (interface{}, error, models.NodeInstanceStatus) {
+// ConditionalNodeHandler executes a conditional node by evaluating a Python expression.
+type ConditionalNodeHandler struct {
+	Executor *PythonExecutor
+}
+
+func (h *ConditionalNodeHandler) Execute(ctx context.Context, req *models.NodeExecutionRequest) (interface{}, error, models.NodeInstanceStatus) {
 	condition, _ := req.Config["condition"].(string)
 	if condition == "" {
 		return nil, fmt.Errorf("condition is empty"), models.NodeStatusFailed
 	}
 
-	// Construct a python execution request
-	pythonCode := fmt.Sprintf(`
-def evaluate_condition(inputs):
-    return %s
-`, condition)
+	if h.Executor == nil {
+		return nil, fmt.Errorf("python executor not initialized for condition handler"), models.NodeStatusFailed
+	}
+
+	// 1. Prepare Python execution request
+	pythonCode := wrapConditionInFunction(condition)
 
 	evalReq := *req
 	evalReq.NodeID = req.NodeID + "_eval"
@@ -154,31 +163,60 @@ def evaluate_condition(inputs):
 	evalReq.PythonCode = pythonCode
 	evalReq.FunctionName = "evaluate_condition"
 
-	// Execute using direct executor
-	output, err, status := ec.directExecutor.ExecuteDirectly(ctx, &evalReq)
+	// 2. Execute using worker pool
+	output, err, status := h.Executor.ExecuteWithWorkerPool(ctx, &evalReq)
 	if err != nil {
 		return nil, fmt.Errorf("condition evaluation failed: %w", err), status
 	}
 
-	// Output should be checkable as boolean
-	boolResult := false
-	if val, ok := output.(bool); ok {
-		boolResult = val
-	} else {
-		// Try to parse string/int
-		s := fmt.Sprint(output)
-		if s == "True" || s == "true" || s == "1" {
-			boolResult = true
+	// 3. Parse result
+	boolResult := parseBooleanResult(output)
+
+	// 4. Construct Output (n8n-style pass-through)
+	branchName := "false"
+	if boolResult {
+		branchName = "true"
+	}
+
+	result := map[string]interface{}{
+		"_branch":           branchName,
+		"_condition_result": boolResult,
+	}
+
+	// Pass through all original inputs
+	if req.ResolvedInputs != nil {
+		for k, v := range req.ResolvedInputs {
+			result[k] = v
 		}
 	}
 
-	return map[string]interface{}{
-		"result": boolResult,
-	}, nil, models.NodeStatusCompleted
+	return result, nil, models.NodeStatusCompleted
 }
 
-// handleDelayNode executes a delay node.
-func (ec *Manager) handleDelayNode(ctx context.Context, req *models.NodeExecutionRequest) (interface{}, error, models.NodeInstanceStatus) {
+// wrapConditionInFunction wraps a condition expression in a Python function.
+func wrapConditionInFunction(condition string) string {
+	return fmt.Sprintf(`
+def evaluate_condition(inputs):
+    return %s
+`, condition)
+}
+
+// parseBooleanResult attempts to interpret various types as a boolean.
+func parseBooleanResult(output interface{}) bool {
+	if val, ok := output.(bool); ok {
+		return val
+	}
+
+	// Handle string/number representations
+	s := fmt.Sprint(output)
+	s = strings.ToLower(strings.TrimSpace(s))
+	return s == "true" || s == "1" || s == "yes" || s == "on"
+}
+
+// DelayNodeHandler executes a delay node.
+type DelayNodeHandler struct{}
+
+func (h *DelayNodeHandler) Execute(ctx context.Context, req *models.NodeExecutionRequest) (interface{}, error, models.NodeInstanceStatus) {
 	durationMs := 1000 // Default 1 second
 	if d, ok := req.Config["duration_ms"]; ok {
 		if dv, ok := d.(float64); ok {
@@ -192,4 +230,16 @@ func (ec *Manager) handleDelayNode(ctx context.Context, req *models.NodeExecutio
 	case <-ctx.Done():
 		return nil, ctx.Err(), models.NodeStatusTimeout
 	}
+}
+
+// PythonNodeHandler executes a Python node.
+type PythonNodeHandler struct {
+	Executor *PythonExecutor
+}
+
+func (h *PythonNodeHandler) Execute(ctx context.Context, req *models.NodeExecutionRequest) (interface{}, error, models.NodeInstanceStatus) {
+	if h.Executor == nil {
+		return nil, fmt.Errorf("python executor not initialized"), models.NodeStatusFailed
+	}
+	return h.Executor.ExecuteWithWorkerPool(ctx, req)
 }
