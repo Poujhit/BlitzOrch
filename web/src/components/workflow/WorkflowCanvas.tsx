@@ -189,13 +189,22 @@ function nodesToWorkflow(
     edges
       .filter(e => e.target === node.id)
       .forEach(e => {
-        // Use label as input key, default to source ID if missing
-        const baseKey = typeof e.label === 'string' ? e.label : e.source;
-        // Track how many times we've seen this label
+        // Use label as input key, default to 'input' if missing
+        const baseKey = typeof e.label === 'string' && e.label !== '' ? e.label : 'input';
+
+        // Track how many times we've seen this label (to prevent overwrite)
         labelCounts[baseKey] = (labelCounts[baseKey] || 0) + 1;
         // Generate unique key for duplicates
         const key = labelCounts[baseKey] > 1 ? `${baseKey}_${labelCounts[baseKey]}` : baseKey;
-        connections[key] = e.source;
+
+        // Include source handle in the value if present (e.g. "node1:true")
+        // This is crucial for Conditional Nodes to distinguish branches
+        let sourceValue = e.source;
+        if (e.sourceHandle) {
+          sourceValue = `${e.source}:${e.sourceHandle}`;
+        }
+
+        connections[key] = sourceValue;
       });
 
     // Build next_nodes from outgoing edges
@@ -253,6 +262,8 @@ export default function WorkflowCanvas({
   const [edges, setEdges, onEdgesChange] = useEdgesState(initialData.edges);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [showCodeEditor, setShowCodeEditor] = useState(false);
+  const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
+  const [editingEdgeLabel, setEditingEdgeLabel] = useState<string>('');
   const reactFlowWrapper = useRef<HTMLDivElement>(null);
 
   // Implement actions using ref to access latest nodes
@@ -285,21 +296,77 @@ export default function WorkflowCanvas({
 
   const onConnect = useCallback(
     (params: Connection) => {
+      // Find the source node to determine connection label defaults
+      const sourceNode = nodes.find(n => n.id === params.source);
+      const sourceNodeType = (sourceNode?.data as TaskNodeData)?.node_type?.toLowerCase();
+
+      // Generate appropriate label based on source node type
+      let label = 'input';
+      let edgeColor = 'hsl(var(--info))';
+
+      if (sourceNodeType === 'conditional') {
+        // For conditional nodes, check existing edges to suggest true/false
+        const existingLabels = edges
+          .filter(e => e.source === params.source)
+          .map(e => e.label);
+
+        if (!existingLabels.includes('true')) {
+          label = 'true';
+          edgeColor = 'hsl(var(--success))'; // Green for true
+        } else if (!existingLabels.includes('false')) {
+          label = 'false';
+          edgeColor = 'hsl(var(--destructive))'; // Red for false
+        } else {
+          label = 'output';
+        }
+      } else {
+        // For other nodes, use generic input naming
+        const existingLabels = edges
+          .filter(e => e.target === params.target)
+          .map(e => e.label);
+
+        if (existingLabels.includes('input')) {
+          let counter = 2;
+          while (existingLabels.includes(`input_${counter}`)) counter++;
+          label = `input_${counter}`;
+        }
+      }
+
       setEdges((eds) =>
         addEdge(
           {
             ...params,
             markerEnd: { type: MarkerType.ArrowClosed },
             animated: true,
-            style: { stroke: 'hsl(var(--info))' },
-            label: 'input', // Default label for manual connections
+            style: { stroke: edgeColor },
+            label,
           },
           eds
         )
       );
     },
-    [setEdges]
+    [setEdges, edges, nodes]
   );
+
+  // Handle edge click to edit label
+  const onEdgeClick = useCallback((_event: React.MouseEvent, edge: Edge) => {
+    setSelectedEdgeId(edge.id);
+    setEditingEdgeLabel(typeof edge.label === 'string' ? edge.label : '');
+  }, []);
+
+  // Update edge label
+  const updateEdgeLabel = useCallback((newLabel: string) => {
+    if (!selectedEdgeId || !newLabel.trim()) return;
+    setEdges((eds) =>
+      eds.map((e) =>
+        e.id === selectedEdgeId
+          ? { ...e, label: newLabel.trim() }
+          : e
+      )
+    );
+    setSelectedEdgeId(null);
+    setEditingEdgeLabel('');
+  }, [selectedEdgeId, setEdges]);
 
   const addNodeByType = useCallback((type: string) => {
     const typeInfo = nodeTypes.find(t => t.type === type);
@@ -316,35 +383,13 @@ export default function WorkflowCanvas({
       });
     }
 
-    // Generate code for Python nodes
-    let pythonCode = '';
-    let functionName = '';
+    // Only generate code and function name for Python nodes
+    let pythonCode: string | undefined;
+    let functionName: string | undefined;
 
-    // Preserve legacy code generation for now to ensure compatibility
-    switch (type) {
-      case 'python':
-        functionName = `process_${nodeNum}`;
-        pythonCode = `def ${functionName}(inputs):\n    # Your code here\n    return {"result": inputs}`;
-        break;
-      case 'http':
-        functionName = `http_request_${nodeNum}`;
-        pythonCode = `def ${functionName}(inputs, config):\n    import requests\n    url = config.get('url', 'https://api.example.com')\n    resp = requests.get(url)\n    return {"status": resp.status_code, "body": resp.json()}`;
-        break;
-      case 'transform':
-        functionName = `transform_${nodeNum}`;
-        pythonCode = `def ${functionName}(inputs):\n    data = inputs.get('data', {})\n    return {"transformed": data}`;
-        break;
-      case 'conditional':
-        functionName = `check_${nodeNum}`;
-        pythonCode = `def ${functionName}(inputs):\n    val = inputs.get('value', False)\n    return {"result": val}`;
-        break;
-      case 'delay':
-        functionName = `wait_${nodeNum}`;
-        pythonCode = `def ${functionName}(inputs, config):\n    import time\n    ms = config.get('duration_ms', 1000)\n    time.sleep(ms / 1000)\n    return {"waited": ms}`;
-        break;
-      default:
-        functionName = `node_${nodeNum}`;
-        pythonCode = `def ${functionName}(inputs):\n    return inputs`;
+    if (type === 'python') {
+      functionName = `process_${nodeNum}`;
+      pythonCode = `def ${functionName}(inputs):\n    # Your code here\n    return {"result": inputs}`;
     }
 
     const nodeData: TaskNodeData = {
@@ -352,7 +397,7 @@ export default function WorkflowCanvas({
       node_type: type,
       function_name: functionName,
       python_code: pythonCode,
-      config: defaultConfig, // Use spec defaults
+      config: defaultConfig,
       status: 'idle',
       nodeTypeInfo: typeInfo,
       onDelete: (id) => actionsRef.current.onDelete(id),
@@ -433,6 +478,15 @@ export default function WorkflowCanvas({
     onSave?.(updatedWorkflow);
   };
 
+  // Delete selected edge
+  const deleteSelectedEdge = useCallback(() => {
+    if (!selectedEdgeId) return;
+    setEdges((eds) => eds.filter((e) => e.id !== selectedEdgeId));
+    setSelectedEdgeId(null);
+    setEditingEdgeLabel('');
+    toast.success('Connection deleted');
+  }, [selectedEdgeId, setEdges]);
+
   return (
     <div className="relative w-full h-full" ref={reactFlowWrapper}>
       <ReactFlow
@@ -441,6 +495,11 @@ export default function WorkflowCanvas({
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
         onConnect={onConnect}
+        onNodeClick={(_event, node) => {
+          setSelectedNodeId(node.id);
+          setShowCodeEditor(true);
+        }}
+        onEdgeClick={onEdgeClick}
         nodeTypes={reactFlowNodeTypes}
         fitView
         proOptions={{ hideAttribution: true }}
@@ -545,6 +604,56 @@ export default function WorkflowCanvas({
             }
           }}
         />
+      )}
+
+      {/* Edge Label Editor Modal */}
+      {selectedEdgeId && (
+        <div className="absolute inset-0 bg-black/50 flex items-center justify-center z-50">
+          <div className="bg-card border border-border rounded-xl p-4 shadow-2xl min-w-[300px]">
+            <h3 className="text-sm font-semibold text-foreground mb-3">Edit Connection Key</h3>
+            <p className="text-xs text-muted-foreground mb-3">
+              This key is used to access data in the target node: <code className="bg-muted px-1 rounded">inputs['{editingEdgeLabel}']</code>
+            </p>
+            <input
+              type="text"
+              value={editingEdgeLabel}
+              onChange={(e) => setEditingEdgeLabel(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') updateEdgeLabel(editingEdgeLabel);
+                if (e.key === 'Escape') {
+                  setSelectedEdgeId(null);
+                  setEditingEdgeLabel('');
+                }
+              }}
+              autoFocus
+              className="w-full px-3 py-2 bg-input border border-border rounded-lg text-sm text-foreground mb-3 focus:ring-2 focus:ring-primary/50 focus:border-primary"
+              placeholder="e.g., user_data, products, response"
+            />
+            <div className="flex gap-2">
+              <button
+                onClick={() => updateEdgeLabel(editingEdgeLabel)}
+                className="flex-1 px-3 py-2 bg-primary text-primary-foreground rounded-lg text-sm font-medium hover:bg-primary/90"
+              >
+                Save
+              </button>
+              <button
+                onClick={deleteSelectedEdge}
+                className="px-3 py-2 bg-destructive text-destructive-foreground rounded-lg text-sm font-medium hover:bg-destructive/90"
+              >
+                Delete
+              </button>
+              <button
+                onClick={() => {
+                  setSelectedEdgeId(null);
+                  setEditingEdgeLabel('');
+                }}
+                className="px-3 py-2 bg-muted text-muted-foreground rounded-lg text-sm font-medium hover:bg-muted/80"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

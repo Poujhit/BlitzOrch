@@ -141,6 +141,17 @@ export interface HealthResponse {
 }
 
 // Node Types API
+export interface ConfigField {
+  type: 'string' | 'number' | 'boolean' | 'select' | 'json';
+  label: string;
+  description?: string;
+  required: boolean;
+  default?: unknown;
+  options?: string[];  // For "select" type
+  // Legacy field name (some backends use 'title' instead of 'label')
+  title?: string;
+}
+
 export interface NodeTypeInfo {
   type: string;
   name: string;
@@ -148,7 +159,7 @@ export interface NodeTypeInfo {
   category: string;
   icon: string;
   color: string;
-  config_spec?: Record<string, any>;
+  config_spec?: Record<string, ConfigField>;
   input_schema?: Record<string, unknown>;
   output_schema?: Record<string, unknown>;
 }
