@@ -22,6 +22,8 @@ A modern React TypeScript dashboard for the BlitzOrch workflow orchestrator. Thi
 - **View Workflows**: Browse and search through existing workflows
 - **Workflow Details**: Detailed view of workflow definitions and tasks
 - **Trigger Execution**: Start workflow instances with custom parameters
+- **Static Inputs**: Configure hardcoded inputs directly in the UI
+- **Schema Discovery**: Instantly test nodes and discover output schemas (Speedrun)
 
 ### Instance Monitoring
 
@@ -34,7 +36,7 @@ A modern React TypeScript dashboard for the BlitzOrch workflow orchestrator. Thi
 
 - **Python Packages**: Manage system-wide Python dependencies
 - **Private PyPI**: Support for private package repositories
-- **Automatic Restart**: Seamless PEP server restart after dependency updates
+- **Automatic Restart**: Seamless Worker pool reload after dependency updates
 
 ## 🛠️ Tech Stack
 
@@ -166,8 +168,12 @@ The dashboard integrates with all BlitzOrch orchestrator endpoints:
 
 - `POST /workflows` - Create workflow
 - `GET /workflows/{id}` - Get workflow details
+- `PUT /workflows/{id}` - Update workflow
+- `DELETE /workflows/{id}` - Delete workflow
 - `POST /workflows/{id}/trigger` - Trigger workflow execution
 - `GET /instances/{id}/status` - Get instance status
+- `GET /nodes/types` - Get available node types
+- `POST /nodes/speedrun` - Execute node for schema discovery
 - `POST /api/dependencies` - Update dependencies
 
 ## 🎨 Design System

@@ -4,8 +4,9 @@ import { useMutation, useQuery, useQueryClient } from 'react-query';
 import { toast } from 'react-hot-toast';
 import { ArrowLeft } from 'lucide-react';
 import { WorkflowCanvas } from '@/components/workflow';
+import { ExecutionResultModal } from '@/components/workflow/ExecutionResultModal';
 import apiClient from '@/lib/api';
-import type { WorkflowDefinition } from '@/types/api';
+import type { WorkflowDefinition, ExecuteWorkflowResponse } from '@/types/api';
 
 const newWorkflowTemplate: WorkflowDefinition = {
   workflow_id: '',
@@ -26,6 +27,9 @@ export default function WorkflowCanvasPage() {
     name: workflowId ? '' : 'New Workflow',
     description: '',
   }));
+
+  const [executionResult, setExecutionResult] = useState<ExecuteWorkflowResponse | null>(null);
+  const [showResultModal, setShowResultModal] = useState(false);
 
   // Fetch node types
   const { data: nodeTypesData } = useQuery(
@@ -82,6 +86,8 @@ export default function WorkflowCanvasPage() {
     {
       onSuccess: (data) => {
         toast.success(`Workflow executed! Status: ${data.status}`);
+        setExecutionResult(data);
+        setShowResultModal(true);
       },
       onError: (error: any) => {
         toast.error(error.response?.data?.message || 'Failed to run workflow');
@@ -177,6 +183,13 @@ export default function WorkflowCanvasPage() {
           />
         )}
       </main>
+
+      {showResultModal && executionResult && (
+        <ExecutionResultModal
+          result={executionResult}
+          onClose={() => setShowResultModal(false)}
+        />
+      )}
     </div>
   );
 }
