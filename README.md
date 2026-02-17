@@ -9,7 +9,8 @@ BlitzOrch consists of several core components working together to provide a comp
 ```
 ┌─────────────────┐    ┌─────────────────┐    ┌─────────────────┐
 │   HTTP API      │    │  Orchestrator   │    │ Python Execution│
-│   (REST/JWT)    │◄──►│    Server       │◄──►│ Plane (PEP)     │
+│   (REST/JWT)    │◄──►│    Server       │◄──►│ Engine /        │
+│                 │    │                 │    │ Worker Pool     │
 │                 │    │                 │    │                 │
 └─────────────────┘    └─────────────────┘    └─────────────────┘
                               │
@@ -26,12 +27,20 @@ BlitzOrch consists of several core components working together to provide a comp
 ### ✨ Core Capabilities
 
 - **Synchronous Workflow Execution** - Get complete results when workflows finish - with minimal overhead it is extremely fast
+- **Integrated Execution Model** - High-performance local Worker Pool for Python tasks
 - **Python Task Execution** - Secure, isolated Python code execution
 - **Data Dependencies** - Tasks can depend on outputs from previous tasks
 - **Real-time Logging** - Comprehensive execution logs and debugging
 - **Dependency Management** - Automatic Python package installation and management
 - **Authentication & Authorization** - JWT-based user authentication
 - **RESTful API** - Complete HTTP API for all operations
+
+### ✨ New Node Types
+- **HTTP Node** - Make HTTP requests directly from workflows
+- **Transform Node** - JSONPath data transformations
+- **Conditional Node** - Branching logic using Python expressions
+- **Delay Node** - Execution pauses for timing control
+- **Speedrun / Schema Discovery** - Test nodes instantly to discover output schemas
 
 ### 🔒 Security Features
 
@@ -45,7 +54,7 @@ BlitzOrch consists of several core components working together to provide a comp
 
 - **Execution Logs** - Complete stdout/stderr capture from Python tasks
 - **Status Tracking** - Real-time workflow and task status monitoring
-- **PEP Health Monitoring** - Real-time Python Execution Plane connectivity and status checks
+- **Executor Health Monitoring** - Real-time worker pool status checks
 - **Error Handling** - Detailed error messages and stack traces
 - **Historical Logs** - Complete execution history with timestamps
 - **Dashboard Monitoring** - Web-based dashboard with system health overview
@@ -171,9 +180,9 @@ The main Go-based server that coordinates all operations:
 - **GORM** for database operations
 - **SQLite** for data persistence
 - **JWT** for authentication
-- **gRPC** for PEP communication
+- **Worker Pool** for Python execution
 
-### 2. Python Execution Plane (PEP) (`python_execution_plane/`)
+### 2. Python Execution Engine (`internal/executor/`)
 
 Secure Python code execution environment:
 
@@ -188,7 +197,6 @@ Secure Python code execution environment:
 **Technology Stack:**
 
 - **Python** with asyncio
-- **gRPC** for communication
 - **subprocess** for task isolation
 - **requests** for dependency fetching
 
@@ -218,16 +226,15 @@ Handles workflow definitions and persistence:
 
 ### 5. Execution Coordinator (`internal/core/execution_coordinator/`)
 
-Coordinates task execution between State Manager and PEP:
+Coordinates task execution between State Manager and Worker Pool:
 
 **Features:**
 
 - Worker pool management
-- gRPC communication with PEP
 - Task status tracking
 - Error handling and retries
 - Load balancing
-- **PEP Health Monitoring** - Real-time connectivity and status checks
+- **Executor Monitoring** - Real-time worker status checks
 
 ### 6. Dependency Manager (`internal/core/dependency_manager/`)
 
@@ -236,7 +243,7 @@ Manages Python package dependencies:
 **Features:**
 
 - System-wide dependency tracking
-- PEP server restart automation
+- Worker pool reload automation
 - Private PyPI authentication
 - Concurrent installation safety
 - Database persistence
@@ -313,6 +320,34 @@ Content-Type: application/json
 
 ```http
 GET /workflows/{workflow_id}
+Authorization: Bearer <jwt_token>
+#### Get Workflow
+
+```http
+GET /workflows/{workflow_id}
+Authorization: Bearer <jwt_token>
+```
+
+#### Update Workflow
+
+```http
+PUT /workflows/{workflow_id}
+Authorization: Bearer <jwt_token>
+Content-Type: application/json
+
+{
+  "definition": {
+    "workflow_id": "data-pipeline",
+    "name": "Updated Pipeline",
+    ...
+  }
+}
+```
+
+#### Delete Workflow
+
+```http
+DELETE /workflows/{workflow_id}
 Authorization: Bearer <jwt_token>
 ```
 
@@ -403,12 +438,51 @@ GET /instances/{instance_id}/status
 Authorization: Bearer <jwt_token>
 ```
 
-### System Health Monitoring
+### Node Operations
 
-#### Check Python Execution Plane Status
+#### Get Node Types
 
 ```http
-GET /pep/status
+GET /nodes/types
+Authorization: Bearer <jwt_token>
+```
+
+#### Speedrun (Schema Discovery)
+
+Execute a node logic in isolation to discover its output schema.
+
+```http
+POST /nodes/speedrun
+Authorization: Bearer <jwt_token>
+Content-Type: application/json
+
+{
+    "node_type": "python",
+    "python_code": "def main(inputs):\n    return {'result': inputs['val'] * 2}",
+    "test_inputs": {"val": 10}
+}
+```
+
+### Debug & Monitoring
+
+#### Get Worker Pool Status
+
+```http
+GET /debug/workers
+```
+
+#### Test Worker Pool Connectivity
+
+```http
+POST /debug/workers/test
+```
+
+### System Health Monitoring
+
+#### Check Executor Status
+
+```http
+GET /executor/status
 ```
 
 **Response:**
@@ -416,26 +490,20 @@ GET /pep/status
 ```json
 {
   "status": "online",
-  "online": true,
-  "message": "Python Execution Plane is online and responsive"
-}
-```
-
-**Response (when offline):**
-
-```json
-{
-  "status": "offline",
-  "online": false,
-  "message": "Python Execution Plane is offline: PEP unavailable: connection refused"
+  "healthy": true,
+  "message": "Direct Python execution mode",
+  "worker_pool": {
+      "enabled": true,
+      "stats": {...}
+  }
 }
 ```
 
 **Features:**
 
-- Real-time connectivity checks to Python Execution Plane
-- Automatic status monitoring every 30 seconds in the dashboard
-- Detailed error messages when PEP is unreachable
+- Real-time status monitoring
+- Automatic status monitoring in the dashboard
+- Detailed error messages when workers are unhealthy
 - Integration with dashboard health monitoring
 
 ## 🚦 Getting Started
@@ -466,9 +534,8 @@ go mod download
 3. **Install Python dependencies:**
 
 ```bash
-cd python_execution_plane
-pip install -r requirements.txt
-cd ..
+# Dependencies are managed automatically, but you can install base requirements
+pip install requests pandas
 ```
 
 4. **Install frontend dependencies:**
@@ -502,7 +569,7 @@ npm run dev
 
 The dashboard will be available at `http://localhost:3000` with features including:
 
-- System health monitoring with Python Execution Plane status
+- System health monitoring with Executor status
 - Real-time status updates every 30 seconds
 - Workflow management interface
 - Dependency management
@@ -574,35 +641,24 @@ curl -X POST "http://localhost:8080/workflows/hello-world/trigger" \
 - `HTTP_PORT` - Server port (default: 8080)
 - `DB_PATH` - SQLite database path (default: ./workflows.db)
 - `JWT_SECRET` - JWT signing secret (required)
-- `PEP_GRPC_ADDR` - PEP gRPC address (default: localhost:50051)
 
-#### Python Execution Plane
+#### Python Executor
 
-- `PEP_LISTEN_ADDR` - gRPC listen address (default: unix:///tmp/orchestrator_pep.sock)
-- `PEP_MAX_WORKERS_SUBPROCESS` - Max concurrent tasks (default: 4)
-- `PEP_ALLOWED_BASE_IO_PATH` - Base path for task I/O (default: ./pep_io_tasks)
-- `PEP_DEFAULT_EXECUTION_TIMEOUT_SECONDS` - Task timeout (default: 300)
-- `INSTALL_DEPENDENCIES` - Auto-install dependencies (default: false)
-- `ORCHESTRATOR_DEPS_ENDPOINT` - Dependency fetch URL
+- `PYTHON_INTERPRETER` - Path to python executable (default: python3)
+- `ALLOWED_BASE_IO_PATH` - Base path for task I/O (default: ./executor_io_tasks)
+- `EXECUTION_TIMEOUT_SECONDS` - Task timeout (default: 300)
 
 ### Development Setup
 
-#### Running Components Separately
+#### Running Components
 
-**Terminal 1 - PEP Server:**
-
-```bash
-cd python_execution_plane
-python pep_server.py
-```
-
-**Terminal 2 - Orchestrator:**
+**Terminal 1 - Orchestrator:**
 
 ```bash
 go run ./cmd/orchestrator-server
 ```
 
-**Terminal 3 - Frontend Dashboard (optional):**
+**Terminal 2 - Frontend Dashboard (optional):**
 
 ```bash
 cd frontend
@@ -611,7 +667,7 @@ npm run dev
 
 This setup allows you to see detailed logs from all components and provides:
 
-- Real-time Python Execution Plane status monitoring
+- Real-time Executor status monitoring
 - Interactive web dashboard at `http://localhost:3000`
 - Hot reload for frontend development
 - Comprehensive system health monitoring
@@ -676,7 +732,7 @@ setup → fetch_data ┌─ clean_data → analyze
 The system provides comprehensive logging at multiple levels:
 
 1. **Orchestrator Logs** - HTTP requests, task coordination
-2. **PEP Logs** - Python execution, dependency installation
+2. **Executor Logs** - Python execution, dependency installation
 3. **Task Logs** - Your Python code's stdout/stderr
 
 ### Common Issues
@@ -685,11 +741,11 @@ The system provides comprehensive logging at multiple levels:
 
 - Your Python function isn't returning properly
 - Add print statements to debug your code
-- Check the task logs in PEP output
+- Check the task logs in Executor output
 
 #### "Workflow execution timed out"
 
-- Increase timeout in PEP configuration
+- Increase timeout in configuration
 - Check for infinite loops in your code
 - Optimize your Python functions
 
@@ -699,13 +755,12 @@ The system provides comprehensive logging at multiple levels:
 - Check private PyPI credentials
 - Ensure network connectivity
 
-#### "Python Execution Plane is offline"
+#### "Worker Pool Issues"
 
-- Check that PEP server is running (`python python_execution_plane/pep_server.py`)
-- Verify gRPC connection settings (default: `localhost:50051`)
-- Check network connectivity between orchestrator and PEP
-- Use `/pep/status` endpoint or dashboard to monitor PEP health
-- Review PEP server logs for connection errors
+- Check that python is installed and accessible
+- Check `logs/worker.log` for execution errors
+- Use `/debug/workers` endpoint to check pool status
+- Review executor logs for startup errors
 
 ### Monitoring System Health
 
@@ -714,7 +769,7 @@ The system provides comprehensive logging at multiple levels:
 The web dashboard provides real-time monitoring including:
 
 - **System Health** - Overall orchestrator status
-- **Python Execution Plane** - Real-time PEP connectivity (updates every 30 seconds)
+- **Executor Status** - Real-time worker pool status
 - **API Status** - Backend connectivity status
 - **Visual Indicators** - Color-coded status with detailed messages
 
@@ -726,8 +781,8 @@ Use the following endpoints for programmatic monitoring:
 # Check orchestrator health
 curl http://localhost:8000/health
 
-# Check Python Execution Plane status
-curl http://localhost:8000/pep/status
+# Check Executor status
+curl http://localhost:8000/executor/status
 ```
 
 ### Debug Mode
@@ -735,7 +790,7 @@ curl http://localhost:8000/pep/status
 Enable verbose logging by setting:
 
 ```bash
-export PEP_LOG_LEVEL=DEBUG
+export LOG_LEVEL=DEBUG
 ```
 
 ## 🤝 Contributing
