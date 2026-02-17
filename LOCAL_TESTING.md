@@ -53,7 +53,7 @@ docker run -d \
 docker run -d \
   -p 8000:8000 \
   -p 3000:3000 \
-  -e PEP_LOG_LEVEL=DEBUG \
+  -e LOG_LEVEL=DEBUG \
   -e SQLITE_DB_PATH=/app/data/workflows.db \
   -e HTTP_PORT=8000 \
   --name blitzorch-test \
@@ -85,8 +85,8 @@ curl http://localhost:8000/health
 # Test the frontend
 curl http://localhost:3000
 
-# Test PEP status
-curl http://localhost:8000/pep/status
+# Test Executor status
+curl http://localhost:8000/executor/status
 ```
 
 ### Test Dynamic API URLs
@@ -129,6 +129,16 @@ curl -X POST http://localhost:8000/auth/login \
 # List workflows (requires auth token)
 curl -X GET http://localhost:8000/workflows \
   -H "Authorization: Bearer YOUR_TOKEN_HERE"
+
+# Create a speedrun (schema discovery)
+curl -X POST http://localhost:8000/nodes/speedrun \
+  -H "Authorization: Bearer YOUR_TOKEN_HERE" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "node_type": "python",
+    "python_code": "def main(inputs):\n    return {\"msg\": \"hello\"}",
+    "test_inputs": {}
+  }'
 ```
 
 ### Test Frontend in Browser
@@ -187,33 +197,18 @@ docker exec blitzorch-test cat /var/log/nginx/error.log
 docker exec blitzorch-test nginx -s reload
 ```
 
-#### Supervisor (PEP Management)
-
-```bash
-# Check supervisor status
-docker exec blitzorch-test supervisorctl status
-
-# View supervisor config
-docker exec blitzorch-test cat /app/supervisord.conf
-
-# Restart PEP server
-docker exec blitzorch-test supervisorctl restart pep-server
-
-# View supervisor logs
-docker exec blitzorch-test cat /app/logs/supervisord.log
+# Restart Go process (if needed)
+docker exec blitzorch-test pkill orchestrator
 ```
 
-#### Python Execution Plane
+#### Python Worker Pool
 
 ```bash
-# View PEP logs
-docker exec blitzorch-test cat /app/logs/pep_server.log
+# View Executor logs
+docker exec blitzorch-test cat /app/logs/executor.log
 
-# Check if PEP gRPC server is running
-docker exec blitzorch-test netstat -tlnp | grep 50051
-
-# Test PEP manually
-docker exec blitzorch-test ./manage_supervisor.sh status
+# Check if python processes are running
+docker exec blitzorch-test ps aux | grep python
 ```
 
 #### Go Orchestrator
@@ -226,7 +221,16 @@ docker exec blitzorch-test ps aux | grep orchestrator
 docker exec blitzorch-test sqlite3 /app/data/workflows.db ".tables"
 
 # Check Go app environment
-docker exec blitzorch-test env | grep -E "(HTTP_PORT|SQLITE|PEP)"
+docker exec blitzorch-test env | grep -E "(HTTP_PORT|SQLITE)"
+
+#### Worker Pool Diagnostics
+
+```bash
+# Check worker pool status
+curl http://localhost:8000/debug/workers
+
+# Test worker connectivity
+curl -X POST http://localhost:8000/debug/workers/test
 ```
 
 ## 5. Performance Testing
