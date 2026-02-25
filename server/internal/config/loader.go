@@ -13,6 +13,10 @@ type Config struct {
 	JwtSecretKey   string `mapstructure:"jwt_secret_key"`
 	FrontendURL    string `mapstructure:"frontend_url"`
 
+	// NATS configuration
+	NATSUrl         string `mapstructure:"nats_url"`
+	NATSTaskTimeout int    `mapstructure:"nats_task_timeout"` // seconds
+
 	// Execution mode configuration
 	PythonExecutionMode string `mapstructure:"python_execution_mode"` // "grpc" or "direct"
 	AllowedBaseIOPath   string `mapstructure:"allowed_base_io_path"`  // Base path for direct execution sandbox
@@ -47,6 +51,10 @@ func LoadConfig() (*Config, error) {
 	viper.SetDefault("python_execution_mode", "grpc")          // Default to gRPC mode for backward compatibility
 	viper.SetDefault("allowed_base_io_path", "./pep_io_tasks") // Default sandbox path for direct execution
 	viper.SetDefault("python_interpreter", "python3")          // Default Python interpreter
+
+	// NATS defaults
+	viper.SetDefault("nats_url", "nats://localhost:4222")
+	viper.SetDefault("nats_task_timeout", 300) // 5 minutes
 
 	// Database defaults
 	viper.SetDefault("database_type", "sqlite") // Default to SQLite for development
