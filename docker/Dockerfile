@@ -1,5 +1,6 @@
 # syntax=docker/dockerfile:1.4
-# Backend Dockerfile for BlitzOrch - Optimized for faster builds
+# Backend Dockerfile for BlitzOrch - Go orchestrator only (no Python)
+# Python execution is handled by separate worker pods via NATS.
 
 # ============================================
 # Stage 1: Go Builder
@@ -28,12 +29,12 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 # ============================================
 # Stage 2: Final Runtime Image
 # ============================================
-FROM python:3.11-slim-bookworm AS runtime
+FROM debian:bookworm-slim AS runtime
 
 # Avoid prompts from apt
 ENV DEBIAN_FRONTEND=noninteractive
 
-# Install only runtime dependencies (minimal)
+# Install only runtime dependencies (minimal — no Python needed)
 RUN apt-get update && \
   apt-get install -y --no-install-recommends \
   curl \
@@ -48,20 +49,14 @@ WORKDIR /app
 # Copy Go binary from builder stage
 COPY --from=go-builder /build/orchestrator ./orchestrator
 
-# Copy Python runner scripts from builder stage (Go code expects them at locations relative to binary or config)
-# We place them in the expected structure
-COPY --from=go-builder /build/server/internal/executor/runner.py /app/server/internal/executor/runner.py
-COPY --from=go-builder /build/server/internal/executor/worker_runner.py /app/server/internal/executor/worker_runner.py
-
-# Copy configuration and scripts
 # Copy scripts
 COPY scripts/ ./scripts/
 
 # Create necessary directories
-RUN mkdir -p logs data pep_io_tasks
+RUN mkdir -p logs data
 
 # Create simple startup script
-RUN printf '%s\n' '#!/bin/bash' 'set -e' 'echo "Starting BlitzOrch Backend..."' 'exec ./orchestrator' > start.sh && \
+RUN printf '%s\n' '#!/bin/bash' 'set -e' 'echo "Starting BlitzOrch Orchestrator..."' 'exec ./orchestrator' > start.sh && \
   chmod +x start.sh
 
 # Expose port 8000 for the orchestrator
@@ -70,10 +65,7 @@ EXPOSE 8000
 # Set environment variables
 ENV HTTP_PORT=8000 \
   SQLITE_DB_PATH=/app/data/workflows.db \
-  PEP_LOG_LEVEL=INFO \
-  INSTALL_DEPENDENCIES=true \
-  ORCHESTRATOR_DEPS_ENDPOINT=http://localhost:8000/api/dependencies \
-  ORCHESTRATOR_FRONTEND_URL=http://localhost:3000 \
+  NATS_URL=nats://nats:4222 \
   DOCKER_MODE=true
 
 # Health check
