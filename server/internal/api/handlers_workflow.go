@@ -292,3 +292,55 @@ func (h *APIHandler) GetWorkflowStatus(w http.ResponseWriter, r *http.Request) {
 	respondJSON(w, http.StatusOK, resp)
 	logging.Info(fmt.Sprintf("GetWorkflowStatus for %s completed", instanceID))
 }
+
+// ListWorkflowRuns handles the GET /workflows/{workflow_id}/runs endpoint
+func (h *APIHandler) ListWorkflowRuns(w http.ResponseWriter, r *http.Request) {
+	workflowID := chi.URLParam(r, "workflow_id")
+	logging.LogInfo("Received ListWorkflowRuns request for workflow: %s", workflowID)
+
+	if workflowID == "" {
+		respondError(w, http.StatusBadRequest, "ListWorkflowRuns failed: Workflow ID cannot be empty")
+		return
+	}
+
+	// Get user from JWT token
+	claims, ok := GetUserFromContext(r.Context())
+	if !ok {
+		respondError(w, http.StatusUnauthorized, "ListWorkflowRuns failed: Unable to get user from context")
+		return
+	}
+	userID := fmt.Sprintf("%d", claims.UserID)
+
+	executions, err := h.WorkflowManager.ListExecutionsByWorkflow(r.Context(), workflowID, userID)
+	if err != nil {
+		respondError(w, http.StatusInternalServerError, "Failed to list runs for workflow '%s': %v", workflowID, err)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, executions)
+	logging.LogInfo("ListWorkflowRuns for '%s' returned %d runs.", workflowID, len(executions))
+}
+
+// GetRun handles the GET /runs/{instance_id} endpoint
+func (h *APIHandler) GetRun(w http.ResponseWriter, r *http.Request) {
+	instanceID := chi.URLParam(r, "instance_id")
+	logging.LogInfo("Received GetRun request for instance: %s", instanceID)
+
+	if instanceID == "" {
+		respondError(w, http.StatusBadRequest, "GetRun failed: Instance ID cannot be empty")
+		return
+	}
+
+	execution, err := h.WorkflowManager.GetExecution(r.Context(), instanceID)
+	if err != nil {
+		if strings.Contains(err.Error(), "not found") {
+			respondError(w, http.StatusNotFound, "Run '%s' not found", instanceID)
+		} else {
+			respondError(w, http.StatusInternalServerError, "Failed to get run '%s': %v", instanceID, err)
+		}
+		return
+	}
+
+	respondJSON(w, http.StatusOK, execution)
+	logging.LogInfo("GetRun for '%s' completed.", instanceID)
+}

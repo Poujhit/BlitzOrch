@@ -60,9 +60,17 @@ func StartHTTPServer(port int, cfg *config.Config, wm *workflow.Manager, stm *st
 		// Execution status
 		r.Get("/instances/{instance_id}/status", handler.GetWorkflowStatus)
 
+		// Workflow runs (execution history)
+		r.Get("/workflows/{workflow_id}/runs", handler.ListWorkflowRuns)
+		r.Get("/runs/{instance_id}", handler.GetRun)
+
 		// Node operations
 		r.Get("/nodes/types", handler.GetNodeTypes)
 		r.Post("/nodes/speedrun", handler.SpeedrunNode)
+
+		// Dependency management (save packages to DB + install on workers via NATS)
+		r.Post("/dependencies", handler.UpsertDependencies)
+		r.Get("/dependencies", handler.GetDependencies)
 	})
 
 	serverAddr := fmt.Sprintf(":%d", port)
