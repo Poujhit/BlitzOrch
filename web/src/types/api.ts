@@ -103,11 +103,10 @@ export interface ExecuteWorkflowResponse {
   workflow_id: string;
   success: boolean;
   status: string;
-  task_outputs: Record<string, any>;
-  task_statuses: Record<string, TaskStatus>;
+  node_outputs: Record<string, any>;
+  node_statuses: Record<string, TaskStatus>;
   error_message?: string;
-  execution_time_seconds: number;
-  historical_log: string;
+  execution_time_ms: number;
 }
 
 export interface GetWorkflowStatusResponse {
@@ -116,6 +115,22 @@ export interface GetWorkflowStatusResponse {
   current_status: string;
   task_statuses: Record<string, TaskStatus>;
   historical_log: string;
+}
+
+// Workflow Run (Execution History)
+export interface WorkflowRun {
+  id: number;
+  instance_id: string;
+  workflow_id: string;
+  workflow_name: string;
+  user_id: string;
+  status: string;
+  node_outputs?: Record<string, any>;
+  node_statuses?: Record<string, any>;
+  error_message?: string;
+  duration_ms: number;
+  started_at: string;
+  completed_at: string;
 }
 
 // Dependency Management Types
