@@ -4,39 +4,46 @@
 
 @layer base {
   :root {
-    /* Clean Professional Dark Theme */
-    --background: 222 20% 8%; /* #12141a - Dark background */
-    --foreground: 230 15% 90%; /* #e4e6f0 - Light text */
-    --card: 222 18% 12%; /* #1c1f29 - Card background */
-    --card-foreground: 230 15% 90%; /* #e4e6f0 - Card text */
-    --popover: 222 18% 12%; /* #1c1f29 - Popover background */
-    --popover-foreground: 230 15% 90%; /* #e4e6f0 - Popover text */
-    --primary: 213 100% 68%; /* #3b82f6 - Blue primary */
-    --primary-foreground: 0 0% 100%; /* #ffffff - White text */
-    --secondary: 220 18% 20%; /* #313847 - Secondary */
-    --secondary-foreground: 230 15% 90%; /* #e4e6f0 - Secondary text */
-    --muted: 220 18% 15%; /* #252936 - Muted background */
-    --muted-foreground: 225 12% 70%; /* #9ca3af - Muted text */
-    --accent: 267 84% 70%; /* #8b5cf6 - Purple accent */
-    --accent-foreground: 0 0% 100%; /* #ffffff - White accent text */
-    --destructive: 0 84% 60%; /* #ef4444 - Red */
-    --destructive-foreground: 0 0% 100%; /* #ffffff - White destructive text */
-    --border: 220 18% 25%; /* #3a4250 - Borders */
-    --input: 220 18% 14%; /* #222530 - Input background */
-    --ring: 213 100% 68%; /* #3b82f6 - Focus ring */
-    --radius: 0.5rem; /* Border radius */
+    /* Claymorphic Dark Slate Theme */
+    --background: 225 8% 9%; /* #15161A - Canvas background */
+    --foreground: 0 0% 100%; /* #FFFFFF - Primary text */
+    
+    --card: 223 14% 15%; /* #20232B - Floating panels & nodes */
+    --card-foreground: 0 0% 100%; 
+    
+    --popover: 223 14% 15%; 
+    --popover-foreground: 0 0% 100%; 
+    
+    --primary: 186 100% 50%; /* Cyan accent for active states/glows */
+    --primary-foreground: 225 8% 9%; /* Dark text on primary */
+    
+    --secondary: 222 14% 18%; /* #282C35 - Buttons/Secondary elements */
+    --secondary-foreground: 0 0% 100%; 
+    
+    --muted: 222 14% 18%; /* Slightly lighter than card */
+    --muted-foreground: 220 11% 66%; /* #A0A6B2 - Muted text */
+    
+    --accent: 217 91% 60%; /* Blue accent */
+    --accent-foreground: 0 0% 100%; 
+    
+    --destructive: 0 84% 60%; /* Red */
+    --destructive-foreground: 0 0% 100%;
+    
+    --border: 222 14% 18%; /* Matching secondary for subtle borders */
+    --input: 225 8% 9%; /* Darker input fields */
+    --ring: 186 100% 50%; /* Cyan focus ring */
+    --radius: 1rem; /* High border radius by default for clay feel */
 
     /* Semantic colors */
-    --success: 142 76% 36%; /* #16a34a - Green */
+    --success: 152 69% 31%; /* Green */
     --success-foreground: 0 0% 100%;
-    --warning: 45 93% 47%; /* #f59e0b - Orange */
+    --warning: 45 93% 47%; /* Orange */
     --warning-foreground: 0 0% 100%;
-    --info: 199 89% 48%; /* #0ea5e9 - Cyan */
+    --info: 199 89% 48%; /* Cyan */
     --info-foreground: 0 0% 100%;
 
-    /* Special UI colors */
-    --surface: 220 18% 10%; /* #1a1d24 - Surface */
-    --surface-foreground: 230 15% 90%;
+    --surface: 223 14% 12%; /* #1B1E24 */
+    --surface-foreground: 0 0% 100%;
   }
 
   .light {
@@ -138,4 +145,33 @@
   pre code {
     @apply bg-transparent p-0 border-0;
   }
+}
+
+/* React Flow Controls - Dark Theme Override */
+.react-flow__controls {
+  background: #1c1c1f !important;
+  border: 1px solid rgba(255, 255, 255, 0.05) !important;
+  border-radius: 1rem !important;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4) !important;
+}
+
+.react-flow__controls-button {
+  background: transparent !important;
+  border: none !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05) !important;
+  fill: rgba(255, 255, 255, 0.6) !important;
+  color: rgba(255, 255, 255, 0.6) !important;
+}
+
+.react-flow__controls-button:hover {
+  background: rgba(255, 255, 255, 0.1) !important;
+  fill: rgba(255, 255, 255, 0.9) !important;
+}
+
+.react-flow__controls-button:last-child {
+  border-bottom: none !important;
+}
+
+.react-flow__controls-button svg {
+  fill: inherit !important;
 }

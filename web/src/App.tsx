@@ -11,6 +11,8 @@ import LoginPage from '@/pages/LoginPage';
 import RegisterPage from '@/pages/RegisterPage';
 import DashboardPage from '@/pages/DashboardPage';
 import WorkflowsPage from '@/pages/WorkflowsPage';
+import WorkflowRunsPage from '@/pages/WorkflowRunsPage';
+import NodesPage from '@/pages/NodesPage';
 import DependenciesPage from '@/pages/DependenciesPage';
 import WorkflowCanvasPage from '@/pages/WorkflowCanvasPage';
 
@@ -46,6 +48,8 @@ function App() {
                 <Route index element={<Navigate to="/dashboard" replace />} />
                 <Route path="dashboard" element={<DashboardPage />} />
                 <Route path="workflows" element={<WorkflowsPage />} />
+                <Route path="workflows/:workflowId/runs" element={<WorkflowRunsPage />} />
+                <Route path="nodes" element={<NodesPage />} />
                 <Route path="dependencies" element={<DependenciesPage />} />
               </Route>
 
