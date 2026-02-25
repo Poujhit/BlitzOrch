@@ -88,6 +88,10 @@ type Node struct {
 	PositionX int `json:"position_x"`
 	PositionY int `json:"position_y"`
 
+	// NATS worker configuration
+	ResourceTier string `json:"resource_tier,omitempty"`                 // "default", "heavy", "gpu"
+	Dependencies []byte `gorm:"type:json" json:"dependencies,omitempty"` // pip packages as JSON array
+
 	// Timestamps
 	CreatedAt time.Time `gorm:"autoCreateTime" json:"created_at"`
 	UpdatedAt time.Time `gorm:"autoUpdateTime" json:"updated_at"`
@@ -155,6 +159,7 @@ type Execution struct {
 	InstanceID   string    `gorm:"uniqueIndex;not null" json:"instance_id"`
 	WorkflowID   string    `gorm:"index;not null" json:"workflow_id"`
 	WorkflowName string    `json:"workflow_name"`
+	UserID       string    `gorm:"index" json:"user_id"`
 	Status       string    `json:"status"` // PENDING, RUNNING, COMPLETED, FAILED
 	NodeOutputs  JSON      `gorm:"type:json" json:"node_outputs,omitempty"`
 	NodeStatuses JSON      `gorm:"type:json" json:"node_statuses,omitempty"`
@@ -195,6 +200,8 @@ type NodeRuntime struct {
 	PrevNodes    []string
 	PositionX    int
 	PositionY    int
+	ResourceTier string
+	Dependencies []string
 }
 
 // ToRuntime converts a database Workflow to an in-memory WorkflowRuntime

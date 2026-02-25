@@ -34,6 +34,10 @@ type NodeDefinition struct {
 	NextNodes    []string               `json:"next_nodes,omitempty"`    // DAG connections
 	PositionX    int                    `json:"position_x"`              // Canvas position
 	PositionY    int                    `json:"position_y"`              // Canvas position
+
+	// NATS worker configuration
+	ResourceTier string   `json:"resource_tier,omitempty"` // "default", "heavy", "gpu"
+	Dependencies []string `json:"dependencies,omitempty"`  // pip packages needed
 }
 
 // --- Request and Response Messages ---

@@ -53,16 +53,22 @@ var NodeTypeRegistry = map[string]NodeTypeInfo{
 				Default:  "GET",
 				Options:  []string{"GET", "POST", "PUT", "PATCH", "DELETE"},
 			},
+			"params": {
+				Type:        "json",
+				Label:       "Query Params",
+				Description: "URL query parameters as JSON object. Use $path.to.value to reference upstream outputs.",
+				Required:    false,
+			},
 			"headers": {
 				Type:        "json",
 				Label:       "Headers",
-				Description: "Request headers as JSON object",
+				Description: "Request headers as JSON object. Use $path.to.value to reference upstream outputs.",
 				Required:    false,
 			},
 			"body": {
 				Type:        "json",
 				Label:       "Body",
-				Description: "Request body (for POST, PUT, PATCH)",
+				Description: "Request body (for POST, PUT, PATCH). Use $path.to.value to reference upstream outputs.",
 				Required:    false,
 			},
 			"timeout": {

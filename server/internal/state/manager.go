@@ -154,6 +154,9 @@ func (sm *Manager) WaitForWorkflowCompletion(ctx context.Context, instanceID str
 					}
 				}
 
+				// Persist execution to database
+				sm.persistExecution(ctx, instance, startTime, nodeOutputs, nodeStatuses)
+
 				return &models.ExecuteWorkflowResponse{
 					InstanceID:    instance.InstanceID,
 					WorkflowID:    instance.WorkflowID,
@@ -166,6 +169,42 @@ func (sm *Manager) WaitForWorkflowCompletion(ctx context.Context, instanceID str
 				}, nil
 			}
 		}
+	}
+}
+
+// persistExecution saves the workflow run result to the database.
+func (sm *Manager) persistExecution(ctx context.Context, instance *models.WorkflowInstance, startTime time.Time, nodeOutputs map[string]interface{}, nodeStatuses map[string]models.NodeStatus) {
+	// Convert nodeOutputs to models.JSON
+	nodeOutputsJSON := models.JSON{}
+	for k, v := range nodeOutputs {
+		nodeOutputsJSON[k] = v
+	}
+
+	// Convert nodeStatuses to models.JSON
+	nodeStatusesJSON := models.JSON{}
+	for k, v := range nodeStatuses {
+		nodeStatusesJSON[k] = v
+	}
+
+	now := time.Now()
+	execution := &models.Execution{
+		InstanceID:   instance.InstanceID,
+		WorkflowID:   instance.WorkflowID,
+		WorkflowName: instance.Definition.Name,
+		UserID:       instance.UserID,
+		Status:       string(instance.Status),
+		NodeOutputs:  nodeOutputsJSON,
+		NodeStatuses: nodeStatusesJSON,
+		ErrorMessage: instance.ErrorMessage,
+		DurationMs:   time.Since(startTime).Milliseconds(),
+		StartedAt:    startTime,
+		CompletedAt:  now,
+	}
+
+	if err := sm.workflowMgr.SaveExecution(ctx, execution); err != nil {
+		logging.LogError("Failed to persist execution for instance '%s': %v", instance.InstanceID, err)
+	} else {
+		logging.Info(fmt.Sprintf("Execution for instance '%s' persisted to DB.", instance.InstanceID))
 	}
 }
 

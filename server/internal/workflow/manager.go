@@ -248,6 +248,28 @@ func (m *Manager) GetExecution(ctx context.Context, instanceID string) (*models.
 	return &execution, nil
 }
 
+// ListExecutionsByWorkflow retrieves all executions for a given workflow, ordered by most recent first.
+func (m *Manager) ListExecutionsByWorkflow(ctx context.Context, workflowID, userID string) ([]*models.Execution, error) {
+	var executions []*models.Execution
+	query := m.db.WithContext(ctx).Where("workflow_id = ?", workflowID)
+	if userID != "" {
+		query = query.Where("user_id = ?", userID)
+	}
+	if err := query.Order("started_at DESC").Find(&executions).Error; err != nil {
+		return nil, fmt.Errorf("failed to list executions for workflow '%s': %w", workflowID, err)
+	}
+	return executions, nil
+}
+
+// ListExecutionsByUser retrieves all executions for a given user, ordered by most recent first.
+func (m *Manager) ListExecutionsByUser(ctx context.Context, userID string) ([]*models.Execution, error) {
+	var executions []*models.Execution
+	if err := m.db.WithContext(ctx).Where("user_id = ?", userID).Order("started_at DESC").Find(&executions).Error; err != nil {
+		return nil, fmt.Errorf("failed to list executions for user '%s': %w", userID, err)
+	}
+	return executions, nil
+}
+
 // GetUser retrieves a user by ID.
 func (m *Manager) GetUser(ctx context.Context, userID uint) (*models.UserDB, error) {
 	var user models.UserDB
@@ -278,6 +300,43 @@ func (m *Manager) CreateUser(ctx context.Context, user *models.UserDB) error {
 		return fmt.Errorf("failed to create user: %w", err)
 	}
 	return nil
+}
+
+// UpsertDependencies saves or updates the given pip packages in the database.
+// Uses GORM's Save (upsert by unique Name index).
+func (m *Manager) UpsertDependencies(ctx context.Context, packages []models.PipPackage) error {
+	return m.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		for _, pkg := range packages {
+			dep := models.DependencyDB{
+				Name:    pkg.Name,
+				Version: pkg.Version,
+				Source:  pkg.Source,
+			}
+			// Upsert: insert or update by Name (unique index)
+			if err := tx.Where(models.DependencyDB{Name: pkg.Name}).Assign(dep).FirstOrCreate(&dep).Error; err != nil {
+				return fmt.Errorf("failed to upsert dependency '%s': %w", pkg.Name, err)
+			}
+		}
+		return nil
+	})
+}
+
+// GetDependencies retrieves all stored pip packages from the database.
+func (m *Manager) GetDependencies(ctx context.Context) ([]models.PipPackage, error) {
+	var deps []models.DependencyDB
+	if err := m.db.WithContext(ctx).Find(&deps).Error; err != nil {
+		return nil, fmt.Errorf("failed to get dependencies: %w", err)
+	}
+
+	packages := make([]models.PipPackage, 0, len(deps))
+	for _, dep := range deps {
+		packages = append(packages, models.PipPackage{
+			Name:    dep.Name,
+			Version: dep.Version,
+			Source:  dep.Source,
+		})
+	}
+	return packages, nil
 }
 
 // Close closes the database connection.
