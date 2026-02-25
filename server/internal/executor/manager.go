@@ -11,13 +11,14 @@ import (
 	"blitzorch/internal/models"
 )
 
-// Manager orchestrates node execution with a worker pool.
-// This is the simplified version - direct execution only (no gRPC PEP).
+// Manager orchestrates node execution with internal Go worker goroutines.
+// Python tasks are dispatched to external workers via NATS.
+// Go-native handlers (HTTP, Transform, Delay) execute in-process.
 type Manager struct {
 	nodeQueue      chan *models.NodeExecutionRequest
 	workerPoolSize int
 	agentHook      AgentActuator
-	directExecutor *PythonExecutor
+	natsClient     *NATSClient
 
 	events chan ExecutionEvent // Channel for publishing execution events
 
@@ -37,6 +38,7 @@ type SpeedrunResult struct {
 }
 
 // Speedrun executes a node logic in isolation for testing/schema discovery purposes.
+// For Python nodes, this goes through NATS to a worker.
 func (ec *Manager) Speedrun(ctx context.Context, req models.SpeedrunRequest, userID string) (*SpeedrunResult, error) {
 	// Determine function name
 	funcName := "main"
@@ -51,7 +53,55 @@ func (ec *Manager) Speedrun(ctx context.Context, req models.SpeedrunRequest, use
 		}
 	}
 
-	// Build execution request
+	start := time.Now()
+
+	if req.NodeType == "python" || req.PythonCode != "" {
+		// Execute via NATS
+		if ec.natsClient == nil || !ec.natsClient.IsConnected() {
+			return nil, fmt.Errorf("NATS client not available for speedrun")
+		}
+
+		natsReq := &NATSTaskRequest{
+			TaskID:         fmt.Sprintf("speedrun-%d", time.Now().UnixNano()),
+			InstanceID:     fmt.Sprintf("speedrun-%d", time.Now().UnixNano()),
+			UserCode:       req.PythonCode,
+			FunctionName:   funcName,
+			Inputs:         req.TestInputs,
+			TimeoutSeconds: 60, // 1 minute for speedrun
+			Type:           "python",
+			ResourceTier:   "default",
+		}
+
+		result, err := ec.natsClient.ExecuteTask(ctx, natsReq)
+		duration := time.Since(start)
+
+		sr := &SpeedrunResult{
+			ExecutionTimeMs: duration.Milliseconds(),
+		}
+
+		if err != nil {
+			sr.ErrorMessage = err.Error()
+			return sr, nil
+		}
+
+		if result.Status == "SUCCESS" {
+			sr.Success = true
+			sr.Output = result.Output
+			if result.Output != nil {
+				sr.InferredSchema = inferSchema(result.Output)
+			}
+		} else {
+			errMsg := "execution failed"
+			if e, ok := result.Error.(string); ok {
+				errMsg = e
+			}
+			sr.ErrorMessage = errMsg
+		}
+
+		return sr, nil
+	}
+
+	// For non-Python node types, execute using handler directly
 	execReq := &models.NodeExecutionRequest{
 		InstanceID:     fmt.Sprintf("speedrun-%d", time.Now().UnixNano()),
 		WorkflowID:     "speedrun",
@@ -64,26 +114,29 @@ func (ec *Manager) Speedrun(ctx context.Context, req models.SpeedrunRequest, use
 		UserID:         userID,
 	}
 
-	start := time.Now()
-	output, execErr, status := ec.directExecutor.ExecuteDirectly(ctx, execReq)
+	handler, exists := ec.handlers[req.NodeType]
+	if !exists {
+		return nil, fmt.Errorf("unsupported node type for speedrun: %s", req.NodeType)
+	}
+
+	output, execErr, status := handler.Execute(ctx, execReq)
 	duration := time.Since(start)
 
-	result := &SpeedrunResult{
+	sr := &SpeedrunResult{
 		Success:         status == models.NodeStatusCompleted,
 		Output:          output,
 		ExecutionTimeMs: duration.Milliseconds(),
 	}
 
 	if execErr != nil {
-		result.ErrorMessage = execErr.Error()
+		sr.ErrorMessage = execErr.Error()
 	}
 
-	// Infer schema
 	if output != nil {
-		result.InferredSchema = inferSchema(output)
+		sr.InferredSchema = inferSchema(output)
 	}
 
-	return result, nil
+	return sr, nil
 }
 
 // inferSchema infers a JSON schema from a value.
@@ -121,12 +174,13 @@ func inferSchema(value interface{}) map[string]interface{} {
 	}
 }
 
-// NewManager creates a new Executor Manager with direct Python execution.
+// NewManager creates a new Executor Manager.
+// Python execution is dispatched to external workers via NATS.
+// Go-native handlers (HTTP, Transform, Delay) run in-process.
 func NewManager(
 	poolSize int,
 	ah AgentActuator,
-	pythonInterpreter string,
-	allowedBaseIOPath string,
+	natsClient *NATSClient,
 ) (*Manager, error) {
 	if poolSize <= 0 {
 		poolSize = 4
@@ -134,32 +188,28 @@ func NewManager(
 	if ah == nil {
 		return nil, fmt.Errorf("agentHook cannot be nil")
 	}
-	if allowedBaseIOPath == "" {
-		return nil, fmt.Errorf("base I/O path required")
-	}
 
 	ec := &Manager{
 		nodeQueue:      make(chan *models.NodeExecutionRequest, poolSize*2),
 		workerPoolSize: poolSize,
 		events:         make(chan ExecutionEvent, poolSize*10), // Buffer events
 		agentHook:      ah,
+		natsClient:     natsClient,
 		quit:           make(chan struct{}),
 		handlers:       make(map[string]NodeHandler),
 	}
 
-	// Initialize direct Python executor with worker pool
-	ec.directExecutor = NewPythonExecutor(pythonInterpreter, allowedBaseIOPath, 5*time.Minute)
-	CheckWorkerRunnerScript()
-	logging.Info(fmt.Sprintf("Executor initialized with %d workers (direct mode)", poolSize))
+	logging.Info(fmt.Sprintf("Executor initialized with %d internal workers, NATS connected: %v",
+		poolSize, natsClient != nil && natsClient.IsConnected()))
 
 	// Register default handlers
-	ec.RegisterHandler("http", &HTTPNodeHandler{})
+	ec.RegisterHandler("http", NewHTTPNodeHandler())
 	ec.RegisterHandler("transform", &TransformNodeHandler{})
 	ec.RegisterHandler("delay", &DelayNodeHandler{})
-	ec.RegisterHandler("python", &PythonNodeHandler{Executor: ec.directExecutor})
-	ec.RegisterHandler("conditional", &ConditionalNodeHandler{Executor: ec.directExecutor})
+	ec.RegisterHandler("python", &PythonNodeHandler{NATSClient: ec.natsClient})
+	ec.RegisterHandler("conditional", &ConditionalNodeHandler{NATSClient: ec.natsClient})
 
-	// Start worker pool
+	// Start internal worker goroutine pool (these dispatch to handlers)
 	ec.wg.Add(poolSize)
 	for i := range poolSize {
 		go ec.worker(i + 1)
@@ -259,25 +309,21 @@ func (ec *Manager) Shutdown() {
 	logging.Info("Executor shutting down...")
 	close(ec.quit)
 	close(ec.nodeQueue)
-	// We don't close ec.events immediately to allow buffered events to be read,
-	// but strictly speaking we should. Let's rely on garbage collection or close logic in a comprehensive shutdown.
-	// For now, let's leave it open as there might be a race with workers writing.
-	// Actually, careful: writing to closed channel panics. We should wait for workers (wg) then close.
 	ec.wg.Wait()
 	close(ec.events)
 
-	if ec.directExecutor != nil {
-		ec.directExecutor.Shutdown()
+	if ec.natsClient != nil {
+		ec.natsClient.Close()
 	}
 	logging.Info("Executor shutdown complete")
 }
 
-// GetDirectExecutor returns the Python executor for diagnostics.
-func (ec *Manager) GetDirectExecutor() *PythonExecutor {
-	return ec.directExecutor
+// GetNATSClient returns the NATS client for diagnostics.
+func (ec *Manager) GetNATSClient() *NATSClient {
+	return ec.natsClient
 }
 
 // IsHealthy checks if the executor is operational.
 func (ec *Manager) IsHealthy() bool {
-	return ec.directExecutor != nil
+	return ec.natsClient != nil && ec.natsClient.IsConnected()
 }

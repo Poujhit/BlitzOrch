@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -16,32 +18,104 @@ import (
 	"github.com/oliveagle/jsonpath"
 )
 
+// resolveValue recursively resolves $ expressions in a config value using resolvedInputs.
+// If a string starts with '$', it is treated as a JSONPath expression against resolvedInputs.
+// Maps and slices are walked recursively.
+func resolveValue(val interface{}, inputs map[string]interface{}) interface{} {
+	if val == nil || inputs == nil {
+		return val
+	}
+	switch v := val.(type) {
+	case string:
+		if strings.HasPrefix(v, "$") {
+			expr := v
+			if !strings.HasPrefix(expr, "$.") {
+				expr = "$." + expr[1:]
+			}
+			result, err := jsonpath.JsonPathLookup(inputs, expr)
+			if err == nil {
+				return result
+			}
+		}
+		return v
+	case map[string]interface{}:
+		resolved := make(map[string]interface{}, len(v))
+		for k, item := range v {
+			resolved[k] = resolveValue(item, inputs)
+		}
+		return resolved
+	case []interface{}:
+		resolved := make([]interface{}, len(v))
+		for i, item := range v {
+			resolved[i] = resolveValue(item, inputs)
+		}
+		return resolved
+	default:
+		return v
+	}
+}
+
 // HTTPNodeHandler executes an HTTP request node.
-type HTTPNodeHandler struct{}
+// It uses a shared http.Client with connection pooling for performance.
+type HTTPNodeHandler struct {
+	client *http.Client
+}
+
+// NewHTTPNodeHandler creates an HTTPNodeHandler with a shared, pooled http.Client.
+func NewHTTPNodeHandler() *HTTPNodeHandler {
+	return &HTTPNodeHandler{
+		client: &http.Client{
+			Transport: &http.Transport{
+				MaxIdleConns:        100,
+				MaxIdleConnsPerHost: 10,
+				IdleConnTimeout:     90 * time.Second,
+			},
+		},
+	}
+}
 
 func (h *HTTPNodeHandler) Execute(ctx context.Context, req *models.NodeExecutionRequest) (interface{}, error, models.NodeInstanceStatus) {
 	// Extract config
-	url, _ := req.Config["url"].(string)
+	endpointURL, _ := req.Config["url"].(string)
 	method, _ := req.Config["method"].(string)
-	if url == "" {
+	if endpointURL == "" {
 		return nil, fmt.Errorf("url is required"), models.NodeStatusFailed
 	}
 	if method == "" {
 		method = "GET"
 	}
 
+	inputs := req.ResolvedInputs
+
+	// Resolve body — supports $ expressions referencing resolvedInputs
 	var bodyReader io.Reader
 	if bodyVal, ok := req.Config["body"]; ok && bodyVal != nil {
-		// Can be string or map
+		bodyVal = resolveValue(bodyVal, inputs)
 		if bodyStr, ok := bodyVal.(string); ok {
 			bodyReader = bytes.NewBufferString(bodyStr)
 		} else {
-			// Marshal map to json
 			jsonBytes, err := json.Marshal(bodyVal)
 			if err != nil {
 				return nil, fmt.Errorf("failed to marshal body: %w", err), models.NodeStatusFailed
 			}
 			bodyReader = bytes.NewBuffer(jsonBytes)
+		}
+	}
+
+	// Resolve params — append as query string to URL, supports $ expressions
+	if paramsVal, ok := req.Config["params"]; ok && paramsVal != nil {
+		paramsVal = resolveValue(paramsVal, inputs)
+		if pMap, ok := paramsVal.(map[string]interface{}); ok && len(pMap) > 0 {
+			parsedURL, err := url.Parse(endpointURL)
+			if err != nil {
+				return nil, fmt.Errorf("invalid url: %w", err), models.NodeStatusFailed
+			}
+			q := parsedURL.Query()
+			for k, v := range pMap {
+				q.Set(k, fmt.Sprint(v))
+			}
+			parsedURL.RawQuery = q.Encode()
+			endpointURL = parsedURL.String()
 		}
 	}
 
@@ -55,22 +129,22 @@ func (h *HTTPNodeHandler) Execute(ctx context.Context, req *models.NodeExecution
 	reqCtx, cancel := context.WithTimeout(ctx, time.Duration(timeoutMs)*time.Millisecond)
 	defer cancel()
 
-	httpReq, err := http.NewRequestWithContext(reqCtx, method, url, bodyReader)
+	httpReq, err := http.NewRequestWithContext(reqCtx, method, endpointURL, bodyReader)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create request: %w", err), models.NodeStatusFailed
 	}
 
-	// Headers
-	if headers, ok := req.Config["headers"]; ok {
-		if hMap, ok := headers.(map[string]interface{}); ok {
+	// Resolve and apply headers — supports $ expressions
+	if headersVal, ok := req.Config["headers"]; ok && headersVal != nil {
+		headersVal = resolveValue(headersVal, inputs)
+		if hMap, ok := headersVal.(map[string]interface{}); ok {
 			for k, v := range hMap {
 				httpReq.Header.Set(k, fmt.Sprint(v))
 			}
 		}
 	}
 
-	client := &http.Client{}
-	resp, err := client.Do(httpReq)
+	resp, err := h.client.Do(httpReq)
 	if err != nil {
 		return nil, fmt.Errorf("request failed: %w", err), models.NodeStatusFailed
 	}
@@ -111,8 +185,10 @@ func (h *TransformNodeHandler) Execute(_ context.Context, req *models.NodeExecut
 	}
 
 	if expression == "" {
-		// No expression, return inputs as is
-		return req.ResolvedInputs, nil, models.NodeStatusCompleted
+		// return as is in the output_key
+		return map[string]interface{}{
+			outputKey: req.ResolvedInputs,
+		}, nil, models.NodeStatusCompleted
 	}
 
 	var result interface{}
@@ -128,6 +204,9 @@ func (h *TransformNodeHandler) Execute(_ context.Context, req *models.NodeExecut
 		expression = "$." + expression
 	}
 
+	fmt.Println("Expression: ", expression)
+	fmt.Println("Inputs: ", req.ResolvedInputs)
+
 	// Inputs is map[string]interface{}. jsonpath expects interface{}
 	result, err = jsonpath.JsonPathLookup(req.ResolvedInputs, expression)
 	if err != nil {
@@ -141,7 +220,7 @@ func (h *TransformNodeHandler) Execute(_ context.Context, req *models.NodeExecut
 
 // ConditionalNodeHandler executes a conditional node by evaluating a Python expression.
 type ConditionalNodeHandler struct {
-	Executor *PythonExecutor
+	NATSClient *NATSClient
 }
 
 func (h *ConditionalNodeHandler) Execute(ctx context.Context, req *models.NodeExecutionRequest) (interface{}, error, models.NodeInstanceStatus) {
@@ -150,23 +229,39 @@ func (h *ConditionalNodeHandler) Execute(ctx context.Context, req *models.NodeEx
 		return nil, fmt.Errorf("condition is empty"), models.NodeStatusFailed
 	}
 
-	if h.Executor == nil {
-		return nil, fmt.Errorf("python executor not initialized for condition handler"), models.NodeStatusFailed
+	if h.NATSClient == nil || !h.NATSClient.IsConnected() {
+		return nil, fmt.Errorf("NATS client not available for condition handler"), models.NodeStatusFailed
 	}
 
 	// 1. Prepare Python execution request
 	pythonCode := wrapConditionInFunction(condition)
 
-	evalReq := *req
-	evalReq.NodeID = req.NodeID + "_eval"
-	evalReq.NodeType = "python"
-	evalReq.PythonCode = pythonCode
-	evalReq.FunctionName = "evaluate_condition"
+	natsReq := &NATSTaskRequest{
+		TaskID:         req.NodeID + "_eval",
+		InstanceID:     req.InstanceID,
+		UserCode:       pythonCode,
+		FunctionName:   "evaluate_condition",
+		Inputs:         req.ResolvedInputs,
+		TimeoutSeconds: 60,
+		Type:           "python",
+		ResourceTier:   "default",
+	}
 
-	// 2. Execute using worker pool
-	output, err, status := h.Executor.ExecuteWithWorkerPool(ctx, &evalReq)
+	// 2. Execute via NATS
+	result, err := h.NATSClient.ExecuteTask(ctx, natsReq)
 	if err != nil {
-		return nil, fmt.Errorf("condition evaluation failed: %w", err), status
+		return nil, fmt.Errorf("condition evaluation failed: %w", err), models.NodeStatusFailed
+	}
+
+	var output interface{}
+	if result.Status == "SUCCESS" {
+		output = result.Output
+	} else {
+		errMsg := "condition evaluation failed"
+		if e, ok := result.Error.(string); ok {
+			errMsg = e
+		}
+		return nil, errors.New(errMsg), models.NodeStatusFailed
 	}
 
 	// 3. Parse result
@@ -178,7 +273,7 @@ func (h *ConditionalNodeHandler) Execute(ctx context.Context, req *models.NodeEx
 		branchName = "true"
 	}
 
-	result := map[string]interface{}{
+	condResult := map[string]interface{}{
 		"_branch":           branchName,
 		"_condition_result": boolResult,
 	}
@@ -186,11 +281,11 @@ func (h *ConditionalNodeHandler) Execute(ctx context.Context, req *models.NodeEx
 	// Pass through all original inputs
 	if req.ResolvedInputs != nil {
 		for k, v := range req.ResolvedInputs {
-			result[k] = v
+			condResult[k] = v
 		}
 	}
 
-	return result, nil, models.NodeStatusCompleted
+	return condResult, nil, models.NodeStatusCompleted
 }
 
 // wrapConditionInFunction wraps a condition expression in a Python function.
@@ -232,14 +327,42 @@ func (h *DelayNodeHandler) Execute(ctx context.Context, req *models.NodeExecutio
 	}
 }
 
-// PythonNodeHandler executes a Python node.
+// PythonNodeHandler executes a Python node via NATS.
 type PythonNodeHandler struct {
-	Executor *PythonExecutor
+	NATSClient *NATSClient
 }
 
 func (h *PythonNodeHandler) Execute(ctx context.Context, req *models.NodeExecutionRequest) (interface{}, error, models.NodeInstanceStatus) {
-	if h.Executor == nil {
-		return nil, fmt.Errorf("python executor not initialized"), models.NodeStatusFailed
+	if h.NATSClient == nil || !h.NATSClient.IsConnected() {
+		return nil, fmt.Errorf("NATS client not available for Python execution"), models.NodeStatusFailed
 	}
-	return h.Executor.ExecuteWithWorkerPool(ctx, req)
+
+	natsReq := &NATSTaskRequest{
+		TaskID:         req.NodeID,
+		InstanceID:     req.InstanceID,
+		UserCode:       req.PythonCode,
+		FunctionName:   req.FunctionName,
+		Inputs:         req.ResolvedInputs,
+		TimeoutSeconds: 300, // 5 min default
+		Type:           "python",
+		ResourceTier:   "default", // TODO: read from node config
+	}
+
+	result, err := h.NATSClient.ExecuteTask(ctx, natsReq)
+	if err != nil {
+		if ctx.Err() == context.DeadlineExceeded {
+			return nil, err, models.NodeStatusTimeout
+		}
+		return nil, err, models.NodeStatusFailed
+	}
+
+	if result.Status == "SUCCESS" {
+		return result.Output, nil, models.NodeStatusCompleted
+	}
+
+	errMsg := "execution failed"
+	if e, ok := result.Error.(string); ok {
+		errMsg = e
+	}
+	return nil, errors.New(errMsg), models.NodeStatusFailed
 }
