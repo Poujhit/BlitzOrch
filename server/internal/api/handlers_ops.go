@@ -10,26 +10,78 @@ import (
 	"blitzorch/internal/models"
 )
 
-// UpsertDependencies handles the POST /api/dependencies endpoint
+// UpsertDependencies handles the POST /api/dependencies endpoint.
+// Saves packages to the DB then publishes them to NATS so workers install immediately.
 func (h *APIHandler) UpsertDependencies(w http.ResponseWriter, r *http.Request) {
 	logging.LogInfo("Received UpsertDependencies request")
 
-	// DependencyManager is not implemented - return not implemented
-	http.Error(w, "Dependency management not implemented", http.StatusNotImplemented)
+	var req models.UpsertDependenciesRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		respondError(w, http.StatusBadRequest, "UpsertDependencies: invalid request body: %v", err)
+		return
+	}
+	defer r.Body.Close()
+
+	if len(req.Dependencies) == 0 {
+		respondError(w, http.StatusBadRequest, "UpsertDependencies: at least one dependency required")
+		return
+	}
+
+	// 1. Persist to DB
+	if err := h.WorkflowManager.UpsertDependencies(r.Context(), req.Dependencies); err != nil {
+		respondError(w, http.StatusInternalServerError, "UpsertDependencies: DB error: %v", err)
+		return
+	}
+
+	// 2. Publish to NATS so workers install the packages immediately on the shared PVC
+	installTriggered := false
+	if nc := h.ExecutionCoordinator.GetNATSClient(); nc != nil && nc.IsConnected() {
+		packageNames := make([]string, 0, len(req.Dependencies))
+		for _, pkg := range req.Dependencies {
+			spec := pkg.Name
+			if pkg.Version != "" {
+				spec += pkg.Version
+			}
+			packageNames = append(packageNames, spec)
+		}
+		if err := nc.InstallDependencies(r.Context(), packageNames); err != nil {
+			// Log but don't fail the request — packages are saved in DB,
+			// workers will pick them up on next pod restart if NATS fails.
+			logging.LogError("UpsertDependencies: NATS install failed (packages saved to DB): %v", err)
+		} else {
+			installTriggered = true
+		}
+	}
+
+	resp := models.UpsertDependenciesResponse{
+		Success:          true,
+		Message:          fmt.Sprintf("%d dependency/dependencies saved", len(req.Dependencies)),
+		DependencyCount:  len(req.Dependencies),
+		RestartTriggered: installTriggered,
+	}
+
+	respondJSON(w, http.StatusOK, resp)
+	logging.LogInfo("UpsertDependencies: saved %d packages, NATS install triggered: %v",
+		len(req.Dependencies), installTriggered)
 }
 
 // GetDependencies handles the GET /api/dependencies endpoint
 func (h *APIHandler) GetDependencies(w http.ResponseWriter, r *http.Request) {
 	logging.LogInfo("Received GetDependencies request")
 
-	// DependencyManager is not implemented - return empty list
+	packages, err := h.WorkflowManager.GetDependencies(r.Context())
+	if err != nil {
+		respondError(w, http.StatusInternalServerError, "GetDependencies: %v", err)
+		return
+	}
+
 	resp := models.GetDependenciesResponse{
-		Dependencies: []models.PipPackage{},
-		Count:        0,
+		Dependencies: packages,
+		Count:        len(packages),
 	}
 
 	respondJSON(w, http.StatusOK, resp)
-	logging.LogInfo("GetDependencies completed - returned empty (not implemented).")
+	logging.LogInfo("GetDependencies: returned %d packages", len(packages))
 }
 
 // GetExecutorStatus handles the GET /executor/status endpoint
@@ -47,28 +99,25 @@ func (h *APIHandler) GetExecutorStatus(w http.ResponseWriter, r *http.Request) {
 		status = "offline"
 	}
 
-	// Get worker pool info if available
-	var workerPoolInfo map[string]interface{}
-	if executor := h.ExecutionCoordinator.GetDirectExecutor(); executor != nil {
-		if executor.IsWorkerPoolEnabled() {
-			stats := executor.GetWorkerPoolStats()
-			workerPoolInfo = map[string]interface{}{
-				"enabled": true,
-				"stats":   stats,
-			}
-		} else {
-			workerPoolInfo = map[string]interface{}{
-				"enabled": false,
-			}
+	// Get NATS connection info
+	var natsInfo map[string]interface{}
+	if natsClient := h.ExecutionCoordinator.GetNATSClient(); natsClient != nil {
+		natsInfo = map[string]interface{}{
+			"connected": natsClient.IsConnected(),
+		}
+	} else {
+		natsInfo = map[string]interface{}{
+			"connected": false,
+			"message":   "NATS client not initialized",
 		}
 	}
 
 	resp := map[string]interface{}{
-		"status":      status,
-		"healthy":     isHealthy,
-		"message":     "Direct Python execution mode",
-		"worker_pool": workerPoolInfo,
-		"timestamp":   time.Now().UTC().Format(time.RFC3339),
+		"status":    status,
+		"healthy":   isHealthy,
+		"message":   "NATS-based Python execution mode",
+		"nats":      natsInfo,
+		"timestamp": time.Now().UTC().Format(time.RFC3339),
 	}
 
 	respondJSON(w, http.StatusOK, resp)
@@ -83,47 +132,26 @@ func (h *APIHandler) GetWorkerPoolDebug(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	// Check if direct executor is available
-	directExecutor := h.ExecutionCoordinator.GetDirectExecutor()
-	if directExecutor == nil {
+	natsClient := h.ExecutionCoordinator.GetNATSClient()
+	if natsClient == nil {
 		resp := map[string]interface{}{
 			"status":    "not_available",
-			"message":   "Direct executor not initialized",
+			"message":   "NATS client not initialized — Python workers unavailable",
 			"timestamp": time.Now().UTC().Format(time.RFC3339),
 		}
-
 		respondJSON(w, http.StatusOK, resp)
 		return
 	}
 
-	// Get worker pool stats
-	var workerPoolInfo map[string]interface{}
-
-	if !directExecutor.IsWorkerPoolEnabled() {
-		workerPoolInfo = map[string]interface{}{
-			"enabled": false,
-			"message": "Worker pool is disabled",
-		}
-	} else {
-		stats := directExecutor.GetWorkerPoolStats()
-		config := directExecutor.GetWorkerPoolConfig()
-
-		workerPoolInfo = map[string]interface{}{
-			"enabled": true,
-			"stats":   stats,
-			"config":  config,
-		}
-	}
-
 	resp := map[string]interface{}{
-		"status":      "available",
-		"worker_pool": workerPoolInfo,
-		"timestamp":   time.Now().UTC().Format(time.RFC3339),
+		"status":         "available",
+		"nats_connected": natsClient.IsConnected(),
+		"message":        "Python workers connected via NATS. Workers are external K8s pods.",
+		"timestamp":      time.Now().UTC().Format(time.RFC3339),
 	}
 
 	respondJSON(w, http.StatusOK, resp)
-	logging.LogInfo("GetWorkerPoolDebug completed. Pool enabled: %v",
-		directExecutor.IsWorkerPoolEnabled())
+	logging.LogInfo("GetWorkerPoolDebug completed. NATS connected: %v", natsClient.IsConnected())
 }
 
 // TestWorkerPoolConnectivity handles POST /debug/workers/test endpoint
@@ -135,34 +163,26 @@ func (h *APIHandler) TestWorkerPoolConnectivity(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	// Check if direct executor is available
-	directExecutor := h.ExecutionCoordinator.GetDirectExecutor()
-	if directExecutor == nil || !directExecutor.IsWorkerPoolEnabled() {
+	natsClient := h.ExecutionCoordinator.GetNATSClient()
+	if natsClient == nil || !natsClient.IsConnected() {
 		resp := map[string]interface{}{
 			"status":    "not_available",
-			"message":   "Worker pool not available for testing",
+			"message":   "NATS not connected — cannot test worker connectivity",
 			"timestamp": time.Now().UTC().Format(time.RFC3339),
 		}
-
 		respondJSON(w, http.StatusOK, resp)
 		return
 	}
 
-	// Run connectivity test
-	start := time.Now()
-	testResult := directExecutor.TestWorkerPoolConnectivity()
-	duration := time.Since(start)
-
 	resp := map[string]interface{}{
-		"status":      "completed",
-		"test_result": testResult,
-		"duration_ms": duration.Milliseconds(),
-		"message":     "Worker pool connectivity test completed",
-		"timestamp":   time.Now().UTC().Format(time.RFC3339),
+		"status":         "connected",
+		"nats_connected": true,
+		"message":        "NATS connection is active. Worker connectivity depends on external worker pods.",
+		"timestamp":      time.Now().UTC().Format(time.RFC3339),
 	}
 
 	respondJSON(w, http.StatusOK, resp)
-	logging.LogInfo("TestWorkerPoolConnectivity completed in %v", duration)
+	logging.LogInfo("TestWorkerPoolConnectivity completed")
 }
 
 // GetNodeTypes handles GET /nodes/types - returns all available node types
