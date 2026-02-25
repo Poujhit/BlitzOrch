@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from 'react-query';
 import { toast } from 'react-hot-toast';
-import { ArrowLeft } from 'lucide-react';
+
 import { WorkflowCanvas } from '@/components/workflow';
 import { ExecutionResultModal } from '@/components/workflow/ExecutionResultModal';
 import apiClient from '@/lib/api';
@@ -88,6 +88,8 @@ export default function WorkflowCanvasPage() {
         toast.success(`Workflow executed! Status: ${data.status}`);
         setExecutionResult(data);
         setShowResultModal(true);
+        // Refresh the runs list in the drawer
+        queryClient.invalidateQueries(['canvasRuns', workflowId]);
       },
       onError: (error: any) => {
         toast.error(error.response?.data?.message || 'Failed to run workflow');
@@ -126,47 +128,7 @@ export default function WorkflowCanvasPage() {
   };
 
   return (
-    <div className="h-screen flex flex-col bg-background">
-      {/* Header */}
-      <header className="flex-shrink-0 border-b border-border bg-card px-4 py-3">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-4">
-            <button
-              onClick={() => navigate('/workflows')}
-              className="flex items-center gap-2 text-muted-foreground hover:text-foreground transition-colors"
-            >
-              <ArrowLeft className="h-4 w-4" />
-              Back
-            </button>
-            <div className="h-6 w-px bg-border" />
-            <div className="flex items-center gap-3">
-              <input
-                type="text"
-                value={workflowMeta.workflow_id}
-                onChange={(e) => setWorkflowMeta((prev) => ({ ...prev, workflow_id: e.target.value }))}
-                placeholder="workflow_id"
-                disabled={!!workflowId}
-                className="px-2 py-1 bg-input border border-border rounded text-sm font-mono text-foreground w-36 disabled:opacity-60"
-              />
-              <input
-                type="text"
-                value={workflowMeta.name}
-                onChange={(e) => setWorkflowMeta((prev) => ({ ...prev, name: e.target.value }))}
-                placeholder="Workflow Name"
-                className="px-2 py-1 bg-input border border-border rounded text-sm font-medium text-foreground w-48"
-              />
-              <input
-                type="text"
-                value={workflowMeta.description}
-                onChange={(e) => setWorkflowMeta((prev) => ({ ...prev, description: e.target.value }))}
-                placeholder="Description"
-                className="px-2 py-1 bg-input border border-border rounded text-sm text-muted-foreground w-64"
-              />
-            </div>
-          </div>
-        </div>
-      </header>
-
+    <div className="h-screen w-screen overflow-hidden flex flex-col bg-[#161616]">
       {/* Canvas */}
       <main className="flex-1 relative overflow-hidden">
         {fetchLoading ? (
@@ -180,6 +142,14 @@ export default function WorkflowCanvasPage() {
             onSave={handleSave}
             onRun={handleRun}
             isLoading={isLoading}
+            workflowMeta={workflowMeta}
+            setWorkflowMeta={setWorkflowMeta}
+            onBack={() => navigate('/workflows')}
+            lastExecutionResult={executionResult}
+            onViewRun={(run) => {
+              setExecutionResult(run);
+              setShowResultModal(true);
+            }}
           />
         )}
       </main>

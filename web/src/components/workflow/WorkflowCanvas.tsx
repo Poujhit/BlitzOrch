@@ -15,13 +15,16 @@ import {
   BackgroundVariant,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { Save, Play } from 'lucide-react';
+import { Play, Home, Copy, CheckCheck } from 'lucide-react';
 import { toast } from 'react-hot-toast';
+import { cn } from '@/lib/utils';
 import TaskNode, { type TaskNodeData } from './TaskNode';
 import NodePalette from './NodePalette';
 import NodeEditorPanel from './NodeEditorPanel';
+import { FullScreenNodeEditor } from './FullScreenNodeEditor';
+import { RunsDrawer } from './RunsDrawer';
 import apiClient from '@/lib/api';
-import type { WorkflowDefinition, NodeDefinition, NodeTypeInfo } from '@/types/api';
+import type { WorkflowDefinition, NodeDefinition, NodeTypeInfo, ExecuteWorkflowResponse } from '@/types/api';
 
 const reactFlowNodeTypes = {
   taskNode: TaskNode,
@@ -33,6 +36,11 @@ interface WorkflowCanvasProps {
   onSave?: (workflow: WorkflowDefinition) => void;
   onRun?: (workflowId: string) => void;
   isLoading?: boolean;
+  workflowMeta?: { workflow_id: string; name: string; description: string };
+  setWorkflowMeta?: React.Dispatch<React.SetStateAction<{ workflow_id: string; name: string; description: string }>>;
+  onBack?: () => void;
+  lastExecutionResult?: ExecuteWorkflowResponse | null;
+  onViewRun?: (run: ExecuteWorkflowResponse) => void;
 }
 
 // Convert workflow definition to React Flow nodes and edges
@@ -245,6 +253,11 @@ export default function WorkflowCanvas({
   onSave,
   onRun,
   isLoading,
+  workflowMeta,
+  setWorkflowMeta,
+  onBack,
+  lastExecutionResult,
+  onViewRun,
 }: WorkflowCanvasProps) {
   // Use a ref to store actions so we can pass stable references to node data
   // while still accessing the latest state in the implementation
@@ -262,21 +275,32 @@ export default function WorkflowCanvas({
   const [edges, setEdges, onEdgesChange] = useEdgesState(initialData.edges);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [showCodeEditor, setShowCodeEditor] = useState(false);
+  const [showFullScreenEditor, setShowFullScreenEditor] = useState(false);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const [editingEdgeLabel, setEditingEdgeLabel] = useState<string>('');
+  const [copiedRawText, setCopiedRawText] = useState(false);
   const reactFlowWrapper = useRef<HTMLDivElement>(null);
 
   // Implement actions using ref to access latest nodes
   const handleNodeConfigure = useCallback((id: string) => {
     setSelectedNodeId(id);
-    setShowCodeEditor(true);
-  }, []);
+    const node = nodes.find((n) => n.id === id);
+    const nodeType = (node?.data as TaskNodeData)?.node_type?.toLowerCase();
+    if (nodeType === 'python') {
+      setShowFullScreenEditor(true);
+      setShowCodeEditor(false);
+    } else {
+      setShowCodeEditor(true);
+      setShowFullScreenEditor(false);
+    }
+  }, [nodes]);
 
   const handleNodeDelete = useCallback((id: string) => {
     setNodes((nds) => nds.filter((n) => n.id !== id));
     setEdges((eds) => eds.filter((e) => e.source !== id && e.target !== id));
     if (selectedNodeId === id) {
       setSelectedNodeId(null);
+      setShowFullScreenEditor(false);
       setShowCodeEditor(false);
     }
   }, [setNodes, setEdges, selectedNodeId]);
@@ -487,8 +511,39 @@ export default function WorkflowCanvas({
     toast.success('Connection deleted');
   }, [selectedEdgeId, setEdges]);
 
+
+
+  // Find the final node's output to display in the debug panel
+  const { finalNodeId, finalNodeOutput } = useMemo(() => {
+    if (!lastExecutionResult?.node_outputs) return { finalNodeId: null, finalNodeOutput: null };
+    const outputNodeIds = Object.keys(lastExecutionResult.node_outputs);
+    if (outputNodeIds.length === 0) return { finalNodeId: null, finalNodeOutput: null };
+
+    // Find nodes with outputs that have no outgoing edges
+    const leafNodeIds = outputNodeIds.filter(id => !edges.some(e => e.source === id));
+
+    // Default to the first leaf node, or the last executed node if no leaf nodes found
+    const nodeId = leafNodeIds.length > 0 ? leafNodeIds[0] : outputNodeIds[outputNodeIds.length - 1];
+
+    // Format the output
+    let formattedOutput = "";
+    try {
+      const output = lastExecutionResult.node_outputs[nodeId];
+      if (typeof output === 'object') {
+        formattedOutput = JSON.stringify(output, null, 2);
+      } else {
+        formattedOutput = String(output);
+      }
+    } catch {
+      formattedOutput = "Unable to parse output";
+    }
+
+    return { finalNodeId: nodeId, finalNodeOutput: formattedOutput };
+  }, [lastExecutionResult, edges]);
+
+
   return (
-    <div className="relative w-full h-full" ref={reactFlowWrapper}>
+    <div className="relative w-full h-full bg-[#161616]" ref={reactFlowWrapper}>
       <ReactFlow
         nodes={nodes}
         edges={edges}
@@ -497,19 +552,28 @@ export default function WorkflowCanvas({
         onConnect={onConnect}
         onNodeClick={(_event, node) => {
           setSelectedNodeId(node.id);
-          setShowCodeEditor(true);
+          const nodeType = (node.data as TaskNodeData)?.node_type?.toLowerCase();
+          if (nodeType === 'python') {
+            setShowFullScreenEditor(true);
+            setShowCodeEditor(false);
+          } else {
+            setShowCodeEditor(true);
+            setShowFullScreenEditor(false);
+          }
         }}
         onEdgeClick={onEdgeClick}
         nodeTypes={reactFlowNodeTypes}
         fitView
         proOptions={{ hideAttribution: true }}
-        className="bg-background"
+        className="bg-[#161616]"
         defaultEdgeOptions={{
+          type: 'smoothstep',
           animated: true,
-          markerEnd: { type: MarkerType.ArrowClosed },
+          style: { strokeWidth: 2, stroke: 'hsl(var(--primary))', opacity: 0.7 },
+          markerEnd: { type: MarkerType.ArrowClosed, color: 'hsl(var(--primary))' },
         }}
       >
-        <Background variant={BackgroundVariant.Dots} gap={20} size={1} color="hsl(var(--muted-foreground) / 0.2)" />
+        <Background variant={BackgroundVariant.Dots} gap={24} size={1} color="#2A2C35" />
         <Controls className="!bg-card !border-border !shadow-lg" />
         <MiniMap
           className="!bg-card !border-border"
@@ -528,47 +592,145 @@ export default function WorkflowCanvas({
           onAddNode={addNodeByType}
         />
 
-        {/* Toolbar */}
-        <Panel position="top-left" className="flex gap-2 ml-60">
-          <button
-            onClick={handleSave}
-            disabled={isLoading}
-            className="flex items-center gap-2 px-3 py-2 bg-success text-success-foreground rounded-lg hover:bg-success/90 disabled:opacity-50 transition-colors shadow-md"
-          >
-            <Save className="h-4 w-4" />
-            Save
-          </button>
-          {workflow?.workflow_id && (
-            <button
-              onClick={() => onRun?.(workflow.workflow_id)}
-              disabled={isLoading}
-              className="flex items-center gap-2 px-3 py-2 bg-accent text-accent-foreground rounded-lg hover:bg-accent/90 disabled:opacity-50 transition-colors shadow-md"
-            >
-              <Play className="h-4 w-4" />
-              Run
-            </button>
+        {/* Top Floating Action Bar (Left) */}
+        <Panel position="top-left" className="flex items-center gap-4 m-6">
+          <div className="flex bg-[#1c1c1f] rounded-2xl p-1.5 shadow-lg border border-white/5 gap-1 items-center">
+            {onBack && (
+              <button
+                onClick={onBack}
+                className="p-2.5 text-white/60 hover:text-white hover:bg-white/10 rounded-xl transition-all"
+                title="Dashboard"
+              >
+                <Home className="w-5 h-5" />
+              </button>
+            )}
+
+          </div>
+
+          {/* Optional Meta Editor Inline */}
+          {setWorkflowMeta && workflowMeta && (
+            <div className="flex bg-[#1c1c1f] rounded-2xl p-1.5 shadow-lg border border-white/5 gap-3 items-center px-4">
+              <input
+                type="text"
+                value={workflowMeta.name}
+                onChange={(e) => setWorkflowMeta({ ...workflowMeta, name: e.target.value })}
+                className="bg-transparent border-none text-white/90 font-medium w-32 focus:ring-0 outline-none placeholder:text-white/30 text-sm"
+                placeholder="Workflow name"
+              />
+              <div className="w-px h-6 bg-white/10" />
+              <button onClick={handleSave} disabled={isLoading} className="text-white/60 hover:text-white text-sm font-medium transition-colors cursor-pointer disabled:opacity-50">
+                Save
+              </button>
+            </div>
           )}
         </Panel>
 
-        <Panel position="top-right" className="bg-card border border-border rounded-lg p-3 shadow-lg max-w-xs">
-          <div className="space-y-2">
-            <p className="text-sm font-medium text-foreground">
-              {workflow?.name || 'New Workflow'}
-            </p>
-            <p className="text-xs text-muted-foreground">
-              {nodes.length} nodes · {edges.length} connections
-            </p>
+        {/* Top Floating Action Bar (Right) */}
+        <Panel position="top-right" className="flex items-center gap-4 m-6">
+          <RunsDrawer
+            workflowId={workflow?.workflow_id || null}
+            onViewRun={onViewRun || (() => { })}
+          />
+          <button
+            onClick={() => workflow?.workflow_id && onRun?.(workflow.workflow_id)}
+            disabled={isLoading}
+            className={cn(
+              "flex items-center gap-2 px-6 py-3 rounded-2xl font-bold text-sm transition-all shadow-lg",
+              isLoading
+                ? "bg-white/5 text-white/40 cursor-not-allowed border border-white/5"
+                : "bg-gradient-to-r from-cyan-500 to-blue-500 hover:from-cyan-400 hover:to-blue-400 text-white shadow-[0_0_20px_rgba(6,182,212,0.3)] hover:shadow-[0_0_30px_rgba(6,182,212,0.5)] hover:scale-[1.02] border border-cyan-400/20"
+            )}
+            title="Run Workflow"
+          >
+            <Play className={cn("w-4 h-4", isLoading ? "animate-pulse" : "")} fill="currentColor" />
+            {isLoading ? "Running..." : "Run Workflow"}
+          </button>
+        </Panel>
+
+        {/* Bottom Floating Info/Debug Panel (Right) */}
+        <Panel position="bottom-right" className="flex items-center gap-4 m-6 z-40">
+          <div className="flex flex-col bg-[#1c1c1f] rounded-3xl p-4 shadow-lg border border-white/5 w-72 min-h-[140px]">
+            <div className="flex items-center justify-between mb-3 border-b border-white/5 pb-2">
+              <span className="text-[11px] font-semibold text-white/90 uppercase tracking-widest flex items-center gap-2">
+                <span className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse" />
+                Debug Output
+              </span>
+            </div>
+            <div className="space-y-2 flex-1">
+              {lastExecutionResult ? (
+                <>
+                  <p className={cn(
+                    "text-[10px] font-mono font-semibold",
+                    lastExecutionResult.status === 'COMPLETED' ? "text-emerald-400" :
+                      lastExecutionResult.status === 'FAILED' ? "text-red-400" : "text-blue-400"
+                  )}>
+                    [{lastExecutionResult.status}] Execution finished
+                  </p>
+                  <p className="text-[10px] text-white/50 font-mono">
+                    [Time] {lastExecutionResult.execution_time_ms}ms
+                  </p>
+                  <p className="text-[10px] text-white/50 font-mono">
+                    [Nodes] {Object.keys(lastExecutionResult.node_statuses || {}).length} executed
+                  </p>
+                  {lastExecutionResult.error_message && (
+                    <p className="text-[10px] text-red-400/90 font-mono mt-1 leading-tight whitespace-pre-wrap">
+                      [Error] {lastExecutionResult.error_message}
+                    </p>
+                  )}
+                  {finalNodeOutput && !lastExecutionResult.error_message && (
+                    <div className="mt-2 flex flex-col gap-1 border-t border-white/5 pt-2 relative group">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[10px] text-white/50 font-mono flex items-center">
+                          [Output] {finalNodeId && <span className="text-cyan-400/70 truncate ml-2">from {finalNodeId}</span>}
+                        </span>
+                        <button
+                          onClick={() => {
+                            if (finalNodeOutput) {
+                              navigator.clipboard.writeText(finalNodeOutput);
+                              toast.success('Copied final output to clipboard');
+                              setCopiedRawText(true);
+                              setTimeout(() => setCopiedRawText(false), 2000);
+                            }
+                          }}
+                          className="p-1 hover:bg-white/10 rounded transition-colors"
+                          title="Copy Output"
+                        >
+                          {copiedRawText ? <CheckCheck className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5 text-white/40 group-hover:text-white/80 transition-colors" />}
+                        </button>
+                      </div>
+                      <pre className="text-[10px] text-white/80 font-mono bg-black/20 p-2 rounded border border-white/5 max-h-32 overflow-y-auto custom-scrollbar overflow-x-hidden whitespace-pre-wrap break-words mt-1">
+                        {finalNodeOutput}
+                      </pre>
+                    </div>
+                  )}
+                </>
+              ) : (
+                <>
+                  <p className="text-[10px] text-white/40 font-mono">
+                    [Info] System ready
+                  </p>
+                  <p className="text-[10px] text-white/40 font-mono">
+                    [Log] Waiting for execution...
+                  </p>
+                </>
+              )}
+            </div>
+            <p className="text-[9px] text-white/20 uppercase tracking-widest text-right mt-2">v2.1.0-alpha</p>
           </div>
         </Panel>
       </ReactFlow>
 
       {/* Node Editor Panel */}
-      {showCodeEditor && selectedNodeId && selectedNodeData && (
+      {showCodeEditor && selectedNodeId && selectedNodeData && !showFullScreenEditor && (
         <NodeEditorPanel
-          nodeData={selectedNodeData}
+          nodeData={selectedNodeData as TaskNodeData}
           onClose={() => {
             setShowCodeEditor(false);
             setSelectedNodeId(null);
+          }}
+          onOpenFullScreen={() => {
+            setShowCodeEditor(false);
+            setShowFullScreenEditor(true);
           }}
           onUpdateField={updateSelectedNodeField}
           onUpdateCode={updateSelectedNodeCode}
@@ -591,6 +753,46 @@ export default function WorkflowCanvas({
                   { id: 'speedrun' }
                 );
                 console.log('Speedrun result:', result);
+                if (result.inferred_schema) {
+                  updateSelectedNodeField('output_schema', result.inferred_schema);
+                  toast.success('Output schema updated!');
+                }
+              } else {
+                toast.error(result.error_message || 'Speedrun failed', { id: 'speedrun' });
+              }
+            } catch (error) {
+              console.error('Speedrun error:', error);
+              toast.error('Failed to discover schema', { id: 'speedrun' });
+            }
+          }}
+        />
+      )}
+
+      {/* Full Screen Node Editor Overlay */}
+      {showFullScreenEditor && selectedNodeId && selectedNodeData && (
+        <FullScreenNodeEditor
+          nodeData={selectedNodeData}
+          onClose={() => setShowFullScreenEditor(false)}
+          onUpdateField={updateSelectedNodeField}
+          onUpdateCode={updateSelectedNodeCode}
+          onSpeedrun={async () => {
+            if (!selectedNodeData) return;
+
+            toast.loading('Discovering schema...', { id: 'speedrun' });
+
+            try {
+              const result = await apiClient.speedrunNode(
+                selectedNodeData.node_type || 'python',
+                selectedNodeData.python_code || '',
+                selectedNodeData.test_inputs || {},
+                selectedNodeData.config
+              );
+
+              if (result.success) {
+                toast.success(
+                  `Schema discovered in ${result.execution_time_ms}ms!`,
+                  { id: 'speedrun' }
+                );
                 if (result.inferred_schema) {
                   updateSelectedNodeField('output_schema', result.inferred_schema);
                   toast.success('Output schema updated!');

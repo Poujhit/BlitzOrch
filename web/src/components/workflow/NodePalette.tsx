@@ -39,17 +39,17 @@ export function NodePalette({ nodeTypes, onAddNode, className }: NodePaletteProp
   return (
     <div
       className={cn(
-        'absolute left-4 top-4 z-10',
-        'bg-card/95 backdrop-blur-sm rounded-xl shadow-xl',
-        'border border-border/50 p-3 w-56',
+        'absolute right-6 top-24 z-10',
+        'bg-[#1c1c1f] rounded-3xl shadow-clay-dark border border-white/5',
+        'p-4 w-64',
         className
       )}
     >
-      <h4 className="text-xs font-semibold text-muted-foreground mb-3 uppercase tracking-wider">
-        Add Node
+      <h4 className="text-xs font-semibold text-white mb-4 uppercase tracking-wider pl-2">
+        Nodes
       </h4>
 
-      <div className="space-y-4 max-h-[70vh] overflow-y-auto pr-1">
+      <div className="space-y-6 max-h-[70vh] overflow-y-auto pr-2 custom-scrollbar">
         {sortedCategories.map((category) => {
           const nodes = categories[category];
           // Determine category label
@@ -57,10 +57,10 @@ export function NodePalette({ nodeTypes, onAddNode, className }: NodePaletteProp
 
           return (
             <div key={category}>
-              <span className="text-[10px] uppercase text-muted-foreground/70 font-medium">
+              <span className="text-[10px] uppercase text-white/40 font-bold tracking-widest pl-2 mb-2 block">
                 {label}
               </span>
-              <div className="mt-1 space-y-1">
+              <div className="space-y-2">
                 {nodes.map((node) => {
                   const Icon = ICON_MAP[node.icon] || ICON_MAP[node.type] || ICON_MAP.default;
 
@@ -70,23 +70,20 @@ export function NodePalette({ nodeTypes, onAddNode, className }: NodePaletteProp
                       onClick={() => onAddNode(node.type)}
                       title={node.description}
                       className={cn(
-                        'w-full flex items-center gap-3 p-2 rounded-lg',
-                        'hover:bg-muted/80 transition-colors text-left',
-                        'group focus:outline-none focus:ring-2 focus:ring-primary/50'
+                        'w-full flex items-center gap-3 p-1.5 rounded-full',
+                        'bg-white/5 hover:bg-white/10 transition-all text-left shadow-clay-dark-sm',
+                        'group focus:outline-none border border-white/5'
                       )}
                     >
                       <div
-                        className="w-8 h-8 rounded-lg flex items-center justify-center text-white flex-shrink-0"
-                        style={{ backgroundColor: node.color || '#64748b' }}
+                        className="w-8 h-8 rounded-full flex items-center justify-center text-white flex-shrink-0 shadow-inner"
+                        style={{ backgroundColor: node.color || '#3b82f6', boxShadow: 'inset 0 2px 4px rgba(255,255,255,0.3)' }}
                       >
-                        <Icon className="h-4 w-4" />
+                        <Icon className="h-4 w-4 drop-shadow-md" />
                       </div>
-                      <div className="min-w-0">
-                        <span className="text-sm font-medium text-foreground block truncate">
+                      <div className="min-w-0 flex-1 py-1">
+                        <span className="text-[13px] font-medium text-white/90 block truncate">
                           {node.name}
-                        </span>
-                        <span className="text-[10px] text-muted-foreground line-clamp-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                          {node.description}
                         </span>
                       </div>
                     </button>
@@ -98,7 +95,7 @@ export function NodePalette({ nodeTypes, onAddNode, className }: NodePaletteProp
         })}
 
         {nodeTypes.length === 0 && (
-          <div className="text-center py-4 text-xs text-muted-foreground">
+          <div className="text-center py-4 text-xs text-white/40">
             Loading types...
           </div>
         )}

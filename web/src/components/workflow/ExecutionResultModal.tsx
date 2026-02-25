@@ -1,6 +1,5 @@
 import { useState } from 'react';
-import { X, CheckCircle, AlertCircle, Terminal, FileJson, Activity, Clock } from 'lucide-react';
-import Editor from '@monaco-editor/react';
+import { X, CheckCircle, AlertCircle, FileJson, Activity, Clock } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { ExecuteWorkflowResponse } from '@/types/api';
 
@@ -9,7 +8,17 @@ interface ExecutionResultModalProps {
   onClose: () => void;
 }
 
-type TabId = 'outputs' | 'statuses' | 'logs' | 'raw';
+type TabId = 'outputs' | 'statuses' | 'raw';
+
+function JsonView({ data }: { data: unknown }) {
+  return (
+    <pre
+      className="p-4 text-sm font-mono text-[#d4d4d4] whitespace-pre-wrap break-words leading-relaxed"
+    >
+      {JSON.stringify(data, null, 2)}
+    </pre>
+  );
+}
 
 export function ExecutionResultModal({ result, onClose }: ExecutionResultModalProps) {
   const [activeTab, setActiveTab] = useState<TabId>('outputs');
@@ -36,7 +45,7 @@ export function ExecutionResultModal({ result, onClose }: ExecutionResultModalPr
                 <span>•</span>
                 <span className="flex items-center gap-1">
                   <Clock className="h-3 w-3" />
-                  {result.execution_time_seconds.toFixed(3)}s
+                  {(result.execution_time_ms / 1000).toFixed(3)}s
                 </span>
               </div>
             </div>
@@ -49,7 +58,7 @@ export function ExecutionResultModal({ result, onClose }: ExecutionResultModalPr
           </button>
         </div>
 
-        {/* Error Message Baner */}
+        {/* Error Message Banner */}
         {!result.success && result.error_message && (
           <div className="p-3 bg-destructive/10 border-b border-destructive/20 text-destructive text-sm font-medium px-6">
             Error: {result.error_message}
@@ -80,19 +89,7 @@ export function ExecutionResultModal({ result, onClose }: ExecutionResultModalPr
             )}
           >
             <Activity className="h-4 w-4" />
-            Task Statuses
-          </button>
-          <button
-            onClick={() => setActiveTab('logs')}
-            className={cn(
-              "flex items-center gap-2 px-4 py-3 text-sm font-medium border-b-2 transition-colors",
-              activeTab === 'logs'
-                ? "border-primary text-foreground bg-primary/5"
-                : "border-transparent text-muted-foreground hover:text-foreground hover:bg-muted/50"
-            )}
-          >
-            <Terminal className="h-4 w-4" />
-            Logs
+            Node Statuses
           </button>
           <button
             onClick={() => setActiveTab('raw')}
@@ -109,70 +106,10 @@ export function ExecutionResultModal({ result, onClose }: ExecutionResultModalPr
         </div>
 
         {/* Content */}
-        <div className="flex-1 overflow-hidden bg-[#1e1e1e]">
-          {activeTab === 'outputs' && (
-            <Editor
-              height="100%"
-              defaultLanguage="json"
-              theme="vs-dark"
-              value={JSON.stringify(result.task_outputs, null, 2)}
-              options={{
-                readOnly: true,
-                minimap: { enabled: false },
-                fontSize: 13,
-                wordWrap: 'on',
-                scrollBeyondLastLine: false,
-              }}
-            />
-          )}
-
-          {activeTab === 'statuses' && (
-            <Editor
-              height="100%"
-              defaultLanguage="json"
-              theme="vs-dark"
-              value={JSON.stringify(result.task_statuses, null, 2)}
-              options={{
-                readOnly: true,
-                minimap: { enabled: false },
-                fontSize: 13,
-                wordWrap: 'on',
-                scrollBeyondLastLine: false,
-              }}
-            />
-          )}
-
-          {activeTab === 'logs' && (
-            <Editor
-              height="100%"
-              defaultLanguage="plaintext" // or "log" if supported, but plaintext is safe
-              theme="vs-dark"
-              value={result.historical_log || "No logs available."}
-              options={{
-                readOnly: true,
-                minimap: { enabled: true },
-                fontSize: 12,
-                wordWrap: 'on',
-                scrollBeyondLastLine: false,
-              }}
-            />
-          )}
-
-          {activeTab === 'raw' && (
-            <Editor
-              height="100%"
-              defaultLanguage="json"
-              theme="vs-dark"
-              value={JSON.stringify(result, null, 2)}
-              options={{
-                readOnly: true,
-                minimap: { enabled: false },
-                fontSize: 13,
-                wordWrap: 'on',
-                scrollBeyondLastLine: false,
-              }}
-            />
-          )}
+        <div className="flex-1 overflow-auto bg-[#1e1e1e]">
+          {activeTab === 'outputs' && <JsonView data={result.node_outputs} />}
+          {activeTab === 'statuses' && <JsonView data={result.node_statuses} />}
+          {activeTab === 'raw' && <JsonView data={result} />}
         </div>
 
         {/* Footer */}

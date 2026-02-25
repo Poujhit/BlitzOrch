@@ -18,6 +18,7 @@ import type {
   GetNodeTypesResponse,
   SpeedrunRequest,
   SpeedrunResponse,
+  WorkflowRun,
 } from '@/types/api';
 
 // Dynamic API base URL configuration
@@ -252,6 +253,21 @@ class ApiClient {
     const response: AxiosResponse<SpeedrunResponse> = await this.api.post(
       '/nodes/speedrun',
       request
+    );
+    return response.data;
+  }
+
+  // Workflow Runs (Execution History)
+  async listWorkflowRuns(workflowId: string): Promise<WorkflowRun[]> {
+    const response: AxiosResponse<WorkflowRun[]> = await this.api.get(
+      `/workflows/${workflowId}/runs`
+    );
+    return response.data;
+  }
+
+  async getRun(instanceId: string): Promise<WorkflowRun> {
+    const response: AxiosResponse<WorkflowRun> = await this.api.get(
+      `/runs/${instanceId}`
     );
     return response.data;
   }
