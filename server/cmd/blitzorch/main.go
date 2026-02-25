@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"time"
 
 	"blitzorch/internal/api"
 	"blitzorch/internal/config"
@@ -47,12 +48,22 @@ func main() {
 	ah := executor.NewSimpleAgentHook()
 	logging.Info("Agent Hook (Simple) initialized.")
 
-	// Initialize the Execution Coordinator (direct Python execution)
+	// Connect to NATS
+	natsClient, err := executor.NewNATSClient(
+		cfg.NATSUrl,
+		time.Duration(cfg.NATSTaskTimeout)*time.Second,
+	)
+	if err != nil {
+		logging.LogError("Failed to connect to NATS: %v (Python execution will be unavailable)", err)
+		// Don't fatal — allow orchestrator to start without NATS for non-Python workflows
+		natsClient = nil
+	}
+
+	// Initialize the Execution Coordinator
 	ec, err := executor.NewManager(
 		cfg.WorkerPoolSize,
 		ah,
-		cfg.PythonInterpreter,
-		cfg.AllowedBaseIOPath,
+		natsClient,
 	)
 	if err != nil {
 		logging.Fatal("Failed to initialize Execution Coordinator", err)
