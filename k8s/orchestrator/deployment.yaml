@@ -1,0 +1,64 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: blitzorch-orchestrator
+  labels:
+    app: blitzorch
+    component: orchestrator
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: blitzorch
+      component: orchestrator
+  template:
+    metadata:
+      labels:
+        app: blitzorch
+        component: orchestrator
+    spec:
+      dnsConfig:
+        options:
+          - name: ndots
+            value: "2"
+      containers:
+        - name: orchestrator
+          image: blitzorch-orchestrator
+          ports:
+            - containerPort: 8000
+          env:
+            - name: ORCHESTRATOR_HTTP_SERVER_PORT
+              value: "8000"
+            - name: ORCHESTRATOR_NATS_URL
+              value: "nats://nats:4222"
+            - name: ORCHESTRATOR_NATS_TASK_TIMEOUT
+              value: "300"
+            - name: ORCHESTRATOR_DATABASE_TYPE
+              value: "sqlite"
+            - name: ORCHESTRATOR_SQLITE_DB_PATH
+              value: "/app/data/workflows.db"
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "256Mi"
+            limits:
+              cpu: "1"
+              memory: "512Mi"
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 10
+            periodSeconds: 30
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          volumeMounts:
+            - name: data
+              mountPath: /app/data
+      volumes:
+        - name: data
+          emptyDir: {}

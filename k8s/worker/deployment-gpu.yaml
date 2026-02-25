@@ -1,0 +1,57 @@
+# # GPU tier — ML training/inference (scale-to-zero via KEDA)
+# apiVersion: apps/v1
+# kind: Deployment
+# metadata:
+#   name: blitzorch-worker-gpu
+#   labels:
+#     app: blitzorch
+#     component: worker
+#     tier: gpu
+# spec:
+#   replicas: 0  # Scaled by KEDA, starts at 0
+#   selector:
+#     matchLabels:
+#       app: blitzorch
+#       component: worker
+#       tier: gpu
+#   template:
+#     metadata:
+#       labels:
+#         app: blitzorch
+#         component: worker
+#         tier: gpu
+#     spec:
+#       containers:
+#         - name: worker
+#           image: blitzorch-worker
+#           env:
+#             - name: NATS_URL
+#               value: "nats://nats:4222"
+#             - name: NATS_SUBJECT
+#               value: "blitzorch.tasks.python.gpu"
+#             - name: WORKER_QUEUE
+#               value: "python-workers-gpu"
+#             - name: PACKAGES_DIR
+#               value: "/packages"
+#             - name: PYTHONPATH
+#               value: "/packages"
+#           resources:
+#             requests:
+#               cpu: "2"
+#               memory: "8Gi"
+#               # nvidia.com/gpu: "1"  # Uncomment when GPU nodes available
+#             limits:
+#               cpu: "4"
+#               memory: "16Gi"
+#               # nvidia.com/gpu: "1"
+#           volumeMounts:
+#             - name: packages
+#               mountPath: /packages
+#       volumes:
+#         - name: packages
+#           persistentVolumeClaim:
+#             claimName: worker-packages
+#       # tolerations:  # Uncomment for GPU node scheduling
+#       #   - key: nvidia.com/gpu
+#       #     operator: Exists
+#       #     effect: NoSchedule
