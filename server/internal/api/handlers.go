@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 
+	"blitzorch/internal/callback"
 	"blitzorch/internal/executor"
 	"blitzorch/internal/logging"
 	"blitzorch/internal/state"
@@ -16,6 +17,7 @@ type APIHandler struct {
 	WorkflowManager      *workflow.Manager
 	StateManager         *state.Manager
 	ExecutionCoordinator *executor.Manager
+	CallbackDispatcher   *callback.Dispatcher
 }
 
 // NewAPIHandler creates a new APIHandler instance

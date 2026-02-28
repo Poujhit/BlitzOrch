@@ -9,6 +9,7 @@ import (
 
 	"blitzorch/internal/logging"
 	"blitzorch/internal/models"
+	"blitzorch/internal/state"
 
 	"github.com/go-chi/chi/v5"
 )
@@ -238,8 +239,25 @@ func (h *APIHandler) TriggerWorkflow(w http.ResponseWriter, r *http.Request) {
 	// Set UserID from JWT token (override any value in request)
 	userID := fmt.Sprintf("%d", claims.UserID)
 
+	// Determine invocation mode (default: sync for backward compatibility)
+	invocationMode := "sync"
+	if req.InvocationMode == "async" {
+		invocationMode = "async"
+	}
+
+	// Build trigger options
+	callerCtx := models.CallerContext{
+		Type:        models.CallerUser,
+		UserID:      userID,
+		CallbackURL: req.CallbackURL,
+	}
+
 	// Create and start the workflow instance
-	instance, err := h.StateManager.CreateAndStartWorkflowInstance(r.Context(), workflowID, userID, req.InitialContext)
+	instance, err := h.StateManager.CreateAndStartWorkflowInstance(
+		r.Context(), workflowID, userID, req.InitialContext,
+		state.WithInvocationMode(invocationMode),
+		state.WithCallerContext(callerCtx),
+	)
 	if err != nil {
 		if err.Error() == fmt.Sprintf("failed to get internal workflow definition '%s': workflow with ID '%s' not found in database", workflowID, workflowID) ||
 			err.Error() == fmt.Sprintf("workflow with ID '%s' not found in database", workflowID) {
@@ -250,6 +268,25 @@ func (h *APIHandler) TriggerWorkflow(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Async mode: return immediately with 202 Accepted
+	if invocationMode == "async" {
+		// Subscribe callback dispatcher if a callback URL is provided
+		if req.CallbackURL != "" && h.CallbackDispatcher != nil {
+			go h.CallbackDispatcher.WatchInstance(instance.InstanceID)
+		}
+
+		resp := models.AsyncTriggerResponse{
+			InstanceID: instance.InstanceID,
+			WorkflowID: workflowID,
+			Status:     "RUNNING",
+			Message:    "Workflow triggered asynchronously. Use GET /instances/{instance_id}/status to poll, or GET /instances/{instance_id}/stream for live updates.",
+		}
+		respondJSON(w, http.StatusAccepted, resp)
+		logging.LogInfo("TriggerWorkflow (async) for %s, instance %s by user %s.", workflowID, instance.InstanceID, claims.Username)
+		return
+	}
+
+	// Sync mode: wait for completion (existing behavior)
 	logging.LogInfo("Workflow instance '%s' created for %s, waiting for completion...", instance.InstanceID, workflowID)
 
 	// Wait for the workflow to complete (with a 10 minute timeout)

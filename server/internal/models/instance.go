@@ -49,6 +49,10 @@ type WorkflowInstance struct {
 	ErrorMessage   string                   `json:"error_message,omitempty"`
 	EventLog       []string                 `json:"event_log"`
 
+	// Phase 1.8: Async invocation support
+	InvocationMode string        `json:"invocation_mode,omitempty"` // "sync" or "async"
+	Caller         CallerContext `json:"caller,omitempty"`          // Who triggered this run
+
 	Mu sync.RWMutex `json:"-"`
 }
 

@@ -56,6 +56,35 @@ type CreateWorkflowResponse struct {
 
 type TriggerWorkflowRequest struct {
 	InitialContext map[string]interface{} `json:"initial_context,omitempty"`
+	InvocationMode string                 `json:"invocation_mode,omitempty"` // "sync" (default) or "async"
+	CallbackURL    string                 `json:"callback_url,omitempty"`    // URL to POST results to (async only)
+}
+
+// CallerType identifies who or what triggered a workflow run.
+type CallerType string
+
+const (
+	CallerUser  CallerType = "user"
+	CallerAgent CallerType = "agent"   // Phase 2: LLM agents
+	CallerAPI   CallerType = "api_key" // Future: API key callers
+)
+
+// CallerContext carries metadata about the initiator of a workflow execution.
+// In Phase 2, agents will pass their AgentID and ParentInstanceID here.
+type CallerContext struct {
+	Type             CallerType `json:"caller_type"`
+	UserID           string     `json:"user_id"`
+	AgentID          string     `json:"agent_id,omitempty"` // Phase 2
+	CallbackURL      string     `json:"callback_url,omitempty"`
+	ParentInstanceID string     `json:"parent_instance_id,omitempty"` // Phase 2: sub-workflow tracking
+}
+
+// AsyncTriggerResponse is returned when a workflow is triggered in async mode.
+type AsyncTriggerResponse struct {
+	InstanceID string `json:"instance_id"`
+	WorkflowID string `json:"workflow_id"`
+	Status     string `json:"status"` // "RUNNING"
+	Message    string `json:"message"`
 }
 
 type TriggerWorkflowResponse struct {

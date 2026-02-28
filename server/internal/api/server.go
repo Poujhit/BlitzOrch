@@ -9,6 +9,7 @@ import (
 	"syscall"
 	"time"
 
+	"blitzorch/internal/callback"
 	"blitzorch/internal/config"
 	"blitzorch/internal/executor"
 	"blitzorch/internal/logging"
@@ -22,6 +23,11 @@ import (
 func StartHTTPServer(port int, cfg *config.Config, wm *workflow.Manager, stm *state.Manager, ec *executor.Manager) error {
 	handler := NewAPIHandler(wm, stm, ec)
 	router := chi.NewRouter()
+
+	// Initialize callback dispatcher
+	callbackSecret := os.Getenv("CALLBACK_SECRET")
+	callbackDispatcher := callback.NewDispatcher(stm, callbackSecret)
+	handler.CallbackDispatcher = callbackDispatcher
 
 	router.Use(middleware.RequestID)
 	router.Use(middleware.RealIP)
@@ -57,8 +63,9 @@ func StartHTTPServer(port int, cfg *config.Config, wm *workflow.Manager, stm *st
 		r.Delete("/workflows/{workflow_id}", handler.DeleteWorkflow)
 		r.Post("/workflows/{workflow_id}/trigger", handler.TriggerWorkflow)
 
-		// Execution status
+		// Execution status & streaming
 		r.Get("/instances/{instance_id}/status", handler.GetWorkflowStatus)
+		r.Get("/instances/{instance_id}/stream", handler.StreamInstance)
 
 		// Workflow runs (execution history)
 		r.Get("/workflows/{workflow_id}/runs", handler.ListWorkflowRuns)
@@ -78,7 +85,7 @@ func StartHTTPServer(port int, cfg *config.Config, wm *workflow.Manager, stm *st
 	srv := &http.Server{
 		Addr:         serverAddr,
 		Handler:      router,
-		WriteTimeout: 15 * time.Second,
+		WriteTimeout: 0, // Disabled for SSE streaming (long-lived connections)
 		ReadTimeout:  15 * time.Second,
 		IdleTimeout:  60 * time.Second,
 	}
