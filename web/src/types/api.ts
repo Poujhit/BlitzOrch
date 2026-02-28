@@ -90,6 +90,28 @@ export interface CreateWorkflowResponse {
 // Workflow Execution Types
 export interface TriggerWorkflowRequest {
   initial_context?: Record<string, string>;
+  invocation_mode?: 'sync' | 'async';
+  callback_url?: string;
+}
+
+// Phase 1.8: Async trigger response
+export interface AsyncTriggerResponse {
+  instance_id: string;
+  workflow_id: string;
+  status: string;
+  message: string;
+}
+
+// Phase 1.8: SSE event from /instances/{id}/stream
+export interface SSENodeEvent {
+  type: 'node_status' | 'workflow_complete' | 'workflow_failed';
+  instance_id: string;
+  workflow_id?: string;
+  node_id?: string;
+  status: string;
+  output?: Record<string, any>;
+  error?: string;
+  timestamp: string;
 }
 
 export interface TaskStatus {

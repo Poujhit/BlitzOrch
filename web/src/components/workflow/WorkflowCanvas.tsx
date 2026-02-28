@@ -15,7 +15,7 @@ import {
   BackgroundVariant,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { Play, Home, Copy, CheckCheck } from 'lucide-react';
+import { Play, Home, Copy, CheckCheck, Loader2 } from 'lucide-react';
 import { toast } from 'react-hot-toast';
 import { cn } from '@/lib/utils';
 import TaskNode, { type TaskNodeData } from './TaskNode';
@@ -25,6 +25,7 @@ import { FullScreenNodeEditor } from './FullScreenNodeEditor';
 import { RunsDrawer } from './RunsDrawer';
 import apiClient from '@/lib/api';
 import type { WorkflowDefinition, NodeDefinition, NodeTypeInfo, ExecuteWorkflowResponse } from '@/types/api';
+import type { LiveNodeStatus, ExecutionLogEntry } from '@/pages/WorkflowCanvasPage';
 
 const reactFlowNodeTypes = {
   taskNode: TaskNode,
@@ -36,6 +37,11 @@ interface WorkflowCanvasProps {
   onSave?: (workflow: WorkflowDefinition) => void;
   onRun?: (workflowId: string) => void;
   isLoading?: boolean;
+  isExecuting?: boolean;
+  liveNodeStatuses?: Record<string, LiveNodeStatus>;
+  executionLog?: ExecutionLogEntry[];
+  executionStartTime?: number | null;
+  currentInstanceId?: string | null;
   workflowMeta?: { workflow_id: string; name: string; description: string };
   setWorkflowMeta?: React.Dispatch<React.SetStateAction<{ workflow_id: string; name: string; description: string }>>;
   onBack?: () => void;
@@ -253,6 +259,11 @@ export default function WorkflowCanvas({
   onSave,
   onRun,
   isLoading,
+  isExecuting,
+  liveNodeStatuses,
+  executionLog,
+  executionStartTime,
+  currentInstanceId,
   workflowMeta,
   setWorkflowMeta,
   onBack,
@@ -279,7 +290,49 @@ export default function WorkflowCanvas({
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const [editingEdgeLabel, setEditingEdgeLabel] = useState<string>('');
   const [copiedRawText, setCopiedRawText] = useState(false);
+  const [elapsedTime, setElapsedTime] = useState(0);
   const reactFlowWrapper = useRef<HTMLDivElement>(null);
+
+  // Phase 1.8: Update node statuses from live SSE events
+  // Also resets all nodes to 'pending' when a new execution starts (liveNodeStatuses is empty)
+  useEffect(() => {
+    if (!liveNodeStatuses) return;
+
+    // When a new execution starts, liveNodeStatuses is reset to {}
+    // Reset all canvas nodes to 'pending' so old colours are cleared
+    if (Object.keys(liveNodeStatuses).length === 0 && isExecuting) {
+      setNodes(prevNodes => prevNodes.map(node => ({
+        ...node,
+        data: { ...node.data, status: 'pending' },
+      })));
+      return;
+    }
+
+    setNodes(prevNodes => prevNodes.map(node => {
+      const liveStatus = liveNodeStatuses[node.id];
+      if (liveStatus) {
+        return {
+          ...node,
+          data: {
+            ...node.data,
+            status: liveStatus.status,
+          },
+        };
+      }
+      return node;
+    }));
+  }, [liveNodeStatuses, isExecuting, setNodes]);
+
+  // Phase 1.8: Elapsed time counter
+  useEffect(() => {
+    if (!isExecuting || !executionStartTime) {
+      return;
+    }
+    const interval = setInterval(() => {
+      setElapsedTime(Math.floor((Date.now() - executionStartTime) / 1000));
+    }, 100);
+    return () => clearInterval(interval);
+  }, [isExecuting, executionStartTime]);
 
   // Implement actions using ref to access latest nodes
   const handleNodeConfigure = useCallback((id: string) => {
@@ -543,182 +596,278 @@ export default function WorkflowCanvas({
 
 
   return (
-    <div className="relative w-full h-full bg-[#161616]" ref={reactFlowWrapper}>
-      <ReactFlow
-        nodes={nodes}
-        edges={edges}
-        onNodesChange={onNodesChange}
-        onEdgesChange={onEdgesChange}
-        onConnect={onConnect}
-        onNodeClick={(_event, node) => {
-          setSelectedNodeId(node.id);
-          const nodeType = (node.data as TaskNodeData)?.node_type?.toLowerCase();
-          if (nodeType === 'python') {
-            setShowFullScreenEditor(true);
-            setShowCodeEditor(false);
-          } else {
-            setShowCodeEditor(true);
-            setShowFullScreenEditor(false);
-          }
-        }}
-        onEdgeClick={onEdgeClick}
-        nodeTypes={reactFlowNodeTypes}
-        fitView
-        proOptions={{ hideAttribution: true }}
-        className="bg-[#161616]"
-        defaultEdgeOptions={{
-          type: 'smoothstep',
-          animated: true,
-          style: { strokeWidth: 2, stroke: 'hsl(var(--primary))', opacity: 0.7 },
-          markerEnd: { type: MarkerType.ArrowClosed, color: 'hsl(var(--primary))' },
-        }}
-      >
-        <Background variant={BackgroundVariant.Dots} gap={24} size={1} color="#2A2C35" />
-        <Controls className="!bg-card !border-border !shadow-lg" />
-        <MiniMap
-          className="!bg-card !border-border"
-          nodeColor={(node) => {
-            const status = (node.data as TaskNodeData)?.status;
-            if (status === 'completed') return 'hsl(var(--success))';
-            if (status === 'running') return 'hsl(var(--warning))';
-            if (status === 'failed') return 'hsl(var(--destructive))';
-            return 'hsl(var(--primary))';
+    <div className="relative w-full h-full bg-[#161616] flex flex-col" ref={reactFlowWrapper}>
+      {/* Canvas area — takes remaining space above the bottom pane */}
+      <div className="flex-1 relative min-h-0">
+        <ReactFlow
+          nodes={nodes}
+          edges={edges}
+          onNodesChange={onNodesChange}
+          onEdgesChange={onEdgesChange}
+          onConnect={onConnect}
+          onNodeClick={(_event, node) => {
+            setSelectedNodeId(node.id);
+            const nodeType = (node.data as TaskNodeData)?.node_type?.toLowerCase();
+            if (nodeType === 'python') {
+              setShowFullScreenEditor(true);
+              setShowCodeEditor(false);
+            } else {
+              setShowCodeEditor(true);
+              setShowFullScreenEditor(false);
+            }
           }}
-          maskColor="hsl(var(--background) / 0.8)"
-        />
+          onEdgeClick={onEdgeClick}
+          nodeTypes={reactFlowNodeTypes}
+          fitView
+          proOptions={{ hideAttribution: true }}
+          className="bg-[#161616]"
+          defaultEdgeOptions={{
+            type: 'smoothstep',
+            animated: true,
+            style: { strokeWidth: 2, stroke: 'hsl(var(--primary))', opacity: 0.7 },
+            markerEnd: { type: MarkerType.ArrowClosed, color: 'hsl(var(--primary))' },
+          }}
+        >
+          <Background variant={BackgroundVariant.Dots} gap={24} size={1} color="#2A2C35" />
+          <Controls className="!bg-card !border-border !shadow-lg" />
+          <MiniMap
+            className="!bg-card !border-border"
+            nodeColor={(node) => {
+              const status = (node.data as TaskNodeData)?.status;
+              if (status === 'completed') return 'hsl(var(--success))';
+              if (status === 'running') return 'hsl(var(--warning))';
+              if (status === 'failed') return 'hsl(var(--destructive))';
+              return 'hsl(var(--primary))';
+            }}
+            maskColor="hsl(var(--background) / 0.8)"
+          />
 
-        <NodePalette
-          nodeTypes={nodeTypes}
-          onAddNode={addNodeByType}
-        />
+          <NodePalette
+            nodeTypes={nodeTypes}
+            onAddNode={addNodeByType}
+          />
 
-        {/* Top Floating Action Bar (Left) */}
-        <Panel position="top-left" className="flex items-center gap-4 m-6">
-          <div className="flex bg-[#1c1c1f] rounded-2xl p-1.5 shadow-lg border border-white/5 gap-1 items-center">
-            {onBack && (
-              <button
-                onClick={onBack}
-                className="p-2.5 text-white/60 hover:text-white hover:bg-white/10 rounded-xl transition-all"
-                title="Dashboard"
-              >
-                <Home className="w-5 h-5" />
-              </button>
+          {/* Top Floating Action Bar (Left) */}
+          <Panel position="top-left" className="flex items-center gap-4 m-6">
+            <div className="flex bg-[#1c1c1f] rounded-2xl p-1.5 shadow-lg border border-white/5 gap-1 items-center">
+              {onBack && (
+                <button
+                  onClick={onBack}
+                  className="p-2.5 text-white/60 hover:text-white hover:bg-white/10 rounded-xl transition-all"
+                  title="Dashboard"
+                >
+                  <Home className="w-5 h-5" />
+                </button>
+              )}
+
+            </div>
+
+            {/* Optional Meta Editor Inline */}
+            {setWorkflowMeta && workflowMeta && (
+              <div className="flex bg-[#1c1c1f] rounded-2xl p-1.5 shadow-lg border border-white/5 gap-3 items-center px-4">
+                <input
+                  type="text"
+                  value={workflowMeta.name}
+                  onChange={(e) => setWorkflowMeta({ ...workflowMeta, name: e.target.value })}
+                  className="bg-transparent border-none text-white/90 font-medium w-32 focus:ring-0 outline-none placeholder:text-white/30 text-sm"
+                  placeholder="Workflow name"
+                />
+                <div className="w-px h-6 bg-white/10" />
+                <button onClick={handleSave} disabled={isLoading} className="text-white/60 hover:text-white text-sm font-medium transition-colors cursor-pointer disabled:opacity-50">
+                  Save
+                </button>
+              </div>
             )}
+          </Panel>
 
+          {/* Top Floating Action Bar (Right) */}
+          <Panel position="top-right" className="flex items-center gap-4 m-6">
+            <RunsDrawer
+              workflowId={workflow?.workflow_id || null}
+              onViewRun={onViewRun || (() => { })}
+            />
+            <button
+              onClick={() => workflow?.workflow_id && onRun?.(workflow.workflow_id)}
+              disabled={isLoading || isExecuting}
+              className={cn(
+                "flex items-center gap-2 px-6 py-3 rounded-2xl font-bold text-sm transition-all shadow-lg",
+                isLoading || isExecuting
+                  ? "bg-white/5 text-white/40 cursor-not-allowed border border-white/5"
+                  : "bg-gradient-to-r from-cyan-500 to-blue-500 hover:from-cyan-400 hover:to-blue-400 text-white shadow-[0_0_20px_rgba(6,182,212,0.3)] hover:shadow-[0_0_30px_rgba(6,182,212,0.5)] hover:scale-[1.02] border border-cyan-400/20"
+              )}
+              title="Run Workflow"
+            >
+              {isExecuting ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Play className={cn("w-4 h-4", isLoading ? "animate-pulse" : "")} fill="currentColor" />
+              )}
+              {isExecuting ? "Executing..." : isLoading ? "Running..." : "Run Workflow"}
+            </button>
+          </Panel>
+        </ReactFlow>
+      </div>
+
+      {/* ── Bottom Execution Pane (VS Code-style) ── */}
+      <div className="w-full bg-[#1c1c1f] border-t border-white/10 flex flex-col" style={{ height: '220px' }}>
+        {/* Pane header */}
+        <div className="flex items-center justify-between px-5 py-2 border-b border-white/5 shrink-0">
+          <span className="text-xs font-semibold text-white/90 uppercase tracking-widest flex items-center gap-2">
+            <span className={cn(
+              "w-2.5 h-2.5 rounded-full",
+              isExecuting ? "bg-blue-400 animate-pulse" :
+                lastExecutionResult?.status === 'COMPLETED' ? "bg-emerald-400" :
+                  lastExecutionResult?.status === 'FAILED' ? "bg-red-400" : "bg-cyan-400 animate-pulse"
+            )} />
+            {isExecuting ? 'Live Execution' : 'Execution Output'}
+          </span>
+          <div className="flex items-center gap-3">
+            {isExecuting && (
+              <span className="text-xs font-mono text-blue-400 tabular-nums">
+                {Math.floor(elapsedTime / 60)}:{String(elapsedTime % 60).padStart(2, '0')}
+              </span>
+            )}
+            <span className="text-[10px] text-white/20 uppercase tracking-widest">v2.1.0-alpha</span>
           </div>
+        </div>
 
-          {/* Optional Meta Editor Inline */}
-          {setWorkflowMeta && workflowMeta && (
-            <div className="flex bg-[#1c1c1f] rounded-2xl p-1.5 shadow-lg border border-white/5 gap-3 items-center px-4">
-              <input
-                type="text"
-                value={workflowMeta.name}
-                onChange={(e) => setWorkflowMeta({ ...workflowMeta, name: e.target.value })}
-                className="bg-transparent border-none text-white/90 font-medium w-32 focus:ring-0 outline-none placeholder:text-white/30 text-sm"
-                placeholder="Workflow name"
-              />
-              <div className="w-px h-6 bg-white/10" />
-              <button onClick={handleSave} disabled={isLoading} className="text-white/60 hover:text-white text-sm font-medium transition-colors cursor-pointer disabled:opacity-50">
-                Save
-              </button>
+        {/* Pane body */}
+        <div className="flex-1 overflow-y-auto custom-scrollbar px-5 py-3 space-y-1.5">
+          {isExecuting && executionLog && executionLog.length > 0 ? (
+            <>
+              {/* Progress indicator */}
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-xs text-white/50 font-mono">
+                  {Object.values(liveNodeStatuses || {}).filter(s => s.status === 'completed').length}/{nodes.length} nodes completed
+                </span>
+                <span className="text-xs text-blue-400 font-mono font-semibold">RUNNING</span>
+              </div>
+              {/* Per-node live feed with outputs */}
+              {executionLog.map((entry, i) => {
+                const nodeStatus = liveNodeStatuses?.[entry.nodeId];
+                const hasOutput = nodeStatus?.output && Object.keys(nodeStatus.output).length > 0;
+                return (
+                  <div key={i} className="mb-1">
+                    <p className={cn(
+                      "text-xs font-mono leading-relaxed",
+                      entry.status === 'COMPLETED' ? "text-emerald-400/90" :
+                        entry.status === 'FAILED' ? "text-red-400/90" :
+                          entry.status === 'RUNNING' ? "text-blue-400/90" : "text-white/40"
+                    )}>
+                      <span className="text-white/30">[{new Date(entry.timestamp).toLocaleTimeString()}]</span>{' '}
+                      <span className="text-white/70">{entry.nodeId}</span> → {entry.status}
+                      {entry.message && <span className="text-red-400/60"> ({entry.message})</span>}
+                    </p>
+                    {entry.status === 'COMPLETED' && hasOutput && (
+                      <pre className="text-[11px] text-white/50 font-mono bg-black/30 px-3 py-1.5 rounded border border-white/5 max-h-24 overflow-y-auto custom-scrollbar overflow-x-hidden whitespace-pre-wrap break-words mt-1 ml-4">
+                        {JSON.stringify(nodeStatus!.output, null, 2).slice(0, 500)}
+                      </pre>
+                    )}
+                  </div>
+                );
+              })}
+            </>
+          ) : lastExecutionResult ? (
+            <>
+              <div className="flex items-center gap-4 mb-2">
+                <p className={cn(
+                  "text-xs font-mono font-semibold",
+                  lastExecutionResult.status === 'COMPLETED' ? "text-emerald-400" :
+                    lastExecutionResult.status === 'FAILED' ? "text-red-400" : "text-blue-400"
+                )}>
+                  [{lastExecutionResult.status}] Execution finished
+                </p>
+                <span className="text-xs text-white/40 font-mono">
+                  {lastExecutionResult.execution_time_ms}ms
+                </span>
+                <span className="text-xs text-white/40 font-mono">
+                  {Object.keys(lastExecutionResult.node_statuses || {}).length} nodes
+                </span>
+              </div>
+              {lastExecutionResult.error_message && (
+                <p className="text-xs text-red-400/90 font-mono leading-relaxed whitespace-pre-wrap">
+                  [Error] {lastExecutionResult.error_message}
+                </p>
+              )}
+
+              {/* Per-node outputs — show every node that produced output */}
+              {!lastExecutionResult.error_message && liveNodeStatuses && Object.keys(liveNodeStatuses).length > 0 && (
+                <div className="flex flex-col gap-2 border-t border-white/5 pt-2 mt-1">
+                  <span className="text-[11px] text-white/40 font-mono uppercase tracking-wider">Node Outputs</span>
+                  <div className="flex flex-wrap gap-3">
+                    {Object.entries(liveNodeStatuses)
+                      .filter(([, s]) => s.status === 'completed' && s.output && Object.keys(s.output).length > 0)
+                      .map(([nodeId, s]) => {
+                        const outputStr = JSON.stringify(s.output, null, 2);
+                        const isFinal = nodeId === finalNodeId;
+                        return (
+                          <div key={nodeId} className={cn(
+                            "flex flex-col gap-1 group flex-1 min-w-[220px] max-w-[400px]",
+                            isFinal && "ring-1 ring-cyan-500/30 rounded-lg p-2 bg-cyan-500/5"
+                          )}>
+                            <div className="flex items-center justify-between">
+                              <span className={cn(
+                                "text-[11px] font-mono truncate font-semibold",
+                                isFinal ? "text-cyan-400" : "text-white/60"
+                              )}>
+                                {isFinal ? '★ ' : ''}{nodeId}
+                              </span>
+                              <button
+                                onClick={() => {
+                                  navigator.clipboard.writeText(outputStr);
+                                  toast.success(`Copied ${nodeId} output`);
+                                }}
+                                className="p-1 hover:bg-white/10 rounded transition-colors opacity-0 group-hover:opacity-100"
+                                title="Copy"
+                              >
+                                <Copy className="w-3.5 h-3.5 text-white/40" />
+                              </button>
+                            </div>
+                            <pre className="text-[11px] text-white/70 font-mono bg-black/30 p-2 rounded border border-white/5 max-h-28 overflow-y-auto custom-scrollbar overflow-x-hidden whitespace-pre-wrap break-words">
+                              {outputStr}
+                            </pre>
+                          </div>
+                        );
+                      })}
+                  </div>
+                </div>
+              )}
+
+              {/* Fallback: show finalNodeOutput if liveNodeStatuses were cleared */}
+              {!lastExecutionResult.error_message && (!liveNodeStatuses || Object.keys(liveNodeStatuses).length === 0) && finalNodeOutput && (
+                <div className="flex flex-col gap-1 border-t border-white/5 pt-2 mt-1 relative group">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs text-white/50 font-mono flex items-center">
+                      [Output] {finalNodeId && <span className="text-cyan-400/70 truncate ml-2">from {finalNodeId}</span>}
+                    </span>
+                    <button
+                      onClick={() => {
+                        if (finalNodeOutput) {
+                          navigator.clipboard.writeText(finalNodeOutput);
+                          toast.success('Copied final output to clipboard');
+                          setCopiedRawText(true);
+                          setTimeout(() => setCopiedRawText(false), 2000);
+                        }
+                      }}
+                      className="p-1 hover:bg-white/10 rounded transition-colors"
+                      title="Copy Output"
+                    >
+                      {copiedRawText ? <CheckCheck className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5 text-white/40 group-hover:text-white/80 transition-colors" />}
+                    </button>
+                  </div>
+                  <pre className="text-xs text-white/80 font-mono bg-black/30 p-3 rounded border border-white/5 max-h-28 overflow-y-auto custom-scrollbar overflow-x-hidden whitespace-pre-wrap break-words mt-1">
+                    {finalNodeOutput}
+                  </pre>
+                </div>
+              )}
+            </>
+          ) : (
+            <div className="flex items-center gap-3 text-white/30">
+              <span className="text-xs font-mono">[Info] System ready — run a workflow to see output here</span>
             </div>
           )}
-        </Panel>
-
-        {/* Top Floating Action Bar (Right) */}
-        <Panel position="top-right" className="flex items-center gap-4 m-6">
-          <RunsDrawer
-            workflowId={workflow?.workflow_id || null}
-            onViewRun={onViewRun || (() => { })}
-          />
-          <button
-            onClick={() => workflow?.workflow_id && onRun?.(workflow.workflow_id)}
-            disabled={isLoading}
-            className={cn(
-              "flex items-center gap-2 px-6 py-3 rounded-2xl font-bold text-sm transition-all shadow-lg",
-              isLoading
-                ? "bg-white/5 text-white/40 cursor-not-allowed border border-white/5"
-                : "bg-gradient-to-r from-cyan-500 to-blue-500 hover:from-cyan-400 hover:to-blue-400 text-white shadow-[0_0_20px_rgba(6,182,212,0.3)] hover:shadow-[0_0_30px_rgba(6,182,212,0.5)] hover:scale-[1.02] border border-cyan-400/20"
-            )}
-            title="Run Workflow"
-          >
-            <Play className={cn("w-4 h-4", isLoading ? "animate-pulse" : "")} fill="currentColor" />
-            {isLoading ? "Running..." : "Run Workflow"}
-          </button>
-        </Panel>
-
-        {/* Bottom Floating Info/Debug Panel (Right) */}
-        <Panel position="bottom-right" className="flex items-center gap-4 m-6 z-40">
-          <div className="flex flex-col bg-[#1c1c1f] rounded-3xl p-4 shadow-lg border border-white/5 w-72 min-h-[140px]">
-            <div className="flex items-center justify-between mb-3 border-b border-white/5 pb-2">
-              <span className="text-[11px] font-semibold text-white/90 uppercase tracking-widest flex items-center gap-2">
-                <span className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse" />
-                Debug Output
-              </span>
-            </div>
-            <div className="space-y-2 flex-1">
-              {lastExecutionResult ? (
-                <>
-                  <p className={cn(
-                    "text-[10px] font-mono font-semibold",
-                    lastExecutionResult.status === 'COMPLETED' ? "text-emerald-400" :
-                      lastExecutionResult.status === 'FAILED' ? "text-red-400" : "text-blue-400"
-                  )}>
-                    [{lastExecutionResult.status}] Execution finished
-                  </p>
-                  <p className="text-[10px] text-white/50 font-mono">
-                    [Time] {lastExecutionResult.execution_time_ms}ms
-                  </p>
-                  <p className="text-[10px] text-white/50 font-mono">
-                    [Nodes] {Object.keys(lastExecutionResult.node_statuses || {}).length} executed
-                  </p>
-                  {lastExecutionResult.error_message && (
-                    <p className="text-[10px] text-red-400/90 font-mono mt-1 leading-tight whitespace-pre-wrap">
-                      [Error] {lastExecutionResult.error_message}
-                    </p>
-                  )}
-                  {finalNodeOutput && !lastExecutionResult.error_message && (
-                    <div className="mt-2 flex flex-col gap-1 border-t border-white/5 pt-2 relative group">
-                      <div className="flex items-center justify-between">
-                        <span className="text-[10px] text-white/50 font-mono flex items-center">
-                          [Output] {finalNodeId && <span className="text-cyan-400/70 truncate ml-2">from {finalNodeId}</span>}
-                        </span>
-                        <button
-                          onClick={() => {
-                            if (finalNodeOutput) {
-                              navigator.clipboard.writeText(finalNodeOutput);
-                              toast.success('Copied final output to clipboard');
-                              setCopiedRawText(true);
-                              setTimeout(() => setCopiedRawText(false), 2000);
-                            }
-                          }}
-                          className="p-1 hover:bg-white/10 rounded transition-colors"
-                          title="Copy Output"
-                        >
-                          {copiedRawText ? <CheckCheck className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5 text-white/40 group-hover:text-white/80 transition-colors" />}
-                        </button>
-                      </div>
-                      <pre className="text-[10px] text-white/80 font-mono bg-black/20 p-2 rounded border border-white/5 max-h-32 overflow-y-auto custom-scrollbar overflow-x-hidden whitespace-pre-wrap break-words mt-1">
-                        {finalNodeOutput}
-                      </pre>
-                    </div>
-                  )}
-                </>
-              ) : (
-                <>
-                  <p className="text-[10px] text-white/40 font-mono">
-                    [Info] System ready
-                  </p>
-                  <p className="text-[10px] text-white/40 font-mono">
-                    [Log] Waiting for execution...
-                  </p>
-                </>
-              )}
-            </div>
-            <p className="text-[9px] text-white/20 uppercase tracking-widest text-right mt-2">v2.1.0-alpha</p>
-          </div>
-        </Panel>
-      </ReactFlow>
+        </div>
+      </div>
 
       {/* Node Editor Panel */}
       {showCodeEditor && selectedNodeId && selectedNodeData && !showFullScreenEditor && (

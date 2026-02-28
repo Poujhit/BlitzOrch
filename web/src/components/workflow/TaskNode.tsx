@@ -66,14 +66,29 @@ function TaskNode({ id, data, selected }: TaskNodeProps) {
   // Resolve icon component
   const IconComponent = (typeInfo.icon as any) || Code;
 
+  // Live execution status → glow + border style
+  const isExecuting = data.status === 'running' || data.status === 'completed' || data.status === 'failed';
+  const getStatusStyles = () => {
+    switch (data.status) {
+      case 'running':
+        return 'border-blue-400/60 shadow-[0_0_15px_rgba(59,130,246,0.4)]';
+      case 'completed':
+        return 'border-green-400/60 shadow-[0_0_12px_rgba(34,197,94,0.3)]';
+      case 'failed':
+        return 'border-red-400/60 shadow-[0_0_12px_rgba(239,68,68,0.3)]';
+      default:
+        return 'border-white/5';
+    }
+  };
+
   const getStatusIcon = () => {
     switch (data.status) {
       case 'running':
-        return <Loader2 className="h-4 w-4 text-yellow-500 animate-spin" />;
+        return <Loader2 className="h-4 w-4 text-blue-400 animate-spin" />;
       case 'completed':
-        return <CheckCircle className="h-4 w-4 text-green-500" />;
+        return <CheckCircle className="h-4 w-4 text-green-400" />;
       case 'failed':
-        return <AlertCircle className="h-4 w-4 text-red-500" />;
+        return <AlertCircle className="h-4 w-4 text-red-400" />;
       default:
         return null;
     }
@@ -84,7 +99,9 @@ function TaskNode({ id, data, selected }: TaskNodeProps) {
   return (
     <div
       className={cn(
-        'group flex items-center gap-3 pr-2 pl-1.5 py-1.5 rounded-full bg-[#1c1c1f] shadow-lg border border-white/5 transition-all duration-300 min-w-[200px]',
+        'group flex items-center gap-3 pr-2 pl-1.5 py-1.5 rounded-full bg-[#1c1c1f] shadow-lg border transition-all duration-300 min-w-[200px]',
+        getStatusStyles(),
+        data.status === 'running' && 'animate-pulse',
         selected && 'ring-2 ring-primary ring-offset-2 ring-offset-[#161616]'
       )}
     >
@@ -119,15 +136,21 @@ function TaskNode({ id, data, selected }: TaskNodeProps) {
         </span>
       </div>
 
-      {/* Actions (Hover) */}
-      <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity pr-1">
+      {/* Actions — status icon always visible during execution, other buttons on hover */}
+      <div className={cn(
+        'flex items-center gap-1 pr-1 transition-opacity',
+        isExecuting ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+      )}>
         {getStatusIcon()}
         <button
           onClick={(e) => {
             e.stopPropagation();
             data.onConfigure?.(id);
           }}
-          className="p-1.5 rounded-full hover:bg-white/10 text-white/40 hover:text-white transition-colors"
+          className={cn(
+            'p-1.5 rounded-full hover:bg-white/10 text-white/40 hover:text-white transition-colors',
+            isExecuting && !selected && 'hidden'
+          )}
           title="Configure"
         >
           <Settings className="h-3.5 w-3.5" />
@@ -137,7 +160,10 @@ function TaskNode({ id, data, selected }: TaskNodeProps) {
             e.stopPropagation();
             data.onDelete?.(id);
           }}
-          className="p-1.5 rounded-full hover:bg-red-500/20 text-white/40 hover:text-red-400 transition-colors"
+          className={cn(
+            'p-1.5 rounded-full hover:bg-red-500/20 text-white/40 hover:text-red-400 transition-colors',
+            isExecuting && !selected && 'hidden'
+          )}
           title="Delete"
         >
           <Trash2 className="h-3.5 w-3.5" />

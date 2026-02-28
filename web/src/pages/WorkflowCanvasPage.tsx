@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useRef, useCallback, useEffect } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from 'react-query';
 import { toast } from 'react-hot-toast';
@@ -6,7 +6,23 @@ import { toast } from 'react-hot-toast';
 import { WorkflowCanvas } from '@/components/workflow';
 import { ExecutionResultModal } from '@/components/workflow/ExecutionResultModal';
 import apiClient from '@/lib/api';
-import type { WorkflowDefinition, ExecuteWorkflowResponse } from '@/types/api';
+import type { WorkflowDefinition, ExecuteWorkflowResponse, SSENodeEvent } from '@/types/api';
+
+// Live node status during execution
+export interface LiveNodeStatus {
+  status: 'pending' | 'running' | 'completed' | 'failed';
+  output?: Record<string, any>;
+  error?: string;
+  timestamp: string;
+}
+
+// Execution log entry for the live panel
+export interface ExecutionLogEntry {
+  nodeId: string;
+  status: string;
+  timestamp: string;
+  message?: string;
+}
 
 const newWorkflowTemplate: WorkflowDefinition = {
   workflow_id: '',
@@ -21,7 +37,6 @@ export default function WorkflowCanvasPage() {
   const queryClient = useQueryClient();
   const workflowId = searchParams.get('id');
 
-  // Prefill with default values for new workflows
   const [workflowMeta, setWorkflowMeta] = useState(() => ({
     workflow_id: workflowId || `workflow_${Date.now()}`,
     name: workflowId ? '' : 'New Workflow',
@@ -30,6 +45,23 @@ export default function WorkflowCanvasPage() {
 
   const [executionResult, setExecutionResult] = useState<ExecuteWorkflowResponse | null>(null);
   const [showResultModal, setShowResultModal] = useState(false);
+
+  // Phase 1.8: Live execution state
+  const [liveNodeStatuses, setLiveNodeStatuses] = useState<Record<string, LiveNodeStatus>>({});
+  const [executionLog, setExecutionLog] = useState<ExecutionLogEntry[]>([]);
+  const [isExecuting, setIsExecuting] = useState(false);
+  const [executionStartTime, setExecutionStartTime] = useState<number | null>(null);
+  const [currentInstanceId, setCurrentInstanceId] = useState<string | null>(null);
+  const eventSourceRef = useRef<EventSource | null>(null);
+
+  // Cleanup SSE on unmount
+  useEffect(() => {
+    return () => {
+      if (eventSourceRef.current) {
+        eventSourceRef.current.close();
+      }
+    };
+  }, []);
 
   // Fetch node types
   const { data: nodeTypesData } = useQuery(
@@ -81,22 +113,6 @@ export default function WorkflowCanvasPage() {
     }
   );
 
-  const runMutation = useMutation(
-    (id: string) => apiClient.triggerWorkflow(id),
-    {
-      onSuccess: (data) => {
-        toast.success(`Workflow executed! Status: ${data.status}`);
-        setExecutionResult(data);
-        setShowResultModal(true);
-        // Refresh the runs list in the drawer
-        queryClient.invalidateQueries(['canvasRuns', workflowId]);
-      },
-      onError: (error: any) => {
-        toast.error(error.response?.data?.message || 'Failed to run workflow');
-      },
-    }
-  );
-
   const handleSave = (workflow: WorkflowDefinition) => {
     const fullWorkflow = {
       ...workflow,
@@ -116,11 +132,101 @@ export default function WorkflowCanvasPage() {
     }
   };
 
-  const handleRun = (id: string) => {
-    runMutation.mutate(id);
-  };
+  // Phase 1.8: Async trigger + SSE streaming
+  const handleRun = useCallback(async (id: string) => {
+    try {
+      // Reset state for new execution
+      setLiveNodeStatuses({});
+      setExecutionLog([]);
+      setIsExecuting(true);
+      setExecutionStartTime(Date.now());
+      setExecutionResult(null);
 
-  const isLoading = fetchLoading || createMutation.isLoading || updateMutation.isLoading || runMutation.isLoading;
+      // Close previous SSE connection if any
+      if (eventSourceRef.current) {
+        eventSourceRef.current.close();
+      }
+
+      // Trigger async
+      const asyncResponse = await apiClient.triggerWorkflowAsync(id);
+      setCurrentInstanceId(asyncResponse.instance_id);
+      toast.success('Workflow started!');
+
+      // Open SSE stream
+      const eventSource = apiClient.streamExecution(asyncResponse.instance_id);
+      eventSourceRef.current = eventSource;
+
+      // Handle node_status events
+      eventSource.addEventListener('node_status', (e: MessageEvent) => {
+        const event: SSENodeEvent = JSON.parse(e.data);
+
+        setLiveNodeStatuses(prev => ({
+          ...prev,
+          [event.node_id!]: {
+            status: event.status.toLowerCase() as any,
+            output: event.output,
+            error: event.error,
+            timestamp: event.timestamp,
+          },
+        }));
+
+        setExecutionLog(prev => [...prev, {
+          nodeId: event.node_id!,
+          status: event.status,
+          timestamp: event.timestamp,
+          message: event.error,
+        }]);
+      });
+
+      // Handle workflow completion
+      eventSource.addEventListener('workflow_complete', (e: MessageEvent) => {
+        const event: SSENodeEvent = JSON.parse(e.data);
+        eventSource.close();
+        eventSourceRef.current = null;
+        setIsExecuting(false);
+
+        toast.success('Workflow completed!');
+
+        // Fetch full result for the modal
+        apiClient.getInstanceStatus(event.instance_id).then((status) => {
+          const result: ExecuteWorkflowResponse = {
+            instance_id: event.instance_id,
+            workflow_id: event.workflow_id || id,
+            success: true,
+            status: 'COMPLETED',
+            node_outputs: {},
+            node_statuses: status.task_statuses || {},
+            execution_time_ms: Date.now() - (executionStartTime || Date.now()),
+          };
+          setExecutionResult(result);
+          queryClient.invalidateQueries(['canvasRuns', workflowId]);
+        });
+      });
+
+      // Handle workflow failure
+      eventSource.addEventListener('workflow_failed', (e: MessageEvent) => {
+        const event: SSENodeEvent = JSON.parse(e.data);
+        eventSource.close();
+        eventSourceRef.current = null;
+        setIsExecuting(false);
+
+        toast.error(`Workflow failed: ${event.error || 'Unknown error'}`);
+        queryClient.invalidateQueries(['canvasRuns', workflowId]);
+      });
+
+      // Handle SSE connection errors
+      eventSource.onerror = () => {
+        eventSource.close();
+        eventSourceRef.current = null;
+      };
+
+    } catch (error: any) {
+      setIsExecuting(false);
+      toast.error(error.response?.data?.message || 'Failed to run workflow');
+    }
+  }, [workflowId, queryClient, executionStartTime]);
+
+  const isLoading = fetchLoading || createMutation.isLoading || updateMutation.isLoading;
 
   const currentWorkflow: WorkflowDefinition = existingWorkflow || {
     ...newWorkflowTemplate,
@@ -129,7 +235,6 @@ export default function WorkflowCanvasPage() {
 
   return (
     <div className="h-screen w-screen overflow-hidden flex flex-col bg-[#161616]">
-      {/* Canvas */}
       <main className="flex-1 relative overflow-hidden">
         {fetchLoading ? (
           <div className="flex items-center justify-center h-full">
@@ -142,6 +247,11 @@ export default function WorkflowCanvasPage() {
             onSave={handleSave}
             onRun={handleRun}
             isLoading={isLoading}
+            isExecuting={isExecuting}
+            liveNodeStatuses={liveNodeStatuses}
+            executionLog={executionLog}
+            executionStartTime={executionStartTime}
+            currentInstanceId={currentInstanceId}
             workflowMeta={workflowMeta}
             setWorkflowMeta={setWorkflowMeta}
             onBack={() => navigate('/workflows')}

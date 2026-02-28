@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useQuery } from 'react-query';
 import {
   History,
@@ -75,9 +76,9 @@ export function RunsDrawer({ workflowId, onViewRun }: RunsDrawerProps) {
         )}
       </button>
 
-      {/* Drawer Panel */}
-      {isOpen && (
-        <div className="fixed top-0 right-0 h-full w-[380px] bg-[#161616]/95 backdrop-blur-xl border-l border-white/5 z-50 flex flex-col shadow-2xl animate-in slide-in-from-right duration-300">
+      {/* Drawer Panel via Portal to escape ReactFlow stacking context */}
+      {isOpen && typeof document !== 'undefined' && createPortal(
+        <div className="fixed top-0 right-0 h-full w-[380px] bg-[#161616]/95 backdrop-blur-xl border-l border-white/5 z-[1000] flex flex-col shadow-2xl animate-in slide-in-from-right duration-300">
           {/* Header */}
           <div className="flex items-center justify-between px-5 py-4 border-b border-white/5">
             <div className="flex items-center gap-2.5">
@@ -180,7 +181,8 @@ export function RunsDrawer({ workflowId, onViewRun }: RunsDrawerProps) {
               </a>
             </div>
           )}
-        </div>
+        </div>,
+        document.body
       )}
     </>
   );

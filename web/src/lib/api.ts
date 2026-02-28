@@ -10,6 +10,7 @@ import type {
   CreateWorkflowResponse,
   TriggerWorkflowRequest,
   ExecuteWorkflowResponse,
+  AsyncTriggerResponse,
   GetWorkflowStatusResponse,
   UpsertDependenciesRequest,
   UpsertDependenciesResponse,
@@ -204,6 +205,31 @@ class ApiClient {
     const response: AxiosResponse<ExecuteWorkflowResponse> =
       await this.api.post(`/workflows/${workflowId}/trigger`, request);
     return response.data;
+  }
+
+  // Phase 1.8: Async trigger — returns immediately with instance_id
+  async triggerWorkflowAsync(
+    workflowId: string,
+    initialContext?: Record<string, string>,
+    callbackUrl?: string
+  ): Promise<AsyncTriggerResponse> {
+    const request: TriggerWorkflowRequest = {
+      initial_context: initialContext,
+      invocation_mode: 'async',
+      callback_url: callbackUrl,
+    };
+    const response: AxiosResponse<AsyncTriggerResponse> =
+      await this.api.post(`/workflows/${workflowId}/trigger`, request);
+    return response.data;
+  }
+
+  // Phase 1.8: SSE streaming — returns EventSource for live execution updates
+  streamExecution(instanceId: string): EventSource {
+    const token = this.getToken();
+    const baseUrl = this.api.defaults.baseURL;
+    // EventSource doesn't support custom headers, so pass token as query param
+    const url = `${baseUrl}/instances/${instanceId}/stream${token ? `?token=${token}` : ''}`;
+    return new EventSource(url);
   }
 
   async getInstanceStatus(
