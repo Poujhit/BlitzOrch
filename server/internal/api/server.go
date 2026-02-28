@@ -71,6 +71,7 @@ func StartHTTPServer(port int, cfg *config.Config, wm *workflow.Manager, stm *st
 		// Dependency management (save packages to DB + install on workers via NATS)
 		r.Post("/dependencies", handler.UpsertDependencies)
 		r.Get("/dependencies", handler.GetDependencies)
+		r.Post("/dependencies/install", handler.RetriggerInstall)
 	})
 
 	serverAddr := fmt.Sprintf(":%d", port)

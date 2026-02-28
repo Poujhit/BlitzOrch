@@ -303,25 +303,63 @@ func (m *Manager) CreateUser(ctx context.Context, user *models.UserDB) error {
 }
 
 // UpsertDependencies saves or updates the given pip packages in the database.
-// Uses GORM's Save (upsert by unique Name index).
+// New packages are inserted with InstallStatus="pending"; existing ones preserve their
+// current status (resetting to pending so the caller re-triggers install).
 func (m *Manager) UpsertDependencies(ctx context.Context, packages []models.PipPackage) error {
 	return m.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		for _, pkg := range packages {
-			dep := models.DependencyDB{
-				Name:    pkg.Name,
-				Version: pkg.Version,
-				Source:  pkg.Source,
-			}
-			// Upsert: insert or update by Name (unique index)
-			if err := tx.Where(models.DependencyDB{Name: pkg.Name}).Assign(dep).FirstOrCreate(&dep).Error; err != nil {
-				return fmt.Errorf("failed to upsert dependency '%s': %w", pkg.Name, err)
+			var existing models.DependencyDB
+			err := tx.Where("name = ?", pkg.Name).First(&existing).Error
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				// New dependency — insert with pending status
+				dep := models.DependencyDB{
+					Name:          pkg.Name,
+					Version:       pkg.Version,
+					Source:        pkg.Source,
+					Username:      pkg.Username,
+					Password:      pkg.Password,
+					InstallStatus: models.InstallStatusPending,
+					InstallError:  "",
+				}
+				if err := tx.Create(&dep).Error; err != nil {
+					return fmt.Errorf("failed to create dependency '%s': %w", pkg.Name, err)
+				}
+			} else if err != nil {
+				return fmt.Errorf("failed to look up dependency '%s': %w", pkg.Name, err)
+			} else {
+				// Existing — update fields and reset to pending so install is re-triggered
+				updates := map[string]interface{}{
+					"version":        pkg.Version,
+					"source":         pkg.Source,
+					"username":       pkg.Username,
+					"password":       pkg.Password,
+					"install_status": models.InstallStatusPending,
+					"install_error":  "",
+				}
+				if err := tx.Model(&existing).Updates(updates).Error; err != nil {
+					return fmt.Errorf("failed to update dependency '%s': %w", pkg.Name, err)
+				}
 			}
 		}
 		return nil
 	})
 }
 
-// GetDependencies retrieves all stored pip packages from the database.
+// UpdateDependencyStatus updates the install_status and install_error fields for a package.
+func (m *Manager) UpdateDependencyStatus(ctx context.Context, name, status, installError string) error {
+	result := m.db.WithContext(ctx).Model(&models.DependencyDB{}).
+		Where("name = ?", name).
+		Updates(map[string]interface{}{
+			"install_status": status,
+			"install_error":  installError,
+		})
+	if result.Error != nil {
+		return fmt.Errorf("failed to update status for dependency '%s': %w", name, result.Error)
+	}
+	return nil
+}
+
+// GetDependencies retrieves all stored pip packages from the database, including install status.
 func (m *Manager) GetDependencies(ctx context.Context) ([]models.PipPackage, error) {
 	var deps []models.DependencyDB
 	if err := m.db.WithContext(ctx).Find(&deps).Error; err != nil {
@@ -331,9 +369,33 @@ func (m *Manager) GetDependencies(ctx context.Context) ([]models.PipPackage, err
 	packages := make([]models.PipPackage, 0, len(deps))
 	for _, dep := range deps {
 		packages = append(packages, models.PipPackage{
-			Name:    dep.Name,
-			Version: dep.Version,
-			Source:  dep.Source,
+			Name:          dep.Name,
+			Version:       dep.Version,
+			Source:        dep.Source,
+			InstallStatus: dep.InstallStatus,
+			InstallError:  dep.InstallError,
+		})
+	}
+	return packages, nil
+}
+
+// GetPendingOrFailedDependencies retrieves all packages that need installation.
+func (m *Manager) GetPendingOrFailedDependencies(ctx context.Context) ([]models.PipPackage, error) {
+	var deps []models.DependencyDB
+	if err := m.db.WithContext(ctx).
+		Where("install_status IN ?", []string{models.InstallStatusPending, models.InstallStatusFailed}).
+		Find(&deps).Error; err != nil {
+		return nil, fmt.Errorf("failed to get pending/failed dependencies: %w", err)
+	}
+
+	packages := make([]models.PipPackage, 0, len(deps))
+	for _, dep := range deps {
+		packages = append(packages, models.PipPackage{
+			Name:          dep.Name,
+			Version:       dep.Version,
+			Source:        dep.Source,
+			InstallStatus: dep.InstallStatus,
+			InstallError:  dep.InstallError,
 		})
 	}
 	return packages, nil

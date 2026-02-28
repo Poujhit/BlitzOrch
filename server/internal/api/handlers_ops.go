@@ -10,8 +10,9 @@ import (
 	"blitzorch/internal/models"
 )
 
-// UpsertDependencies handles the POST /api/dependencies endpoint.
-// Saves packages to the DB then publishes them to NATS so workers install immediately.
+// UpsertDependencies handles the POST /dependencies endpoint.
+// Saves packages to the DB (status=pending) then publishes to NATS so workers install immediately.
+// Install status is updated in the DB after NATS result is known.
 func (h *APIHandler) UpsertDependencies(w http.ResponseWriter, r *http.Request) {
 	logging.LogInfo("Received UpsertDependencies request")
 
@@ -27,13 +28,13 @@ func (h *APIHandler) UpsertDependencies(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	// 1. Persist to DB
+	// 1. Persist to DB with status=pending
 	if err := h.WorkflowManager.UpsertDependencies(r.Context(), req.Dependencies); err != nil {
 		respondError(w, http.StatusInternalServerError, "UpsertDependencies: DB error: %v", err)
 		return
 	}
 
-	// 2. Publish to NATS so workers install the packages immediately on the shared PVC
+	// 2. Attempt NATS install — update each package status based on result
 	installTriggered := false
 	if nc := h.ExecutionCoordinator.GetNATSClient(); nc != nil && nc.IsConnected() {
 		packageNames := make([]string, 0, len(req.Dependencies))
@@ -44,20 +45,34 @@ func (h *APIHandler) UpsertDependencies(w http.ResponseWriter, r *http.Request) 
 			}
 			packageNames = append(packageNames, spec)
 		}
-		if err := nc.InstallDependencies(r.Context(), packageNames); err != nil {
-			// Log but don't fail the request — packages are saved in DB,
-			// workers will pick them up on next pod restart if NATS fails.
-			logging.LogError("UpsertDependencies: NATS install failed (packages saved to DB): %v", err)
-		} else {
-			installTriggered = true
+
+		installErr := nc.InstallDependencies(r.Context(), packageNames)
+		installTriggered = installErr == nil
+
+		// Update status for each package based on install result
+		for _, pkg := range req.Dependencies {
+			status := models.InstallStatusInstalled
+			errMsg := ""
+			if installErr != nil {
+				status = models.InstallStatusFailed
+				errMsg = installErr.Error()
+			}
+			if dbErr := h.WorkflowManager.UpdateDependencyStatus(r.Context(), pkg.Name, status, errMsg); dbErr != nil {
+				logging.LogError("UpsertDependencies: failed to update status for '%s': %v", pkg.Name, dbErr)
+			}
+		}
+
+		if installErr != nil {
+			logging.LogError("UpsertDependencies: NATS install failed (packages marked as failed in DB): %v", installErr)
 		}
 	}
+	// If no NATS client, packages stay as "pending" in DB
 
 	resp := models.UpsertDependenciesResponse{
 		Success:          true,
 		Message:          fmt.Sprintf("%d dependency/dependencies saved", len(req.Dependencies)),
 		DependencyCount:  len(req.Dependencies),
-		RestartTriggered: installTriggered,
+		InstallTriggered: installTriggered,
 	}
 
 	respondJSON(w, http.StatusOK, resp)
@@ -65,7 +80,7 @@ func (h *APIHandler) UpsertDependencies(w http.ResponseWriter, r *http.Request) 
 		len(req.Dependencies), installTriggered)
 }
 
-// GetDependencies handles the GET /api/dependencies endpoint
+// GetDependencies handles the GET /dependencies endpoint
 func (h *APIHandler) GetDependencies(w http.ResponseWriter, r *http.Request) {
 	logging.LogInfo("Received GetDependencies request")
 
@@ -82,6 +97,81 @@ func (h *APIHandler) GetDependencies(w http.ResponseWriter, r *http.Request) {
 
 	respondJSON(w, http.StatusOK, resp)
 	logging.LogInfo("GetDependencies: returned %d packages", len(packages))
+}
+
+// RetriggerInstall handles POST /dependencies/install.
+// Finds all pending/failed packages and re-attempts NATS installation.
+func (h *APIHandler) RetriggerInstall(w http.ResponseWriter, r *http.Request) {
+	logging.LogInfo("Received RetriggerInstall request")
+
+	packages, err := h.WorkflowManager.GetPendingOrFailedDependencies(r.Context())
+	if err != nil {
+		respondError(w, http.StatusInternalServerError, "RetriggerInstall: DB error: %v", err)
+		return
+	}
+
+	if len(packages) == 0 {
+		respondJSON(w, http.StatusOK, models.RetriggerInstallResponse{
+			Success:           true,
+			Message:           "No pending or failed packages to install",
+			TriggeredPackages: []string{},
+			InstallTriggered:  false,
+		})
+		return
+	}
+
+	nc := h.ExecutionCoordinator.GetNATSClient()
+	if nc == nil || !nc.IsConnected() {
+		// Mark them as still pending (they remain pending, no status change needed)
+		respondJSON(w, http.StatusOK, models.RetriggerInstallResponse{
+			Success:          false,
+			Message:          "No worker available via NATS — packages remain pending and will be installed when a worker connects",
+			InstallTriggered: false,
+		})
+		return
+	}
+
+	packageNames := make([]string, 0, len(packages))
+	for _, pkg := range packages {
+		spec := pkg.Name
+		if pkg.Version != "" {
+			spec += pkg.Version
+		}
+		packageNames = append(packageNames, spec)
+	}
+
+	installErr := nc.InstallDependencies(r.Context(), packageNames)
+
+	// Update all package statuses based on result
+	for _, pkg := range packages {
+		status := models.InstallStatusInstalled
+		errMsg := ""
+		if installErr != nil {
+			status = models.InstallStatusFailed
+			errMsg = installErr.Error()
+		}
+		if dbErr := h.WorkflowManager.UpdateDependencyStatus(r.Context(), pkg.Name, status, errMsg); dbErr != nil {
+			logging.LogError("RetriggerInstall: failed to update status for '%s': %v", pkg.Name, dbErr)
+		}
+	}
+
+	if installErr != nil {
+		logging.LogError("RetriggerInstall: NATS install failed: %v", installErr)
+		respondJSON(w, http.StatusOK, models.RetriggerInstallResponse{
+			Success:          false,
+			Message:          fmt.Sprintf("Installation failed: %s", installErr.Error()),
+			InstallTriggered: true,
+		})
+		return
+	}
+
+	respondJSON(w, http.StatusOK, models.RetriggerInstallResponse{
+		Success:           true,
+		Message:           fmt.Sprintf("%d package(s) installed successfully", len(packages)),
+		TriggeredPackages: packageNames,
+		InstallTriggered:  true,
+	})
+	logging.LogInfo("RetriggerInstall: installed %d packages", len(packages))
 }
 
 // GetExecutorStatus handles the GET /executor/status endpoint

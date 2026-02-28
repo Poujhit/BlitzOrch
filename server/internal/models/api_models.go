@@ -2,11 +2,13 @@ package models
 
 // PipPackage defines a Python package requirement.
 type PipPackage struct {
-	Name     string `json:"name"`
-	Version  string `json:"version,omitempty"`  // Optional version (e.g., "==1.0.0")
-	Source   string `json:"source,omitempty"`   // e.g., "pypi", "https://my.pypi.server/simple"
-	Username string `json:"username,omitempty"` // Username for private PyPI server authentication
-	Password string `json:"password,omitempty"` // Password for private PyPI server authentication
+	Name          string `json:"name"`
+	Version       string `json:"version,omitempty"`        // Optional version (e.g., "==1.0.0")
+	Source        string `json:"source,omitempty"`         // e.g., "pypi", "https://my.pypi.server/simple"
+	Username      string `json:"username,omitempty"`       // Username for private PyPI server authentication
+	Password      string `json:"password,omitempty"`       // Password for private PyPI server authentication
+	InstallStatus string `json:"install_status,omitempty"` // "pending" | "installed" | "failed"
+	InstallError  string `json:"install_error,omitempty"`  // Last pip error message (empty on success)
 }
 
 // --- Workflow Definition Messages (for API payload) ---

@@ -14,6 +14,7 @@ import type {
   UpsertDependenciesRequest,
   UpsertDependenciesResponse,
   GetDependenciesResponse,
+  RetriggerInstallResponse,
   HealthResponse,
   GetNodeTypesResponse,
   SpeedrunRequest,
@@ -216,7 +217,7 @@ class ApiClient {
   // Dependency management
   async getDependencies(): Promise<GetDependenciesResponse> {
     const response: AxiosResponse<GetDependenciesResponse> = await this.api.get(
-      '/api/dependencies'
+      '/dependencies'
     );
     return response.data;
   }
@@ -225,7 +226,13 @@ class ApiClient {
     dependencies: UpsertDependenciesRequest
   ): Promise<UpsertDependenciesResponse> {
     const response: AxiosResponse<UpsertDependenciesResponse> =
-      await this.api.post('/api/dependencies', dependencies);
+      await this.api.post('/dependencies', dependencies);
+    return response.data;
+  }
+
+  async retriggerInstall(): Promise<RetriggerInstallResponse> {
+    const response: AxiosResponse<RetriggerInstallResponse> =
+      await this.api.post('/dependencies/install', {});
     return response.data;
   }
 

@@ -12,7 +12,10 @@ import {
   AlertTriangle,
   CheckCircle,
   Info,
-  Edit
+  Edit,
+  Clock,
+  XCircle,
+  RotateCcw,
 } from 'lucide-react';
 import apiClient from '@/lib/api';
 import type { PipPackage } from '@/types/api';
@@ -27,6 +30,43 @@ const dependencySchema = z.object({
 
 type DependencyFormData = z.infer<typeof dependencySchema>;
 
+function InstallStatusBadge({ status, error }: { status?: string; error?: string }) {
+  if (!status || status === 'installed') {
+    return (
+      <span
+        title="Installed"
+        className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-medium bg-[hsl(var(--success))/10] text-[hsl(var(--success))] border border-[hsl(var(--success))/20]"
+      >
+        <CheckCircle className="h-3 w-3" />
+        Installed
+      </span>
+    );
+  }
+  if (status === 'pending') {
+    return (
+      <span
+        title="Pending — will be installed when a worker is available"
+        className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-medium bg-yellow-500/10 text-yellow-500 border border-yellow-500/20"
+      >
+        <Clock className="h-3 w-3" />
+        Pending
+      </span>
+    );
+  }
+  if (status === 'failed') {
+    return (
+      <span
+        title={error || 'Installation failed'}
+        className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-medium bg-destructive/10 text-destructive border border-destructive/20 cursor-help"
+      >
+        <XCircle className="h-3 w-3" />
+        Failed
+      </span>
+    );
+  }
+  return null;
+}
+
 export default function DependenciesPage() {
   const [isAddingDependency, setIsAddingDependency] = useState(false);
   const queryClient = useQueryClient();
@@ -34,22 +74,41 @@ export default function DependenciesPage() {
   const { data: dependenciesData, isLoading, error } = useQuery(
     'dependencies',
     () => apiClient.getDependencies(),
-    {
-      refetchInterval: 30000, // Refresh every 30 seconds
-    }
+    { refetchInterval: 30000 }
   );
 
   const upsertMutation = useMutation(
     (dependencies: PipPackage[]) => apiClient.upsertDependencies({ dependencies }),
     {
       onSuccess: (data) => {
-        toast.success(data.message);
+        if (data.install_triggered) {
+          toast.success(data.message);
+        } else {
+          toast(data.message + ' — no worker available, install is pending.', { icon: '⏳' });
+        }
         queryClient.invalidateQueries('dependencies');
         setIsAddingDependency(false);
         reset();
       },
       onError: (error: any) => {
         toast.error(error.response?.data || 'Failed to update dependencies');
+      },
+    }
+  );
+
+  const retriggerMutation = useMutation(
+    () => apiClient.retriggerInstall(),
+    {
+      onSuccess: (data) => {
+        if (data.success) {
+          toast.success(data.message);
+        } else {
+          toast.error(data.message);
+        }
+        queryClient.invalidateQueries('dependencies');
+      },
+      onError: (error: any) => {
+        toast.error(error.response?.data?.message || 'Failed to retrigger installation');
       },
     }
   );
@@ -69,6 +128,11 @@ export default function DependenciesPage() {
 
   const dependencies = dependenciesData?.dependencies || [];
 
+  const pendingOrFailed = dependencies.filter(
+    (d) => d.install_status === 'pending' || d.install_status === 'failed'
+  );
+  const hasPendingOrFailed = pendingOrFailed.length > 0;
+
   const onSubmit = async (data: DependencyFormData) => {
     const newDependency: PipPackage = {
       name: data.name,
@@ -78,16 +142,13 @@ export default function DependenciesPage() {
       password: data.password || undefined,
     };
 
-    // Check if dependency already exists
-    const existingIndex = dependencies.findIndex(dep => dep.name === data.name);
+    const existingIndex = dependencies.findIndex((dep) => dep.name === data.name);
     let updatedDependencies;
 
     if (existingIndex >= 0) {
-      // Update existing dependency
       updatedDependencies = [...dependencies];
       updatedDependencies[existingIndex] = newDependency;
     } else {
-      // Add new dependency
       updatedDependencies = [...dependencies, newDependency];
     }
 
@@ -95,7 +156,7 @@ export default function DependenciesPage() {
   };
 
   const removeDependency = (name: string) => {
-    const updatedDependencies = dependencies.filter(dep => dep.name !== name);
+    const updatedDependencies = dependencies.filter((dep) => dep.name !== name);
     upsertMutation.mutate(updatedDependencies);
   };
 
@@ -147,6 +208,39 @@ export default function DependenciesPage() {
         </div>
       </div>
 
+      {/* Pending / Failed Banner */}
+      {hasPendingOrFailed && !isLoading && !isAddingDependency && (
+        <div className="bg-yellow-500/10 border border-yellow-500/30 rounded-lg p-4">
+          <div className="flex items-center justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <Clock className="h-5 w-5 text-yellow-500 flex-shrink-0 mt-0.5" />
+              <div>
+                <p className="font-semibold text-foreground">
+                  {pendingOrFailed.length} package{pendingOrFailed.length > 1 ? 's' : ''} pending installation
+                </p>
+                <p className="text-sm text-foreground/80 mt-0.5">
+                  {pendingOrFailed.some((d) => d.install_status === 'failed')
+                    ? 'Some packages failed to install. Check the worker logs or try again.'
+                    : 'Packages will be installed automatically when a worker becomes available.'}
+                </p>
+              </div>
+            </div>
+            <button
+              onClick={() => retriggerMutation.mutate()}
+              disabled={retriggerMutation.isLoading}
+              className="inline-flex items-center gap-2 px-4 py-2 bg-yellow-500/20 hover:bg-yellow-500/30 text-yellow-500 border border-yellow-500/30 rounded-lg transition-colors disabled:opacity-50 whitespace-nowrap flex-shrink-0"
+            >
+              {retriggerMutation.isLoading ? (
+                <RefreshCw className="h-4 w-4 animate-spin" />
+              ) : (
+                <RotateCcw className="h-4 w-4" />
+              )}
+              Retry All
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Stats */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <div className="bg-card border border-border rounded-lg p-4">
@@ -155,7 +249,7 @@ export default function DependenciesPage() {
               <Package className="h-5 w-5 text-primary" />
             </div>
             <div className="min-w-0 flex-1">
-              <p className="text-sm font-medium text-muted-foreground">Total Dependencies</p>
+              <p className="text-sm font-medium text-muted-foreground">Total Packages</p>
               <p className="text-lg font-semibold text-foreground">
                 {isLoading ? '...' : dependencies.length}
               </p>
@@ -165,13 +259,13 @@ export default function DependenciesPage() {
 
         <div className="bg-card border border-border rounded-lg p-4">
           <div className="flex items-center gap-3">
-            <div className="p-2 bg-success/10 rounded-lg">
-              <CheckCircle className="h-5 w-5 text-success" />
+            <div className="p-2 bg-[hsl(var(--success))/10] rounded-lg">
+              <CheckCircle className="h-5 w-5 text-[hsl(var(--success))]" />
             </div>
             <div className="min-w-0 flex-1">
-              <p className="text-sm font-medium text-muted-foreground">Public Packages</p>
+              <p className="text-sm font-medium text-muted-foreground">Installed</p>
               <p className="text-lg font-semibold text-foreground">
-                {isLoading ? '...' : dependencies.filter(dep => !dep.source).length}
+                {isLoading ? '...' : dependencies.filter((d) => !d.install_status || d.install_status === 'installed').length}
               </p>
             </div>
           </div>
@@ -179,13 +273,13 @@ export default function DependenciesPage() {
 
         <div className="bg-card border border-border rounded-lg p-4">
           <div className="flex items-center gap-3">
-            <div className="p-2 bg-info/10 rounded-lg">
-              <Info className="h-5 w-5 text-info" />
+            <div className="p-2 bg-yellow-500/10 rounded-lg">
+              <Clock className="h-5 w-5 text-yellow-500" />
             </div>
             <div className="min-w-0 flex-1">
-              <p className="text-sm font-medium text-muted-foreground">Private Packages</p>
+              <p className="text-sm font-medium text-muted-foreground">Pending / Failed</p>
               <p className="text-lg font-semibold text-foreground">
-                {isLoading ? '...' : dependencies.filter(dep => dep.source).length}
+                {isLoading ? '...' : pendingOrFailed.length}
               </p>
             </div>
           </div>
@@ -335,31 +429,38 @@ export default function DependenciesPage() {
             {dependencies.map((dependency, index) => (
               <div
                 key={`${dependency.name}-${index}`}
-                className="flex items-center justify-between p-4 border border-border rounded-lg hover:bg-secondary/30 transition-colors"
+                className="flex items-center justify-between p-4 border border-border rounded-lg hover:bg-secondary/30 transition-colors flex-wrap gap-4"
               >
-                <div className="flex-1">
-                  <div className="flex items-center gap-3 mb-1">
-                    <h4 className="font-semibold text-foreground">
-                      {dependency.name}
-                    </h4>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap mb-1">
+                    <h4 className="font-semibold text-foreground">{dependency.name}</h4>
                     {dependency.version && (
-                      <span className="inline-flex items-center px-2 py-1 rounded text-xs font-medium bg-primary/10 text-primary border border-primary/20">
+                      <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-primary/10 text-primary border border-primary/20">
                         {dependency.version}
                       </span>
                     )}
                     {dependency.source && (
-                      <span className="inline-flex items-center px-2 py-1 rounded text-xs font-medium bg-info/10 text-info border border-info/20">
+                      <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-info/10 text-info border border-info/20">
                         Private
                       </span>
                     )}
+                    <InstallStatusBadge
+                      status={dependency.install_status}
+                      error={dependency.install_error}
+                    />
                   </div>
                   {dependency.source && (
-                    <p className="text-sm text-muted-foreground">
+                    <p className="text-sm text-muted-foreground truncate">
                       Source: {dependency.source}
                     </p>
                   )}
+                  {dependency.install_error && (
+                    <p className="text-sm text-destructive mt-1 break-words line-clamp-2" title={dependency.install_error}>
+                      Error: {dependency.install_error}
+                    </p>
+                  )}
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-shrink-0">
                   <button
                     onClick={() => editDependency(dependency)}
                     className="p-2 text-info hover:text-info/80 hover:bg-info/10 rounded-lg transition-colors"
@@ -392,7 +493,7 @@ export default function DependenciesPage() {
             </h3>
             <ul className="text-sm text-muted-foreground space-y-1">
               <li>• Dependencies are installed globally for all workflows</li>
-              <li>• Adding or updating dependencies may trigger a server restart</li>
+              <li>• Missing packages will be set to 'Pending' until a worker connects</li>
               <li>• Private repositories require authentication credentials</li>
               <li>• Version constraints follow pip syntax (e.g., {'>='}1.0.0, ==2.1.0)</li>
             </ul>
@@ -401,4 +502,4 @@ export default function DependenciesPage() {
       </div>
     </div>
   );
-} 
+}

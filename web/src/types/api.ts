@@ -34,6 +34,8 @@ export interface PipPackage {
   source?: string;
   username?: string;
   password?: string;
+  install_status?: 'pending' | 'installed' | 'failed';
+  install_error?: string;
 }
 
 // Workflow Types
@@ -142,12 +144,19 @@ export interface UpsertDependenciesResponse {
   success: boolean;
   message: string;
   dependency_count: number;
-  restart_triggered: boolean;
+  install_triggered: boolean;
 }
 
 export interface GetDependenciesResponse {
   dependencies: PipPackage[];
   count: number;
+}
+
+export interface RetriggerInstallResponse {
+  success: boolean;
+  message: string;
+  triggered_packages?: string[];
+  install_triggered: boolean;
 }
 
 // Health Check
