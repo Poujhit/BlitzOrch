@@ -874,3 +874,326 @@ Positions BlitzOrch as a **universal workflow backend** for any LLM agent.
 3. **Cost control?** Rate limit per user, log token usage to DB.
 4. **Agentic safety?** Confirm before executing destructive tools (e.g., `delete_workflow`). Add a `requires_confirmation: true` flag to tool definitions.
 5. **Workflow memory?** Should the LLM remember previous runs per user? Likely a Phase 3 concern (add `conversation_history` table).
+
+---
+
+## LLM-Generated Python Custom Nodes
+
+This section details how the LLM can **write, validate, and execute custom Python node code on demand** — filling the gap when no existing node type or saved node fits the user's request. This is an extension of **Idea 5** above, with full implementation detail.
+
+### The Problem It Solves
+
+BlitzOrch ships with built-in node types: `python`, `http`, `transform`, `conditional`, `delay`. Python nodes require the user to write code manually and save it to the DB before the LLM can reference it via `list_nodes`.
+
+But for the LLM to be truly autonomous, it must be able to **invent new Python nodes on the fly** when:
+- No existing node handles the use case.
+- The use case is one-off and not worth saving.
+- The user's prompt implies custom data processing, computation, or side-effects.
+
+---
+
+### How It Works: End-to-End Flow
+
+```
+User: "Parse this CSV string, compute the 95th percentile salary, return top earners"
+
+LLM (reasoning):
+  1. list_nodes → no CSV parser exists
+  2. Decides to generate a custom Python node
+  3. Calls: generate_and_run_python_node(...)
+
+Go Dispatcher:
+  4. Receives generated code
+  5. Static validation (syntax check)
+  6. Sends to NATS → existing worker_runner.py pipeline
+  7. Worker executes in sandbox with stdout/stderr capture
+  8. Result returned to dispatcher
+
+LLM (observes result):
+  9. If success → uses output in next step, returns final_answer
+ 10. If error → reads traceback → self-corrects → retries (up to N times)
+
+Optional:
+ 11. LLM (or user) can call save_node_to_library to persist the generated node
+```
+
+---
+
+### New Tool: `generate_and_run_python_node`
+
+Add this tool to the catalog (`internal/llm/catalog.go`) alongside Idea 3 tools:
+
+```json
+{
+  "name": "generate_and_run_python_node",
+  "description": "Generate Python code for a custom use case and execute it immediately. Use this when no existing node (from list_nodes) handles the required task. The LLM writes the code, which is validated and run in the existing sandboxed Python worker. Returns stdout, stderr, and any returned dict from the function.",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "node_name": {
+        "type": "string",
+        "description": "Short descriptive name for this node (e.g., 'csv_parser', 'salary_calculator'). Used for logging and optional saving."
+      },
+      "description": {
+        "type": "string",
+        "description": "What this node does — used for saving to library if the user wants to reuse it."
+      },
+      "code": {
+        "type": "string",
+        "description": "Complete Python source code. MUST define a function named 'main(inputs: dict) -> dict'. The function receives a dict of inputs and must return a dict. Can import standard library and any pre-installed packages. For additional pip packages, list them in 'dependencies'."
+      },
+      "inputs": {
+        "type": "object",
+        "description": "Dict of inputs to pass as the 'inputs' argument to the main() function."
+      },
+      "dependencies": {
+        "type": "array",
+        "items": { "type": "string" },
+        "description": "List of pip packages to install before running (e.g., ['pandas', 'numpy']). These will be installed in the sandbox if not already present."
+      },
+      "dry_run": {
+        "type": "boolean",
+        "description": "If true, only validate the code syntax and return a dry-run report without executing. Use this to check code correctness before running with real data.",
+        "default": false
+      },
+      "save_to_library": {
+        "type": "boolean",
+        "description": "If true and execution succeeds, persist the node to the nodes table so it can be reused in future workflows via list_nodes.",
+        "default": false
+      }
+    },
+    "required": ["node_name", "code"]
+  }
+}
+```
+
+---
+
+### Code Generation Guidelines (System Prompt Additions)
+
+Append these rules to the system prompt (in `orchestrator.go`):
+
+```
+CUSTOM NODE GENERATION RULES:
+14. When generating Python code, ALWAYS define a function named `main(inputs: dict) -> dict`.
+    The function MUST return a dict — never None or a bare value.
+15. Be explicit about error handling: use try/except and return
+    {"error": str(e)} on failure so the orchestrator can detect issues.
+16. For data-heavy operations, use pandas, numpy, etc. via the 'dependencies' field.
+17. Keep code self-contained: no file I/O, no subprocess calls, no network calls
+    (use execute_http for HTTP). The sandbox is read-only.
+18. If the generated code fails with a traceback, READ the error carefully,
+    fix the specific issue (wrong key name, missing import, type mismatch),
+    and retry via generate_and_run_python_node. Max 3 retries per node.
+19. After a successful custom node, decide: is this generic enough to save?
+    If yes, set save_to_library=true. Saves it for future LLM sessions.
+```
+
+**Example generated code template the LLM should follow:**
+
+```python
+import statistics
+
+def main(inputs: dict) -> dict:
+    try:
+        salaries = [row["salary"] for row in inputs["rows"]]
+        p95 = statistics.quantiles(salaries, n=20)[18]  # 95th percentile
+        top_earners = [r for r in inputs["rows"] if r["salary"] >= p95]
+        return {
+            "p95_salary": p95,
+            "top_earners": top_earners,
+            "count": len(top_earners)
+        }
+    except KeyError as e:
+        return {"error": f"Missing key in input data: {e}"}
+    except Exception as e:
+        return {"error": str(e)}
+```
+
+---
+
+### Dispatcher Implementation (`internal/llm/dispatcher.go`)
+
+Add a `handleGenerateAndRunPythonNode` handler:
+
+```go
+// Step 1: Static syntax validation
+func validatePythonSyntax(code string) error {
+    // Use exec.Command("python3", "-c", "compile(open('file'), 'file', 'exec')")
+    // Write code to a temp file, run python3 -c "import ast; ast.parse(open(path).read())"
+    // Return error if non-zero exit
+}
+
+// Step 2: Dry run (syntax only, no execution)
+func (d *Dispatcher) handleDryRun(code string) ToolResult {
+    err := validatePythonSyntax(code)
+    if err != nil {
+        return ToolResult{Error: err.Error()}
+    }
+    return ToolResult{Output: map[string]any{"valid": true, "message": "Syntax OK"}}
+}
+
+// Step 3: Real execution — reuse existing NATS pipeline
+func (d *Dispatcher) handleGenerateAndRunPythonNode(args GenerateNodeArgs) ToolResult {
+    if args.DryRun {
+        return d.handleDryRun(args.Code)
+    }
+
+    if err := validatePythonSyntax(args.Code); err != nil {
+        return ToolResult{Error: fmt.Sprintf("Syntax error: %s", err)}
+    }
+
+    // Build a TaskPayload matching the existing worker_runner.py contract
+    payload := TaskPayload{
+        TaskID:       uuid.New().String(),
+        NodeType:     "python",
+        Code:         args.Code,
+        FunctionName: "main",
+        Inputs:       args.Inputs,
+        Dependencies: args.Dependencies,
+    }
+
+    // Submit via existing NATSClient — same path as all other python nodes
+    result, err := d.natsClient.ExecuteTask(ctx, payload)
+    if err != nil {
+        return ToolResult{Error: err.Error()}
+    }
+
+    // Optional: persist to nodes table
+    if args.SaveToLibrary && result.Success {
+        d.db.SaveNode(Node{
+            Name:        args.NodeName,
+            Description: args.Description,
+            Type:        "python",
+            Code:        args.Code,
+        })
+    }
+
+    return ToolResult{Output: result.Output}
+}
+```
+
+> **Key insight**: The existing `worker_runner.py` already supports arbitrary Python code with `pip install` on demand (from the dependency management work done in earlier phases). The dispatcher **reuses this pipeline directly** — no new execution infrastructure needed.
+
+---
+
+### Self-Correction / Retry Loop
+
+The orchestration loop (`orchestrator.go`) needs slight modification to support retry:
+
+```go
+// Track retries per node_name within a single LLM session
+type retryTracker struct {
+    mu      sync.Mutex
+    counts  map[string]int
+    maxRetry int  // default: 3
+}
+
+func (rt *retryTracker) canRetry(nodeName string) bool {
+    rt.mu.Lock()
+    defer rt.mu.Unlock()
+    rt.counts[nodeName]++
+    return rt.counts[nodeName] <= rt.maxRetry
+}
+```
+
+When the LLM calls `generate_and_run_python_node` and the result contains `{"error": "..."}`, the orchestrator passes the error back as the `tool_result`. The LLM naturally reads the traceback and retries. The `retryTracker` prevents infinite loops.
+
+**SSE events emitted during generation:**
+
+```json
+{"type": "code_gen_start",  "node_name": "csv_parser"}
+{"type": "code_gen_result", "node_name": "csv_parser", "valid": true}
+{"type": "tool_call",       "tool": "generate_and_run_python_node", "args": {...}}
+{"type": "tool_result",     "output": {"p95_salary": 120000, "count": 42}}
+{"type": "code_gen_retry",  "node_name": "csv_parser", "attempt": 2, "error": "KeyError: 'salary'"}
+{"type": "node_saved",      "node_name": "csv_parser", "node_id": "uuid-..."}
+```
+
+---
+
+### Dry Run Mode
+
+The `dry_run: true` flag lets the LLM (or user) validate code before running it against real data. Useful in:
+- The **Plan → Approve → Execute** flow (Idea 4), where the user reviews the generated code first.
+- Catching obvious logic errors (wrong function signature, missing imports) before wasting a worker execution.
+
+Flow:
+```
+LLM → generate_and_run_python_node(dry_run=true, code="...")
+Dispatcher → python3 -c "import ast; ast.parse(code)"  # fast, in-process
+Result → {"valid": true} or {"valid": false, "error": "SyntaxError: ..."}
+LLM → fixes if needed → generate_and_run_python_node(dry_run=false, ...)
+```
+
+---
+
+### Save to Library: Making Nodes Reusable
+
+When `save_to_library=true` (and execution succeeded), the dispatcher:
+
+1. Inserts a row into the `nodes` table:
+   ```sql
+   INSERT INTO nodes (id, name, description, type, code, created_by, created_at)
+   VALUES (uuid, 'csv_parser', 'Parses CSV and computes percentiles', 'python', '...', 'llm', now())
+   ```
+2. The node is now discoverable via `list_nodes` in future LLM sessions.
+3. The next time a user asks for CSV parsing, the LLM finds it via `list_nodes` and reuses it without regenerating code — this is the **flywheel** (Idea 6) in action.
+
+---
+
+### UI Surface
+
+In the Chat UI (Step 6 of the Implementation Plan), generated node code should be surfaced clearly:
+
+- **Code card**: Show the generated Python code in a collapsible code block with syntax highlighting.
+- **Validation badge**: Show ✅ Syntax OK or ❌ Syntax Error inline.
+- **Save button**: Let the user optionally name and save the node to the library from the chat.
+- **Retry indicator**: If the LLM auto-retried, show "Retried 2x" with a toggle to see each attempt's error.
+
+---
+
+### Implementation Steps (Additions to Phase 2 Plan)
+
+These integrate with the existing implementation plan above:
+
+#### Step 2b — Custom Node Generation Tools (extends Step 2)
+- [ ] Add `generate_and_run_python_node` tool schema to `internal/llm/catalog.go`
+- [ ] Add `dry_run` variant handling in tool schema
+
+#### Step 3b — Dispatcher Handler (extends Step 3)
+- [ ] Implement `validatePythonSyntax(code string) error` using `ast.parse` via a short-lived subprocess
+- [ ] Implement `handleGenerateAndRunPythonNode` in `internal/llm/dispatcher.go`
+  - Reuses existing `NATSClient.ExecuteTask()` — same pipeline as regular python nodes
+  - Handles `save_to_library` by writing to nodes DB table
+- [ ] Add `retryTracker` struct to `orchestrator.go` for per-node retry limits
+
+#### Step 4b — Orchestration Loop (extends Step 4)
+- [ ] Pass error responses from `generate_and_run_python_node` back as `tool_result` (not as Go errors)
+  - This lets the LLM read the traceback and self-correct
+- [ ] Emit `code_gen_start`, `code_gen_result`, `code_gen_retry`, `node_saved` SSE events
+
+#### Step 5b — API (extends Step 5)
+- [ ] Add `code` field to SSE event struct so the frontend can display generated code
+
+#### Step 6b — Frontend (extends Step 6)
+- [ ] Code card component in Chat UI: expandable Python code block with syntax highlighting
+- [ ] Retry indicator and "Save to Library" button
+
+---
+
+### Summary: What's New vs. What's Reused
+
+| Component | New or Reused |
+|-----------|---------------|
+| `generate_and_run_python_node` tool schema | **New** (catalog.go) |
+| Python syntax validation | **New** (thin subprocess wrapper) |
+| Code execution sandbox | **Reused** (existing worker_runner.py + NATS) |
+| pip dependency install | **Reused** (existing dep management system) |
+| Save to nodes table | **Reused** (existing nodes DB table + model) |
+| Retry loop | **New** (retryTracker in orchestrator.go) |
+| SSE streaming | **Reused** (extend existing SSE event types) |
+| `list_nodes` to discover saved nodes | **Reused** (Idea 2 tool) |
+
+The core execution path is **zero new infrastructure** — the LLM-generated code flows through the exact same NATS → worker_runner.py → result path as a manually-authored python node. The new work is purely in the LLM layer (tool schema, dispatcher handler, retry tracking, and SSE events).
+
