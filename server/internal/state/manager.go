@@ -405,6 +405,7 @@ func (sm *Manager) checkWorkflowCompletionLocked(instance *models.WorkflowInstan
 			InstanceID: instance.InstanceID,
 			WorkflowID: instance.WorkflowID,
 			Status:     string(models.InstanceStatusCompleted),
+			DurationMs: now.Sub(instance.CreatedAt).Milliseconds(),
 			Timestamp:  now,
 		})
 
@@ -565,7 +566,7 @@ func (sm *Manager) checkBranchCondition(nodeDef *models.NodeRuntime, prevNodeID 
 }
 
 // dispatchNode sends a node to the executor
-func (sm *Manager) dispatchNode(ctx context.Context, instance *models.WorkflowInstance, nodeID string) {
+func (sm *Manager) dispatchNode(_ context.Context, instance *models.WorkflowInstance, nodeID string) {
 	instance.Mu.Lock()
 	nodeInstance := instance.Nodes[nodeID]
 	nodeDef := instance.Definition.Nodes[nodeID]
@@ -600,6 +601,14 @@ func (sm *Manager) dispatchNode(ctx context.Context, instance *models.WorkflowIn
 		// No dot notation support - pass entire output (n8n style)
 		if output, ok := instance.DataStore[sourceStr]; ok {
 			resolvedInputs[param] = output
+		}
+	}
+
+	// Inject InitialContext for entry nodes (no upstream predecessors).
+	// Makes context available as inputs["key"] directly.
+	if len(nodeDef.PrevNodes) == 0 && len(instance.InitialContext) > 0 {
+		for k, v := range instance.InitialContext {
+			resolvedInputs[k] = v
 		}
 	}
 
