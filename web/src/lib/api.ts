@@ -185,7 +185,7 @@ class ApiClient {
 
   async runWorkflow(
     workflowId: string,
-    initialContext?: Record<string, string>
+    initialContext?: Record<string, any>
   ): Promise<{ execution_id: string; success: boolean; message: string }> {
     const request: TriggerWorkflowRequest = { initial_context: initialContext };
     const response: AxiosResponse<ExecuteWorkflowResponse> =
@@ -199,7 +199,7 @@ class ApiClient {
 
   async triggerWorkflow(
     workflowId: string,
-    initialContext?: Record<string, string>
+    initialContext?: Record<string, any>
   ): Promise<ExecuteWorkflowResponse> {
     const request: TriggerWorkflowRequest = { initial_context: initialContext };
     const response: AxiosResponse<ExecuteWorkflowResponse> =
@@ -210,7 +210,7 @@ class ApiClient {
   // Phase 1.8: Async trigger — returns immediately with instance_id
   async triggerWorkflowAsync(
     workflowId: string,
-    initialContext?: Record<string, string>,
+    initialContext?: Record<string, any>,
     callbackUrl?: string
   ): Promise<AsyncTriggerResponse> {
     const request: TriggerWorkflowRequest = {

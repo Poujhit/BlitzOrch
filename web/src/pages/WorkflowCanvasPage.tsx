@@ -5,6 +5,7 @@ import { toast } from 'react-hot-toast';
 
 import { WorkflowCanvas } from '@/components/workflow';
 import { ExecutionResultModal } from '@/components/workflow/ExecutionResultModal';
+import { RunWithContextDialog } from '@/components/workflow/RunWithContextDialog';
 import apiClient from '@/lib/api';
 import type { WorkflowDefinition, ExecuteWorkflowResponse, SSENodeEvent } from '@/types/api';
 
@@ -45,6 +46,10 @@ export default function WorkflowCanvasPage() {
 
   const [executionResult, setExecutionResult] = useState<ExecuteWorkflowResponse | null>(null);
   const [showResultModal, setShowResultModal] = useState(false);
+
+  // Initial context dialog
+  const [showRunDialog, setShowRunDialog] = useState(false);
+  const [pendingRunId, setPendingRunId] = useState<string | null>(null);
 
   // Phase 1.8: Live execution state
   const [liveNodeStatuses, setLiveNodeStatuses] = useState<Record<string, LiveNodeStatus>>({});
@@ -133,7 +138,17 @@ export default function WorkflowCanvasPage() {
   };
 
   // Phase 1.8: Async trigger + SSE streaming
-  const handleRun = useCallback(async (id: string) => {
+  // Opens the initial context dialog first; actual execution happens in handleConfirmRun
+  const handleRun = useCallback((id: string) => {
+    setPendingRunId(id);
+    setShowRunDialog(true);
+  }, []);
+
+  const handleConfirmRun = useCallback(async (initialContext: Record<string, any>) => {
+    const id = pendingRunId;
+    if (!id) return;
+    setShowRunDialog(false);
+    setPendingRunId(null);
     try {
       // Reset state for new execution
       setLiveNodeStatuses({});
@@ -147,8 +162,8 @@ export default function WorkflowCanvasPage() {
         eventSourceRef.current.close();
       }
 
-      // Trigger async
-      const asyncResponse = await apiClient.triggerWorkflowAsync(id);
+      // Trigger async with initial context
+      const asyncResponse = await apiClient.triggerWorkflowAsync(id, initialContext);
       setCurrentInstanceId(asyncResponse.instance_id);
       toast.success('Workflow started!');
 
@@ -196,7 +211,7 @@ export default function WorkflowCanvasPage() {
             status: 'COMPLETED',
             node_outputs: {},
             node_statuses: status.task_statuses || {},
-            execution_time_ms: Date.now() - (executionStartTime || Date.now()),
+            execution_time_ms: event.duration_ms ?? (Date.now() - (executionStartTime || Date.now())),
           };
           setExecutionResult(result);
           queryClient.invalidateQueries(['canvasRuns', workflowId]);
@@ -224,7 +239,7 @@ export default function WorkflowCanvasPage() {
       setIsExecuting(false);
       toast.error(error.response?.data?.message || 'Failed to run workflow');
     }
-  }, [workflowId, queryClient, executionStartTime]);
+  }, [workflowId, queryClient, executionStartTime, pendingRunId]);
 
   const isLoading = fetchLoading || createMutation.isLoading || updateMutation.isLoading;
 
@@ -268,6 +283,13 @@ export default function WorkflowCanvasPage() {
         <ExecutionResultModal
           result={executionResult}
           onClose={() => setShowResultModal(false)}
+        />
+      )}
+
+      {showRunDialog && (
+        <RunWithContextDialog
+          onClose={() => { setShowRunDialog(false); setPendingRunId(null); }}
+          onRun={handleConfirmRun}
         />
       )}
     </div>

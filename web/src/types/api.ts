@@ -89,7 +89,7 @@ export interface CreateWorkflowResponse {
 
 // Workflow Execution Types
 export interface TriggerWorkflowRequest {
-  initial_context?: Record<string, string>;
+  initial_context?: Record<string, any>;
   invocation_mode?: 'sync' | 'async';
   callback_url?: string;
 }
@@ -111,6 +111,7 @@ export interface SSENodeEvent {
   status: string;
   output?: Record<string, any>;
   error?: string;
+  duration_ms?: number;
   timestamp: string;
 }
 

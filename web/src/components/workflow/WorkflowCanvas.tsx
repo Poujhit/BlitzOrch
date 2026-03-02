@@ -778,7 +778,9 @@ export default function WorkflowCanvas({
                   [{lastExecutionResult.status}] Execution finished
                 </p>
                 <span className="text-xs text-white/40 font-mono">
-                  {lastExecutionResult.execution_time_ms}ms
+                  {lastExecutionResult.execution_time_ms < 1000
+                    ? `${lastExecutionResult.execution_time_ms}ms`
+                    : `${(lastExecutionResult.execution_time_ms / 1000).toFixed(2)}s`}
                 </span>
                 <span className="text-xs text-white/40 font-mono">
                   {Object.keys(lastExecutionResult.node_statuses || {}).length} nodes
