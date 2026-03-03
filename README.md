@@ -26,14 +26,15 @@ BlitzOrch consists of several core components working together to provide a comp
 
 ### ✨ Core Capabilities
 
-- **Synchronous Workflow Execution** - Get complete results when workflows finish - with minimal overhead it is extremely fast
-- **Integrated Execution Model** - High-performance local Worker Pool for Python tasks
-- **Python Task Execution** - Secure, isolated Python code execution
-- **Data Dependencies** - Tasks can depend on outputs from previous tasks
-- **Real-time Logging** - Comprehensive execution logs and debugging
-- **Dependency Management** - Automatic Python package installation and management
-- **Authentication & Authorization** - JWT-based user authentication
-- **RESTful API** - Complete HTTP API for all operations
+- **Event-Driven Execution Model** - High-performance decoupled Python workers integrating directly via NATS events.
+- **Synchronous & Asynchronous Workflows** - Execute workflows synchronously for immediate UI results or asynchronously with webhook callbacks.
+- **Webhook Callbacks & Signatures** - Users can provide external webhook targets triggering with HMAC signature validation upon execution completion.
+- **Real-time Synchronous Updates (SSE)** - Executing pipelines emit Server-Sent Events reflecting instant execution steps right on the UI dashboard.
+- **Initial Context Injections** - Inject necessary payload parameters straight into the entry node (`initial_context`).
+- **Data Dependencies** - Tasks dynamically depend on outputs from previously executed tasks within the DAG.
+- **Dependency Management** - Pip dependency upsert triggers with explicit dynamic pushes resolving via NATS on running decoupled workers.
+- **Authentication & Authorization** - Secure JWT-based user authentication.
+- **UI/UX & React-Ts Landing** - Extensively styled Dashboard views with Workflow Run history, SSE-stream logging, Full Screen node editors, and custom parameter payloads.
 
 ### ✨ New Node Types
 - **HTTP Node** - Make HTTP requests directly from workflows
@@ -59,7 +60,7 @@ BlitzOrch consists of several core components working together to provide a comp
 - **Historical Logs** - Complete execution history with timestamps
 - **Dashboard Monitoring** - Web-based dashboard with system health overview
 
-## 🎯 Use Cases: In-Memory vs Traditional Orchestrators
+## 🎯 Use Cases: Event-Driven vs Traditional Orchestrators
 
 ### What BlitzOrch is Optimized For
 
@@ -129,16 +130,16 @@ BlitzOrch is designed for **synchronous, fast-turnaround workflows** where you n
 
 ### 🚀 Performance Characteristics
 
-| Aspect                    | BlitzOrch (In-Memory) | Traditional Orchestrators |
-| ------------------------- | --------------------- | ------------------------- |
-| **Task Dispatch Latency** | < 100ms               | 1-10 seconds              |
-| **Workflow Setup**        | Instant               | Minutes (with scheduler)  |
-| **Memory Usage**          | Low (in-memory state) | High (persistent storage) |
-| **Startup Time**          | < 5 seconds           | 1-5 minutes               |
-| **Best Execution Time**   | Seconds to minutes    | Minutes to hours          |
-| **State Persistence**     | Memory (volatile)     | Database (persistent)     |
-| **Scalability**           | Single-node focused   | Multi-node clusters       |
-| **Dependencies**          | SQLite, Go binary     | Complex infrastructure    |
+| Aspect                    | BlitzOrch (Event-Driven)| Traditional Orchestrators |
+| ------------------------- | ----------------------- | ------------------------- |
+| **Task Dispatch Latency** | < 100ms (NATS)          | 1-10 seconds              |
+| **Workflow Setup**        | Instant                 | Minutes (with scheduler)  |
+| **Memory Usage**          | Low (NATS + Memory)     | High (persistent storage) |
+| **Startup Time**          | < 5 seconds             | 1-5 minutes               |
+| **Best Execution Time**   | Seconds to minutes      | Minutes to hours          |
+| **State Persistence**     | Memory & NATS Streams   | Database & Metadata DB    |
+| **Scalability**           | K8s Parallel Workers    | Multi-node clusters       |
+| **Dependencies**          | NATS, SQLite, Go binary | Complex infrastructure    |
 
 ### 🎯 Perfect Fit Scenarios
 
@@ -182,23 +183,23 @@ The main Go-based server that coordinates all operations:
 - **JWT** for authentication
 - **Worker Pool** for Python execution
 
-### 2. Python Execution Engine (`internal/executor/`)
+### 2. Standalone Python Worker Nodes (`worker/`)
 
-Secure Python code execution environment:
+Distributed and scalable Python execution environment decoupled from the Orchestrator via NATS:
 
 **Key Responsibilities:**
 
-- Isolated Python task execution
-- Dependency management and installation
-- Resource monitoring and limits
-- Secure file I/O operations
-- Log capture and reporting
+- Isolated external task executions inside worker environments
+- Event-based task reception and outcome publishing via NATS JetStream
+- Dynamic dependencies resolution pushed from the Orchestrator
+- Log capture, timeout handling and error contextualization
 
 **Technology Stack:**
 
 - **Python** with asyncio
-- **subprocess** for task isolation
-- **requests** for dependency fetching
+- **NATS Client** for event-driven orchestration
+- Configurable **Kubernetes / Skaffold** deployment capabilities
+- Minimal Debian-based container layers
 
 ### 3. State Manager (`internal/state_manager/`)
 
@@ -224,29 +225,28 @@ Handles workflow definitions and persistence:
 - Code compression and storage
 - User management
 
-### 5. Execution Coordinator (`internal/core/execution_coordinator/`)
+### 5. NATS Execution Coordinator (`internal/core/execution_coordinator/`)
 
-Coordinates task execution between State Manager and Worker Pool:
+Coordinates execution between State Manager and distributed NATS worker queues:
 
 **Features:**
 
-- Worker pool management
-- Task status tracking
-- Error handling and retries
-- Load balancing
-- **Executor Monitoring** - Real-time worker status checks
+- NATS messaging & payload dispatch
+- Emitting Server-Sent Events (SSE) reflecting pipeline progression
+- Tracking duration, node timeouts and contextual errors
+- Calling asynchronous webhooks via test server & HMAC Signatures
+- **Executor Monitoring** - Real-time worker ping checks
 
 ### 6. Dependency Manager (`internal/core/dependency_manager/`)
 
-Manages Python package dependencies:
+Propagates Python package dependencies dynamically:
 
 **Features:**
 
-- System-wide dependency tracking
-- Worker pool reload automation
+- Upsert pip dependencies targeting multiple running NATS workers
+- Handling 'Retrigger installations' for cleaning broken package states
 - Private PyPI authentication
-- Concurrent installation safety
-- Database persistence
+- Database persistence for desired global states
 
 ## 📋 API Reference
 
