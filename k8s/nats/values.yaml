@@ -1,0 +1,20 @@
+# NATS Helm chart values for BlitzOrch
+# Deploy with: helm install nats nats/nats -f k8s/nats/values.yaml
+
+nats:
+  image:
+    tag: "2.10-alpine"
+  jetstream:
+    enabled: false  # Using core NATS Request/Reply, no JetStream needed for now
+  resources:
+    requests:
+      cpu: "100m"
+      memory: "128Mi"
+    limits:
+      cpu: "500m"
+      memory: "256Mi"
+
+# Single node for dev, increase for production
+cluster:
+  enabled: false
+  replicas: 1

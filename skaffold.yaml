@@ -1,0 +1,40 @@
+apiVersion: skaffold/v4beta11
+kind: Config
+metadata:
+  name: blitzorch
+build:
+  artifacts:
+    # Go orchestrator
+    - image: blitzorch-orchestrator
+      context: .
+      docker:
+        dockerfile: docker/Dockerfile
+    # Python worker (same image for all tiers — resource limits differ in K8s)
+    - image: blitzorch-worker
+      context: worker
+      docker:
+        dockerfile: Dockerfile
+  local:
+    push: false  # Don't push for local dev
+
+deploy:
+  kubectl:
+    defaultNamespace: default
+  helm:
+    releases:
+      - name: nats
+        remoteChart: nats/nats
+        valuesFiles:
+          - k8s/nats/values.yaml
+        createNamespace: true
+
+manifests:
+  rawYaml:
+    - k8s/orchestrator/*.yaml
+    - k8s/worker/*.yaml
+
+portForward:
+  - resourceType: service
+    resourceName: blitzorch-orchestrator
+    port: 8000
+    localPort: 8000

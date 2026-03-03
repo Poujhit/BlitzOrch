@@ -1,0 +1,51 @@
+# # Heavy tier — CPU/memory intensive tasks
+# apiVersion: apps/v1
+# kind: Deployment
+# metadata:
+#   name: blitzorch-worker-heavy
+#   labels:
+#     app: blitzorch
+#     component: worker
+#     tier: heavy
+# spec:
+#   replicas: 1
+#   selector:
+#     matchLabels:
+#       app: blitzorch
+#       component: worker
+#       tier: heavy
+#   template:
+#     metadata:
+#       labels:
+#         app: blitzorch
+#         component: worker
+#         tier: heavy
+#     spec:
+#       containers:
+#         - name: worker
+#           image: blitzorch-worker
+#           env:
+#             - name: NATS_URL
+#               value: "nats://nats:4222"
+#             - name: NATS_SUBJECT
+#               value: "blitzorch.tasks.python.heavy"
+#             - name: WORKER_QUEUE
+#               value: "python-workers-heavy"
+#             - name: PACKAGES_DIR
+#               value: "/packages"
+#             - name: PYTHONPATH
+#               value: "/packages"
+#           resources:
+#             requests:
+#               cpu: "2"
+#               memory: "4Gi"
+#             limits:
+#               cpu: "4"
+#               memory: "8Gi"
+#           volumeMounts:
+#             - name: packages
+#               mountPath: /packages
+#       volumes:
+#         - name: packages
+#           persistentVolumeClaim:
+#             claimName: worker-packages

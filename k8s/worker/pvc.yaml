@@ -1,0 +1,33 @@
+# For local dev: use hostPath with static PV binding
+# In production, replace with a real PVC + NFS/EFS provisioner.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: worker-packages-pv
+  labels:
+    app: blitzorch
+spec:
+  storageClassName: ""
+  capacity:
+    storage: 1Gi
+  accessModes:
+    - ReadWriteMany
+  hostPath:
+    path: /tmp/blitzorch-packages
+    type: DirectoryOrCreate
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: worker-packages
+  labels:
+    app: blitzorch
+    component: worker
+spec:
+  storageClassName: ""
+  accessModes:
+    - ReadWriteMany
+  resources:
+    requests:
+      storage: 1Gi
+  volumeName: worker-packages-pv

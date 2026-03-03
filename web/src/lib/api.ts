@@ -1,0 +1,310 @@
+import axios from 'axios';
+import type { AxiosInstance, AxiosResponse } from 'axios';
+import Cookies from 'js-cookie';
+import type {
+  AuthResponse,
+  LoginRequest,
+  RegisterRequest,
+  WorkflowDefinition,
+  CreateWorkflowRequest,
+  CreateWorkflowResponse,
+  TriggerWorkflowRequest,
+  ExecuteWorkflowResponse,
+  AsyncTriggerResponse,
+  GetWorkflowStatusResponse,
+  UpsertDependenciesRequest,
+  UpsertDependenciesResponse,
+  GetDependenciesResponse,
+  RetriggerInstallResponse,
+  HealthResponse,
+  GetNodeTypesResponse,
+  SpeedrunRequest,
+  SpeedrunResponse,
+  WorkflowRun,
+} from '@/types/api';
+
+// Dynamic API base URL configuration
+const getApiBaseUrl = (): string => {
+  console.log('getApiBaseUrl');
+  // Check if we have an environment variable (for build-time configuration)
+  const envApiUrl = (import.meta as any).env?.VITE_API_BASE_URL;
+  console.log('envApiUrl', envApiUrl);
+  if (envApiUrl) {
+    return envApiUrl;
+  }
+
+  // For production: if both frontend and backend are on the same host
+  // but different ports, construct the URL dynamically
+  if (typeof window !== 'undefined') {
+    const currentHost = window.location.hostname;
+    const currentProtocol = window.location.protocol;
+
+    // In Docker deployment, both services are on same host
+    // Frontend on port 3000, API on port 8000
+    if (currentHost !== 'localhost' && currentHost !== '127.0.0.1') {
+      // Production: use the same host but port 8000 for API
+      return `${currentProtocol}//${currentHost}:8000`;
+    }
+  }
+
+  // Development fallback
+  return 'http://localhost:8000';
+};
+
+class ApiClient {
+  private api: AxiosInstance;
+
+  constructor() {
+    this.api = axios.create({
+      baseURL: getApiBaseUrl(),
+      timeout: 60000, // 1 minute timeout for workflow operations
+    });
+
+    // Add request interceptor to include auth token
+    this.api.interceptors.request.use((config) => {
+      const token = this.getToken();
+      if (token) {
+        config.headers.Authorization = `Bearer ${token}`;
+      }
+      return config;
+    });
+
+    // Add response interceptor to handle auth errors
+    this.api.interceptors.response.use(
+      (response) => response,
+      (error) => {
+        if (error.response?.status === 401) {
+          this.clearAllAuthData();
+          // Don't automatically redirect - let the auth context handle it
+          // window.location.href = '/login';
+        }
+        return Promise.reject(error);
+      }
+    );
+  }
+
+  // Token management
+  getToken(): string | null {
+    return Cookies.get('auth_token') || null;
+  }
+
+  setToken(token: string): void {
+    Cookies.set('auth_token', token, { expires: 1 }); // 1 day
+  }
+
+  clearToken(): void {
+    Cookies.remove('auth_token');
+  }
+
+  clearAllAuthData(): void {
+    this.clearToken();
+    localStorage.removeItem('auth_user');
+  }
+
+  isAuthenticated(): boolean {
+    return !!this.getToken();
+  }
+
+  // Auth endpoints
+  async register(data: RegisterRequest): Promise<AuthResponse> {
+    const response: AxiosResponse<AuthResponse> = await this.api.post(
+      '/auth/register',
+      data
+    );
+    return response.data;
+  }
+
+  async login(data: LoginRequest): Promise<AuthResponse> {
+    const response: AxiosResponse<AuthResponse> = await this.api.post(
+      '/auth/login',
+      data
+    );
+    if (response.data.token) {
+      this.setToken(response.data.token);
+    }
+    return response.data;
+  }
+
+  async logout(): Promise<void> {
+    this.clearAllAuthData();
+  }
+
+  // Health check
+  async health(): Promise<HealthResponse> {
+    const response: AxiosResponse<HealthResponse> = await this.api.get(
+      '/health'
+    );
+    return response.data;
+  }
+
+  // Workflow management
+  async createWorkflow(
+    definition: WorkflowDefinition
+  ): Promise<CreateWorkflowResponse> {
+    const request: CreateWorkflowRequest = { definition };
+    const response: AxiosResponse<CreateWorkflowResponse> = await this.api.post(
+      '/workflows',
+      request
+    );
+    return response.data;
+  }
+
+  async getWorkflow(workflowId: string): Promise<WorkflowDefinition> {
+    const response: AxiosResponse<WorkflowDefinition> = await this.api.get(
+      `/workflows/${workflowId}`
+    );
+    return response.data;
+  }
+
+  async listWorkflows(): Promise<WorkflowDefinition[]> {
+    const response: AxiosResponse<WorkflowDefinition[]> = await this.api.get(
+      '/workflows'
+    );
+    return response.data;
+  }
+
+  async updateWorkflow(
+    workflowId: string,
+    definition: WorkflowDefinition
+  ): Promise<WorkflowDefinition> {
+    const request: CreateWorkflowRequest = { definition };
+    const response: AxiosResponse<WorkflowDefinition> = await this.api.put(
+      `/workflows/${workflowId}`,
+      request
+    );
+    return response.data;
+  }
+
+  async deleteWorkflow(
+    workflowId: string
+  ): Promise<{ success: boolean; message: string }> {
+    const response: AxiosResponse<{ success: boolean; message: string }> =
+      await this.api.delete(`/workflows/${workflowId}`);
+    return response.data;
+  }
+
+  async runWorkflow(
+    workflowId: string,
+    initialContext?: Record<string, any>
+  ): Promise<{ execution_id: string; success: boolean; message: string }> {
+    const request: TriggerWorkflowRequest = { initial_context: initialContext };
+    const response: AxiosResponse<ExecuteWorkflowResponse> =
+      await this.api.post(`/workflows/${workflowId}/trigger`, request);
+    return {
+      execution_id: response.data.instance_id,
+      success: response.data.success,
+      message: `Workflow executed with status: ${response.data.status}`,
+    };
+  }
+
+  async triggerWorkflow(
+    workflowId: string,
+    initialContext?: Record<string, any>
+  ): Promise<ExecuteWorkflowResponse> {
+    const request: TriggerWorkflowRequest = { initial_context: initialContext };
+    const response: AxiosResponse<ExecuteWorkflowResponse> =
+      await this.api.post(`/workflows/${workflowId}/trigger`, request);
+    return response.data;
+  }
+
+  // Phase 1.8: Async trigger — returns immediately with instance_id
+  async triggerWorkflowAsync(
+    workflowId: string,
+    initialContext?: Record<string, any>,
+    callbackUrl?: string
+  ): Promise<AsyncTriggerResponse> {
+    const request: TriggerWorkflowRequest = {
+      initial_context: initialContext,
+      invocation_mode: 'async',
+      callback_url: callbackUrl,
+    };
+    const response: AxiosResponse<AsyncTriggerResponse> =
+      await this.api.post(`/workflows/${workflowId}/trigger`, request);
+    return response.data;
+  }
+
+  // Phase 1.8: SSE streaming — returns EventSource for live execution updates
+  streamExecution(instanceId: string): EventSource {
+    const token = this.getToken();
+    const baseUrl = this.api.defaults.baseURL;
+    // EventSource doesn't support custom headers, so pass token as query param
+    const url = `${baseUrl}/instances/${instanceId}/stream${token ? `?token=${token}` : ''}`;
+    return new EventSource(url);
+  }
+
+  async getInstanceStatus(
+    instanceId: string
+  ): Promise<GetWorkflowStatusResponse> {
+    const response: AxiosResponse<GetWorkflowStatusResponse> =
+      await this.api.get(`/instances/${instanceId}/status`);
+    return response.data;
+  }
+
+  // Dependency management
+  async getDependencies(): Promise<GetDependenciesResponse> {
+    const response: AxiosResponse<GetDependenciesResponse> = await this.api.get(
+      '/dependencies'
+    );
+    return response.data;
+  }
+
+  async upsertDependencies(
+    dependencies: UpsertDependenciesRequest
+  ): Promise<UpsertDependenciesResponse> {
+    const response: AxiosResponse<UpsertDependenciesResponse> =
+      await this.api.post('/dependencies', dependencies);
+    return response.data;
+  }
+
+  async retriggerInstall(): Promise<RetriggerInstallResponse> {
+    const response: AxiosResponse<RetriggerInstallResponse> =
+      await this.api.post('/dependencies/install', {});
+    return response.data;
+  }
+
+  // Node Types API
+  async getNodeTypes(): Promise<GetNodeTypesResponse> {
+    const response: AxiosResponse<GetNodeTypesResponse> = await this.api.get(
+      '/nodes/types'
+    );
+    return response.data;
+  }
+
+  // Speedrun / Schema Discovery API
+  async speedrunNode(
+    nodeType: string,
+    pythonCode: string,
+    testInputs: Record<string, unknown>,
+    config?: Record<string, unknown>
+  ): Promise<SpeedrunResponse> {
+    const request: SpeedrunRequest = {
+      node_type: nodeType,
+      python_code: pythonCode,
+      test_inputs: testInputs,
+      config,
+    };
+    const response: AxiosResponse<SpeedrunResponse> = await this.api.post(
+      '/nodes/speedrun',
+      request
+    );
+    return response.data;
+  }
+
+  // Workflow Runs (Execution History)
+  async listWorkflowRuns(workflowId: string): Promise<WorkflowRun[]> {
+    const response: AxiosResponse<WorkflowRun[]> = await this.api.get(
+      `/workflows/${workflowId}/runs`
+    );
+    return response.data;
+  }
+
+  async getRun(instanceId: string): Promise<WorkflowRun> {
+    const response: AxiosResponse<WorkflowRun> = await this.api.get(
+      `/runs/${instanceId}`
+    );
+    return response.data;
+  }
+}
+
+export const apiClient = new ApiClient();
+export default apiClient;
