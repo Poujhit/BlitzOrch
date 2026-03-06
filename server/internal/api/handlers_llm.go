@@ -77,10 +77,10 @@ func (h *APIHandler) RunLLM(w http.ResponseWriter, r *http.Request) {
 	// Create event channel
 	eventCh := make(chan llm.Event, 32)
 
-	// Get user ID from context (set by JWT middleware)
+	// Get user from JWT token
 	userID := ""
-	if uid, ok := r.Context().Value("user_id").(string); ok {
-		userID = uid
+	if claims, ok := GetUserFromContext(r.Context()); ok {
+		userID = fmt.Sprintf("%d", claims.UserID)
 	}
 
 	// Run orchestrator in a goroutine
