@@ -21,7 +21,7 @@ import (
 )
 
 func StartHTTPServer(port int, cfg *config.Config, wm *workflow.Manager, stm *state.Manager, ec *executor.Manager) error {
-	handler := NewAPIHandler(wm, stm, ec)
+	handler := NewAPIHandler(wm, stm, ec, cfg)
 	router := chi.NewRouter()
 
 	// Initialize callback dispatcher
@@ -79,6 +79,9 @@ func StartHTTPServer(port int, cfg *config.Config, wm *workflow.Manager, stm *st
 		r.Post("/dependencies", handler.UpsertDependencies)
 		r.Get("/dependencies", handler.GetDependencies)
 		r.Post("/dependencies/install", handler.RetriggerInstall)
+
+		// LLM orchestration
+		r.Post("/llm/run", handler.RunLLM)
 	})
 
 	serverAddr := fmt.Sprintf(":%d", port)
