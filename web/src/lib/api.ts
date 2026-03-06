@@ -304,6 +304,78 @@ class ApiClient {
     );
     return response.data;
   }
+
+  // LLM Orchestration — POST-based SSE streaming
+  runLLMQuery(
+    query: string,
+    onEvent: (event: { type: string; content: unknown }) => void,
+    onError?: (error: Error) => void,
+    onDone?: () => void
+  ): AbortController {
+    const controller = new AbortController();
+    const token = this.getToken();
+    const baseUrl = this.api.defaults.baseURL;
+
+    fetch(`${baseUrl}/llm/run`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify({ query }),
+      signal: controller.signal,
+    })
+      .then(async (response) => {
+        if (!response.ok) {
+          const text = await response.text();
+          throw new Error(`LLM request failed (${response.status}): ${text}`);
+        }
+
+        const reader = response.body?.getReader();
+        if (!reader) {
+          throw new Error('No response body');
+        }
+
+        const decoder = new TextDecoder();
+        let buffer = '';
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+
+          buffer += decoder.decode(value, { stream: true });
+
+          // Parse SSE lines
+          const lines = buffer.split('\n');
+          buffer = lines.pop() || ''; // Keep the last incomplete line
+
+          for (const line of lines) {
+            const trimmed = line.trim();
+            if (trimmed.startsWith('data: ')) {
+              const jsonStr = trimmed.slice(6);
+              try {
+                const event = JSON.parse(jsonStr);
+                if (event.type === 'done') {
+                  onDone?.();
+                  return;
+                }
+                onEvent(event);
+              } catch {
+                // Ignore malformed JSON
+              }
+            }
+          }
+        }
+        onDone?.();
+      })
+      .catch((err) => {
+        if (err.name !== 'AbortError') {
+          onError?.(err);
+        }
+      });
+
+    return controller;
+  }
 }
 
 export const apiClient = new ApiClient();

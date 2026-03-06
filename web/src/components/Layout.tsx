@@ -7,13 +7,15 @@ import {
   User,
   LogOut,
   Menu,
-  X
+  X,
+  MessageSquare
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { cn } from '@/lib/utils';
 
 const navigation = [
   { name: 'Dashboard', href: '/dashboard', icon: Home },
+  { name: 'AI Chat', href: '/chat', icon: MessageSquare },
   { name: 'Workflows', href: '/workflows', icon: Workflow },
   { name: 'Nodes', href: '/nodes', icon: Package },
   { name: 'Dependencies', href: '/dependencies', icon: Package },
