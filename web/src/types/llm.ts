@@ -1,6 +1,15 @@
 // LLM Chat Types
 
-export type LLMEventType = 'thinking' | 'tool_call' | 'tool_result' | 'final_answer' | 'ask_user' | 'error' | 'done';
+export type LLMEventType =
+  | 'thinking'
+  | 'thinking_delta'
+  | 'answer_delta'
+  | 'tool_call'
+  | 'tool_result'
+  | 'final_answer'
+  | 'ask_user'
+  | 'error'
+  | 'done';
 
 export interface LLMEvent {
   type: LLMEventType;
@@ -9,6 +18,16 @@ export interface LLMEvent {
 
 export interface ThinkingEvent extends LLMEvent {
   type: 'thinking';
+  content: string;
+}
+
+export interface ThinkingDeltaEvent extends LLMEvent {
+  type: 'thinking_delta';
+  content: string;
+}
+
+export interface AnswerDeltaEvent extends LLMEvent {
+  type: 'answer_delta';
   content: string;
 }
 

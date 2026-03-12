@@ -81,8 +81,10 @@ export default function ChatPage() {
             let newContent = msg.content;
             let newThinking = msg.thinkingContent;
 
-            if (event.type === 'thinking') {
-              newThinking += (newThinking ? '\n' : '') + String(event.content);
+            if (event.type === 'thinking' || event.type === 'thinking_delta') {
+              newThinking += String(event.content);
+            } else if (event.type === 'answer_delta') {
+              newContent += String(event.content);
             } else if (event.type === 'final_answer') {
               newContent = String(event.content);
             } else if (event.type === 'error') {
@@ -209,6 +211,70 @@ export default function ChatPage() {
   );
 }
 
+function renderInlineMarkdown(text: string) {
+  const parts = text.split(/(\*\*[^*]+\*\*)/g);
+
+  return parts.map((part, index) => {
+    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+      return <strong key={index} className="font-semibold text-foreground">{part.slice(2, -2)}</strong>;
+    }
+
+    return <React.Fragment key={index}>{part}</React.Fragment>;
+  });
+}
+
+function renderAssistantContent(content: string) {
+  const segments: React.ReactNode[] = [];
+  const codeBlockPattern = /```([\w-]+)?\n([\s\S]*?)```/g;
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+
+  while ((match = codeBlockPattern.exec(content)) !== null) {
+    const [fullMatch, language = '', code] = match;
+    const textBefore = content.slice(lastIndex, match.index);
+
+    if (textBefore) {
+      segments.push(
+        <div key={`text-${lastIndex}`} className="whitespace-pre-wrap">
+          {renderInlineMarkdown(textBefore)}
+        </div>
+      );
+    }
+
+    segments.push(
+      <div
+        key={`code-${match.index}`}
+        className="overflow-x-auto rounded-xl border border-border/50 bg-black/40"
+      >
+        {language && (
+          <div className="border-b border-border/40 px-3 py-2 text-[11px] uppercase tracking-wider text-muted-foreground">
+            {language}
+          </div>
+        )}
+        <pre className="p-3 text-xs text-foreground whitespace-pre-wrap font-mono leading-relaxed">
+          <code>{code}</code>
+        </pre>
+      </div>
+    );
+
+    lastIndex = match.index + fullMatch.length;
+  }
+
+  if (lastIndex < content.length) {
+    segments.push(
+      <div key={`text-tail-${lastIndex}`} className="whitespace-pre-wrap">
+        {renderInlineMarkdown(content.slice(lastIndex))}
+      </div>
+    );
+  }
+
+  if (segments.length === 0) {
+    return <div className="whitespace-pre-wrap">{renderInlineMarkdown(content)}</div>;
+  }
+
+  return <div className="space-y-3">{segments}</div>;
+}
+
 // --- Message Bubble ---
 
 const MessageBubble = memo(function MessageBubble({ message, onEdit }: { message: ChatMsg; onEdit: (content: string) => void }) {
@@ -263,8 +329,8 @@ const MessageBubble = memo(function MessageBubble({ message, onEdit }: { message
         {/* Main text content */}
         {message.content && (
           <div className="relative">
-            <div className="text-sm text-foreground whitespace-pre-wrap leading-relaxed">
-              {message.content}
+            <div className="text-sm text-foreground leading-relaxed">
+              {renderAssistantContent(message.content)}
             </div>
           </div>
         )}
@@ -366,4 +432,3 @@ const ToolCallsSection = memo(function ToolCallsSection({ events }: { events: LL
     </div>
   );
 });
-
