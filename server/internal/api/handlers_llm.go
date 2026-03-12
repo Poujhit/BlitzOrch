@@ -5,15 +5,22 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"blitzorch/internal/llm"
 	"blitzorch/internal/logging"
 )
 
+type LLMRunMessage struct {
+	Role    string `json:"role"`
+	Content string `json:"content"`
+}
+
 // LLMRunRequest is the request body for POST /llm/run
 type LLMRunRequest struct {
-	Query   string                 `json:"query"`
-	Context map[string]interface{} `json:"context,omitempty"`
+	Query    string                 `json:"query"`
+	Context  map[string]interface{} `json:"context,omitempty"`
+	Messages []LLMRunMessage        `json:"messages,omitempty"`
 }
 
 // RunLLM handles POST /llm/run — SSE streaming endpoint for LLM orchestration.
@@ -28,6 +35,22 @@ func (h *APIHandler) RunLLM(w http.ResponseWriter, r *http.Request) {
 	if req.Query == "" {
 		respondError(w, http.StatusBadRequest, "Query is required")
 		return
+	}
+
+	history := make([]llm.ChatMessage, 0, len(req.Messages))
+	for _, msg := range req.Messages {
+		role := strings.TrimSpace(msg.Role)
+		content := strings.TrimSpace(msg.Content)
+		if content == "" {
+			continue
+		}
+		if role != "user" && role != "assistant" {
+			continue
+		}
+		history = append(history, llm.ChatMessage{
+			Role:    role,
+			Content: content,
+		})
 	}
 
 	// Get config
@@ -89,7 +112,7 @@ func (h *APIHandler) RunLLM(w http.ResponseWriter, r *http.Request) {
 
 	go func() {
 		defer close(eventCh)
-		orchestrator.Run(ctx, req.Query, userID, eventCh)
+		orchestrator.Run(ctx, req.Query, history, userID, eventCh)
 	}()
 
 	// Stream events as SSE

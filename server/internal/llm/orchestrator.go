@@ -37,12 +37,12 @@ func NewOrchestrator(cfg *config.Config, provider Provider, dispatcher *Dispatch
 // Run executes the ReAct loop for the given user query.
 // Events are emitted to eventCh for SSE streaming.
 // The channel is NOT closed by Run — the caller is responsible for closing it.
-func (o *Orchestrator) Run(ctx context.Context, query string, userID string, eventCh chan<- Event) {
+func (o *Orchestrator) Run(ctx context.Context, query string, history []ChatMessage, userID string, eventCh chan<- Event) {
 	// Build initial messages
-	messages := []ChatMessage{
-		{Role: "system", Content: SystemPrompt},
-		{Role: "user", Content: query},
-	}
+	messages := make([]ChatMessage, 0, len(history)+2)
+	messages = append(messages, ChatMessage{Role: "system", Content: SystemPrompt})
+	messages = append(messages, history...)
+	messages = append(messages, ChatMessage{Role: "user", Content: query})
 
 	for i := 0; i < o.maxIters; i++ {
 		logging.LogInfo("LLM orchestration loop iteration %d/%d", i+1, o.maxIters)
