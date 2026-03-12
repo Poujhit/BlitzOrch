@@ -174,13 +174,15 @@ func (o *Orchestrator) Run(ctx context.Context, query string, history []ChatMess
 					"tool_call_id": result.ToolCallID,
 					"output":       result.Output,
 					"error":        result.Error,
+					"metadata":     result.Metadata,
 				},
 			}
 
 			// Build the tool result message for conversation history
 			resultContent, _ := json.Marshal(map[string]interface{}{
-				"output": result.Output,
-				"error":  result.Error,
+				"output":   result.Output,
+				"error":    result.Error,
+				"metadata": result.Metadata,
 			})
 			messages = append(messages, ChatMessage{
 				Role:       "tool",

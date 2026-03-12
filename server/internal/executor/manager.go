@@ -238,6 +238,17 @@ func (ec *Manager) ExecuteNode(ctx context.Context, request *models.NodeExecutio
 	}
 }
 
+// ExecuteInProcess runs a node immediately using the registered handler.
+// This is used for synthetic one-off executions such as LLM step tools.
+func (ec *Manager) ExecuteInProcess(ctx context.Context, request *models.NodeExecutionRequest) (interface{}, error, models.NodeInstanceStatus) {
+	handler, exists := ec.handlers[request.NodeType]
+	if !exists {
+		return nil, fmt.Errorf("unsupported node type: %s", request.NodeType), models.NodeStatusFailed
+	}
+
+	return handler.Execute(ctx, request)
+}
+
 func (ec *Manager) worker(id int) {
 	defer ec.wg.Done()
 	logging.Info(fmt.Sprintf("Worker %d started", id))

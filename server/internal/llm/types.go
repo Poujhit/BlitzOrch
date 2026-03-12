@@ -38,9 +38,21 @@ type ChatCompletionDelta struct {
 
 // ToolResult is the output from dispatching a tool call.
 type ToolResult struct {
-	ToolCallID string      `json:"tool_call_id"`
-	Output     interface{} `json:"output,omitempty"`
-	Error      string      `json:"error,omitempty"`
+	ToolCallID string              `json:"tool_call_id"`
+	Output     interface{}         `json:"output,omitempty"`
+	Error      string              `json:"error,omitempty"`
+	Metadata   *ToolResultMetadata `json:"metadata,omitempty"`
+}
+
+type ToolResultMetadata struct {
+	Tool       string `json:"tool"`
+	Status     string `json:"status"`
+	Success    bool   `json:"success"`
+	ElapsedMs  int64  `json:"elapsed_ms,omitempty"`
+	NodeType   string `json:"node_type,omitempty"`
+	NodeID     string `json:"node_id,omitempty"`
+	InstanceID string `json:"instance_id,omitempty"`
+	WorkflowID string `json:"workflow_id,omitempty"`
 }
 
 // Event represents an SSE event emitted during orchestration.
