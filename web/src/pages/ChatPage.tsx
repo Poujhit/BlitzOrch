@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect, useCallback, memo } from 'react';
 import { Send, Bot, Loader2, ChevronDown, ChevronRight, Sparkles, Copy, Edit2, Check } from 'lucide-react';
 import apiClient from '@/lib/api';
-import type { LLMEvent } from '@/types/llm';
+import type { LLMEvent, ReplayChatMessage } from '@/types/llm';
 import { ToolCallCard } from '@/components/chat/ToolCallCard';
 
 interface ChatMsg {
@@ -12,6 +12,29 @@ interface ChatMsg {
   events: LLMEvent[];
   isStreaming: boolean;
   thinkingContent: string;
+}
+
+const MAX_REPLAY_MESSAGES = 6;
+
+function buildReplayHistory(messages: ChatMsg[]): ReplayChatMessage[] {
+  return messages
+    .filter((msg) => {
+      const content = msg.content.trim();
+      if (!content) {
+        return false;
+      }
+
+      if (msg.role === 'assistant' && msg.isStreaming) {
+        return false;
+      }
+
+      return true;
+    })
+    .slice(-MAX_REPLAY_MESSAGES)
+    .map((msg) => ({
+      role: msg.role,
+      content: msg.content.trim(),
+    }));
 }
 
 export default function ChatPage() {
@@ -42,6 +65,7 @@ export default function ChatPage() {
     e?.preventDefault();
     const query = input.trim();
     if (!query || isLoading) return;
+    const replayHistory = buildReplayHistory(messages);
 
     const userMsg: ChatMsg = {
       id: crypto.randomUUID(),
@@ -71,6 +95,7 @@ export default function ChatPage() {
 
     abortRef.current = apiClient.runLLMQuery(
       query,
+      replayHistory,
       // onEvent
       (event: { type: string; content: unknown }) => {
         setMessages((prev) =>

@@ -1,6 +1,7 @@
 import axios from 'axios';
 import type { AxiosInstance, AxiosResponse } from 'axios';
 import Cookies from 'js-cookie';
+import type { ReplayChatMessage } from '@/types/llm';
 import type {
   AuthResponse,
   LoginRequest,
@@ -308,6 +309,7 @@ class ApiClient {
   // LLM Orchestration — POST-based SSE streaming
   runLLMQuery(
     query: string,
+    messages: ReplayChatMessage[],
     onEvent: (event: { type: string; content: unknown }) => void,
     onError?: (error: Error) => void,
     onDone?: () => void
@@ -322,7 +324,7 @@ class ApiClient {
         'Content-Type': 'application/json',
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
-      body: JSON.stringify({ query }),
+      body: JSON.stringify({ query, messages }),
       signal: controller.signal,
     })
       .then(async (response) => {

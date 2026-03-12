@@ -71,6 +71,11 @@ export interface ErrorEvent extends LLMEvent {
 // Chat message model for the UI
 export type ChatMessageRole = 'user' | 'assistant';
 
+export interface ReplayChatMessage {
+  role: ChatMessageRole;
+  content: string;
+}
+
 export interface ChatMessage {
   id: string;
   role: ChatMessageRole;
