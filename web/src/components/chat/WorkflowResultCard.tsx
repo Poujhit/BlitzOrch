@@ -1,6 +1,6 @@
 import { useState, memo } from 'react';
 import { Loader2, ChevronDown, ChevronRight, AlertCircle, Play, CheckCircle2, Clock } from 'lucide-react';
-import type { LLMEvent } from '@/types/llm';
+import type { LLMEvent, ToolResultMetadata } from '@/types/llm';
 import type { ExecuteWorkflowResponse } from '@/types/api';
 
 interface Props {
@@ -13,10 +13,11 @@ export const WorkflowResultCard = memo(function WorkflowResultCard({ call, resul
   const [showArgs, setShowArgs] = useState(false);
 
   const callContent = call.content as { id?: string; tool?: string; arguments?: Record<string, unknown> };
-  const resultContent = result?.content as { output?: ExecuteWorkflowResponse; error?: string } | undefined;
+  const resultContent = result?.content as { output?: ExecuteWorkflowResponse; error?: string; metadata?: ToolResultMetadata } | undefined;
 
   const hasError = !!resultContent?.error || resultContent?.output?.success === false;
   const isDone = !!result;
+  const elapsedMs = resultContent?.metadata?.elapsed_ms ?? resultContent?.output?.execution_time_ms;
 
   // Extract inputs to display
   const inputs = callContent?.arguments?.inputs as Record<string, unknown> | undefined;
@@ -50,8 +51,8 @@ export const WorkflowResultCard = memo(function WorkflowResultCard({ call, resul
         {isDone && !hasError && (
           <div className="ml-auto flex items-center gap-1.5 text-xs font-medium text-emerald-500 bg-emerald-500/10 px-2 py-1 rounded-md">
             <CheckCircle2 className="w-3.5 h-3.5" /> Success
-            {resultContent?.output?.execution_time_ms && (
-              <span className="ml-1 opacity-80 font-normal">({resultContent.output.execution_time_ms}ms)</span>
+            {elapsedMs != null && (
+              <span className="ml-1 opacity-80 font-normal">({formatElapsed(elapsedMs)})</span>
             )}
           </div>
         )}
@@ -79,7 +80,7 @@ export const WorkflowResultCard = memo(function WorkflowResultCard({ call, resul
               </div>
 
               {showArgs ? (
-                <pre className="text-xs font-mono text-muted-foreground bg-black/5 p-2 rounded-md overflow-x-auto">
+                <pre className="custom-scrollbar text-xs font-mono text-muted-foreground bg-black/5 p-2 rounded-md overflow-x-auto">
                   {JSON.stringify(inputs, null, 2)}
                 </pre>
               ) : (
@@ -103,7 +104,7 @@ export const WorkflowResultCard = memo(function WorkflowResultCard({ call, resul
               </div>
 
               {hasError ? (
-                <div className="text-xs bg-red-500/5 text-red-500 border border-red-500/20 p-3 rounded-md flex items-start gap-2 max-h-48 overflow-y-auto">
+                <div className="custom-scrollbar text-xs bg-red-500/5 text-red-500 border border-red-500/20 p-3 rounded-md flex items-start gap-2 max-h-48 overflow-y-auto">
                   <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
                   <div className="whitespace-pre-wrap font-mono">
                     {resultContent.output?.error_message || resultContent.error}
@@ -120,7 +121,7 @@ export const WorkflowResultCard = memo(function WorkflowResultCard({ call, resul
                             <span className="w-2 h-2 rounded-full bg-emerald-400"></span>
                             {nodeId}
                           </div>
-                          <div className="p-3 text-xs font-mono text-muted-foreground bg-black/5 overflow-x-auto max-h-48 overflow-y-auto">
+                          <div className="custom-scrollbar p-3 text-xs font-mono text-muted-foreground bg-black/5 overflow-x-auto max-h-48 overflow-y-auto">
                             {typeof out === 'object' ? JSON.stringify(out, null, 2) : String(out)}
                           </div>
                         </div>
@@ -167,3 +168,11 @@ export const WorkflowResultCard = memo(function WorkflowResultCard({ call, resul
     </div>
   );
 });
+
+function formatElapsed(elapsedMs: number) {
+  if (elapsedMs < 1000) {
+    return `${elapsedMs} ms`;
+  }
+
+  return `${(elapsedMs / 1000).toFixed(elapsedMs >= 10000 ? 0 : 1)} s`;
+}

@@ -45,8 +45,20 @@ export interface ToolResultEvent extends LLMEvent {
   content: {
     tool_call_id: string;
     output: unknown;
-    error: string;
+    error?: string;
+    metadata?: ToolResultMetadata;
   };
+}
+
+export interface ToolResultMetadata {
+  tool: string;
+  status: string;
+  success: boolean;
+  elapsed_ms?: number;
+  node_type?: string;
+  node_id?: string;
+  instance_id?: string;
+  workflow_id?: string;
 }
 
 export interface FinalAnswerEvent extends LLMEvent {

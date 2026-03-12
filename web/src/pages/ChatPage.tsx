@@ -1,14 +1,17 @@
 import React, { useState, useRef, useEffect, useCallback, memo } from 'react';
 import { Send, Bot, Loader2, ChevronDown, ChevronRight, Sparkles, Copy, Edit2, Check } from 'lucide-react';
 import apiClient from '@/lib/api';
-import type { LLMEvent, ReplayChatMessage } from '@/types/llm';
+import type { LLMEvent, ReplayChatMessage, ToolResultMetadata } from '@/types/llm';
 import { ToolCallCard } from '@/components/chat/ToolCallCard';
+import { StepIndicator, type StepIndicatorItem } from '@/components/chat/StepIndicator';
 
 interface ChatMsg {
   id: string;
   role: 'user' | 'assistant';
   content: string;
   timestamp: Date;
+  startedAtMs?: number;
+  elapsedMs?: number;
   events: LLMEvent[];
   isStreaming: boolean;
   thinkingContent: string;
@@ -82,6 +85,7 @@ export default function ChatPage() {
       role: 'assistant',
       content: '',
       timestamp: new Date(),
+      startedAtMs: Date.now(),
       events: [],
       isStreaming: true,
       thinkingContent: '',
@@ -125,7 +129,12 @@ export default function ChatPage() {
         setMessages((prev) =>
           prev.map((msg) =>
             msg.id === assistantId
-              ? { ...msg, content: `Error: ${error.message}`, isStreaming: false }
+              ? {
+                  ...msg,
+                  content: `Error: ${error.message}`,
+                  isStreaming: false,
+                  elapsedMs: msg.startedAtMs ? Date.now() - msg.startedAtMs : msg.elapsedMs,
+                }
               : msg
           )
         );
@@ -135,7 +144,13 @@ export default function ChatPage() {
       () => {
         setMessages((prev) =>
           prev.map((msg) =>
-            msg.id === assistantId ? { ...msg, isStreaming: false } : msg
+            msg.id === assistantId
+              ? {
+                  ...msg,
+                  isStreaming: false,
+                  elapsedMs: msg.startedAtMs ? Date.now() - msg.startedAtMs : msg.elapsedMs,
+                }
+              : msg
           )
         );
         setIsLoading(false);
@@ -151,86 +166,92 @@ export default function ChatPage() {
   };
 
   return (
-    <div className="flex flex-col h-[calc(100vh-7rem)]">
-      {/* Header */}
-      <div className="flex items-center gap-3 mb-6">
-        <div className="p-2 rounded-xl bg-primary/10 border border-primary/20">
-          <Sparkles className="w-5 h-5 text-primary" />
-        </div>
-        <div>
-          <h1 className="text-2xl font-bold text-foreground tracking-tight">AI Chat</h1>
-          <p className="text-sm text-muted-foreground">
-            Describe a task — BlitzOrch will orchestrate it using your workflows and nodes
-          </p>
-        </div>
-      </div>
-
-      {/* Messages area */}
-      <div className="flex-1 overflow-y-auto space-y-6 pr-2 pb-4 scroll-smooth">
-        {messages.length === 0 && (
-          <div className="flex flex-col items-center justify-center h-full text-center">
-            <div className="p-4 rounded-2xl bg-primary/10 border border-primary/10 mb-4">
-              <Bot className="w-10 h-10 text-primary" />
-            </div>
-            <h2 className="text-lg font-semibold text-foreground mb-2">What would you like to do?</h2>
-            <p className="text-muted-foreground max-w-md text-sm leading-relaxed">
-              I can run your saved workflows, execute HTTP requests, process data with Python, and more.
-              Try something like:
+    <div className="flex h-[calc(100vh-7rem)] min-h-0 flex-col">
+      <div className="mx-auto flex min-h-0 w-full max-w-5xl flex-1 flex-col px-4 sm:px-6">
+        {/* Header */}
+        <div className="flex shrink-0 items-center gap-3 py-3">
+          <div className="p-2 rounded-xl bg-primary/10 border border-primary/20">
+            <Sparkles className="w-5 h-5 text-primary" />
+          </div>
+          <div>
+            <h1 className="text-2xl font-bold text-foreground tracking-tight">AI Chat</h1>
+            <p className="text-sm text-muted-foreground">
+              Describe a task — BlitzOrch will orchestrate it using your workflows and nodes
             </p>
-            <div className="mt-4 space-y-2">
-              {[
-                'List all my workflows',
-                'Fetch the top Hacker News posts',
-                'Run my data pipeline workflow',
-              ].map((suggestion) => (
-                <button
-                  key={suggestion}
-                  onClick={() => {
-                    setInput(suggestion);
-                    textareaRef.current?.focus();
-                  }}
-                  className="block w-full px-4 py-2.5 text-sm text-left rounded-xl border border-border/40 bg-card/50 hover:bg-card hover:border-primary/30 text-muted-foreground hover:text-foreground transition-all duration-200"
-                >
-                  {suggestion}
-                </button>
-              ))}
+          </div>
+        </div>
+
+        {/* Messages area */}
+        <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto scroll-smooth">
+          <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col">
+            {messages.length === 0 ? (
+              <div className="flex flex-1 flex-col items-center justify-center px-4 pb-14 pt-8 text-center">
+                <div className="mb-4 rounded-2xl border border-primary/10 bg-primary/10 p-4 shadow-[0_18px_45px_-32px_rgba(34,211,238,0.55)]">
+                  <Bot className="h-10 w-10 text-primary" />
+                </div>
+                <h2 className="mb-2 text-2xl font-semibold text-foreground">What would you like to do?</h2>
+                <p className="max-w-xl text-sm leading-relaxed text-muted-foreground">
+                  I can run your saved workflows, execute HTTP requests, process data with Python, and more.
+                  Try something like:
+                </p>
+                <div className="mt-6 grid w-full max-w-xl gap-2">
+                  {[
+                    'List all my workflows',
+                    'Fetch the top Hacker News posts',
+                    'Run my data pipeline workflow',
+                  ].map((suggestion) => (
+                    <button
+                      key={suggestion}
+                      onClick={() => {
+                        setInput(suggestion);
+                        textareaRef.current?.focus();
+                      }}
+                      className="block w-full rounded-2xl border border-border/40 bg-card/50 px-4 py-3 text-left text-sm text-muted-foreground transition-all duration-200 hover:border-primary/30 hover:bg-card hover:text-foreground"
+                    >
+                      {suggestion}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-6 py-4">
+                {messages.map((msg) => (
+                  <MessageBubble key={msg.id} message={msg} onEdit={(content) => { setInput(content); textareaRef.current?.focus(); }} />
+                ))}
+              </div>
+            )}
+            <div ref={messagesEndRef} />
+          </div>
+        </div>
+
+        {/* Input area */}
+        <div className="shrink-0 pb-4 pt-3">
+          <form onSubmit={handleSubmit} className="mx-auto w-full max-w-3xl">
+            <div className="flex items-end gap-3 rounded-[1.75rem] border border-border/40 bg-card/85 p-3 shadow-[0_18px_48px_-32px_rgba(0,0,0,0.85)] backdrop-blur-sm transition-colors focus-within:border-primary/40">
+              <textarea
+                ref={textareaRef}
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={handleKeyDown}
+                placeholder="Message BlitzOrch..."
+                rows={1}
+                disabled={isLoading}
+                className="flex-1 min-h-[40px] max-h-[200px] resize-none bg-transparent py-2 text-sm leading-relaxed text-foreground placeholder-muted-foreground focus:outline-none focus-visible:ring-0 focus-visible:ring-offset-0"
+              />
+              <button
+                type="submit"
+                disabled={!input.trim() || isLoading}
+                className="flex-shrink-0 rounded-2xl bg-primary p-2.5 text-primary-foreground transition-all duration-200 hover:shadow-lg hover:shadow-primary/25 focus-visible:ring-0 focus-visible:ring-offset-0 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                {isLoading ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Send className="h-4 w-4" />
+                )}
+              </button>
             </div>
-          </div>
-        )}
-
-        {messages.map((msg) => (
-          <MessageBubble key={msg.id} message={msg} onEdit={(content) => { setInput(content); textareaRef.current?.focus(); }} />
-        ))}
-        <div ref={messagesEndRef} />
-      </div>
-
-      {/* Input area */}
-      <div className="mt-auto pt-4 border-t border-border/30">
-        <form onSubmit={handleSubmit} className="relative">
-          <div className="flex items-end gap-3 p-3 rounded-2xl bg-card/80 border border-border/30 backdrop-blur-sm shadow-lg focus-within:border-primary/40 transition-colors">
-            <textarea
-              ref={textareaRef}
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              onKeyDown={handleKeyDown}
-              placeholder="Describe what you want to do..."
-              rows={1}
-              disabled={isLoading}
-              className="flex-1 bg-transparent text-foreground placeholder-muted-foreground resize-none focus:outline-none text-sm leading-relaxed py-1.5 min-h-[36px] max-h-[200px]"
-            />
-            <button
-              type="submit"
-              disabled={!input.trim() || isLoading}
-              className="flex-shrink-0 p-2.5 rounded-xl bg-primary text-primary-foreground disabled:opacity-40 disabled:cursor-not-allowed hover:shadow-lg hover:shadow-primary/25 transition-all duration-200"
-            >
-              {isLoading ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <Send className="w-4 h-4" />
-              )}
-            </button>
-          </div>
-        </form>
+          </form>
+        </div>
       </div>
     </div>
   );
@@ -341,6 +362,12 @@ const MessageBubble = memo(function MessageBubble({ message, onEdit }: { message
         <Bot className="w-4 h-4 text-primary" />
       </div>
       <div className="flex-1 min-w-0 space-y-3 pt-1">
+        {message.elapsedMs != null && !message.isStreaming && (
+          <div className="text-[11px] uppercase tracking-[0.16em] text-muted-foreground">
+            Total time: {formatPromptElapsed(message.elapsedMs)}
+          </div>
+        )}
+
         {/* Thinking block */}
         {message.thinkingContent && (
           <ThinkingBlock content={message.thinkingContent} isStreaming={message.isStreaming} />
@@ -389,6 +416,7 @@ const MessageBubble = memo(function MessageBubble({ message, onEdit }: { message
 
 function ThinkingBlock({ content, isStreaming }: { content: string; isStreaming: boolean }) {
   const [isOpen, setIsOpen] = useState(false);
+  const contentRef = useRef<HTMLDivElement>(null);
 
   // Auto-collapse when done streaming if it was not manually toggled
   useEffect(() => {
@@ -398,6 +426,19 @@ function ThinkingBlock({ content, isStreaming }: { content: string; isStreaming:
       setIsOpen(true);
     }
   }, [isStreaming]);
+
+  useEffect(() => {
+    if (!isOpen || !contentRef.current) {
+      return;
+    }
+
+    const element = contentRef.current;
+    const frame = requestAnimationFrame(() => {
+      element.scrollTop = element.scrollHeight;
+    });
+
+    return () => cancelAnimationFrame(frame);
+  }, [content, isOpen, isStreaming]);
 
   return (
     <div className="rounded-xl border border-border/40 bg-muted/30 overflow-hidden mb-2">
@@ -417,7 +458,10 @@ function ThinkingBlock({ content, isStreaming }: { content: string; isStreaming:
       </button>
 
       {isOpen && (
-        <div className="px-4 py-3 border-t border-border/40 text-xs text-muted-foreground whitespace-pre-wrap leading-relaxed max-h-64 overflow-y-auto font-mono bg-background/30 rounded-b-xl">
+        <div
+          ref={contentRef}
+          className="custom-scrollbar px-4 py-3 border-t border-border/40 text-xs text-muted-foreground whitespace-pre-wrap leading-relaxed max-h-64 overflow-y-auto font-mono bg-background/30 rounded-b-xl"
+        >
           {content}
         </div>
       )}
@@ -449,11 +493,90 @@ const ToolCallsSection = memo(function ToolCallsSection({ events }: { events: LL
     }
   }
 
+  const groupedSteps = pairs.length > 1;
+  const stepItems: StepIndicatorItem[] = pairs.map((pair, index) => {
+    const callContent = pair.call.content as { id?: string; tool?: string };
+    const resultContent = pair.result?.content as { metadata?: ToolResultMetadata; error?: string } | undefined;
+
+    return {
+      id: callContent.id || `step-${index}`,
+      label: getStepLabel(callContent.tool),
+      status: getStepStatus(resultContent?.metadata, !!resultContent?.error, !!pair.result),
+      elapsedMs: resultContent?.metadata?.elapsed_ms,
+    };
+  });
+
   return (
-    <div className="space-y-1.5">
+    <div className={groupedSteps ? 'space-y-3 rounded-2xl border border-border/30 bg-card/40 p-3' : 'space-y-1.5'}>
+      {groupedSteps && (
+        <div className="space-y-2">
+          <div className="text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+            Step Flow
+          </div>
+          <StepIndicator steps={stepItems} />
+        </div>
+      )}
       {pairs.map((pair, idx) => (
         <ToolCallCard key={idx} call={pair.call} result={pair.result} />
       ))}
     </div>
   );
 });
+
+function getStepLabel(toolName?: string) {
+  switch (toolName) {
+    case 'execute_http':
+      return 'HTTP';
+    case 'execute_transform':
+      return 'Transform';
+    case 'execute_delay':
+      return 'Delay';
+    case 'run_workflow':
+      return 'Workflow';
+    case 'list_workflows':
+      return 'Discovery';
+    default:
+      return toolName
+        ? toolName.replace('execute_', '').split('_').join(' ')
+        : 'Tool';
+  }
+}
+
+function getStepStatus(metadata: ToolResultMetadata | undefined, hasError: boolean, isDone: boolean): StepIndicatorItem['status'] {
+  if (metadata?.status === 'completed') {
+    return 'completed';
+  }
+
+  if (metadata?.status === 'timeout') {
+    return 'timeout';
+  }
+
+  if (metadata?.status === 'running') {
+    return 'running';
+  }
+
+  if (hasError) {
+    return 'failed';
+  }
+
+  if (isDone) {
+    return 'completed';
+  }
+
+  return 'running';
+}
+
+function formatPromptElapsed(elapsedMs: number) {
+  if (elapsedMs < 1000) {
+    return `${elapsedMs} ms`;
+  }
+
+  const seconds = elapsedMs / 1000;
+  if (seconds < 60) {
+    return `${seconds.toFixed(seconds >= 10 ? 0 : 1)} s`;
+  }
+
+  const minutes = Math.floor(seconds / 60);
+  const remainingSeconds = Math.round(seconds % 60);
+  return `${minutes}m ${remainingSeconds}s`;
+}
