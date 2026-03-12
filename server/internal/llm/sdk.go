@@ -15,6 +15,8 @@ type Provider interface {
 	// The provider translates common types into its native format, makes the API call,
 	// and translates the response back into common types.
 	SendChatCompletion(ctx context.Context, messages []ChatMessage, tools []Tool) (*ChatResponse, error)
+	// StreamChatCompletion streams incremental deltas while still returning the final normalized response.
+	StreamChatCompletion(ctx context.Context, messages []ChatMessage, tools []Tool, onDelta func(ChatCompletionDelta)) (*ChatResponse, error)
 }
 
 // NewProvider creates the appropriate adapter based on config.

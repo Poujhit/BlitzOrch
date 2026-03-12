@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"blitzorch/internal/config"
 	"blitzorch/internal/logging"
@@ -46,8 +47,27 @@ func (o *Orchestrator) Run(ctx context.Context, query string, userID string, eve
 	for i := 0; i < o.maxIters; i++ {
 		logging.LogInfo("LLM orchestration loop iteration %d/%d", i+1, o.maxIters)
 
+		var streamedAnswer string
+		var streamedThinking string
+
 		// Send to LLM
-		resp, err := o.provider.SendChatCompletion(ctx, messages, o.catalog)
+		resp, err := o.provider.StreamChatCompletion(ctx, messages, o.catalog, func(delta ChatCompletionDelta) {
+			if delta.ThinkingDelta != "" {
+				streamedThinking += delta.ThinkingDelta
+				eventCh <- Event{
+					Type:    "thinking_delta",
+					Content: delta.ThinkingDelta,
+				}
+			}
+
+			if delta.AnswerDelta != "" {
+				streamedAnswer += delta.AnswerDelta
+				eventCh <- Event{
+					Type:    "answer_delta",
+					Content: delta.AnswerDelta,
+				}
+			}
+		})
 		if err != nil {
 			eventCh <- Event{
 				Type:    "error",
@@ -56,19 +76,36 @@ func (o *Orchestrator) Run(ctx context.Context, query string, userID string, eve
 			return
 		}
 
-		// Emit thinking if ReasoningContent is present
+		// Emit any non-streamed thinking tail when the provider only surfaced part of it as deltas.
 		if resp.Message.ReasoningContent != "" {
-			eventCh <- Event{
-				Type:    "thinking",
-				Content: resp.Message.ReasoningContent,
+			remainder := resp.Message.ReasoningContent
+			if strings.HasPrefix(resp.Message.ReasoningContent, streamedThinking) {
+				remainder = resp.Message.ReasoningContent[len(streamedThinking):]
+			}
+			if remainder != "" {
+				eventCh <- Event{
+					Type:    "thinking_delta",
+					Content: remainder,
+				}
 			}
 		}
 
-		// Emit the assistant's text if present
+		// Emit any non-streamed answer tail when the provider only surfaced part of it as deltas.
 		if resp.Message.Content != "" {
-			// Pure text response (or text accompanying tool calls)
-			// Text before a tool call is typically a preamble, and text without tool calls is a final answer.
-			// We'll emit it as final_answer to let the UI display it correctly.
+			remainder := resp.Message.Content
+			if strings.HasPrefix(resp.Message.Content, streamedAnswer) {
+				remainder = resp.Message.Content[len(streamedAnswer):]
+			}
+			if remainder != "" {
+				eventCh <- Event{
+					Type:    "answer_delta",
+					Content: remainder,
+				}
+			}
+		}
+
+		// Emit the assistant's final text if present.
+		if resp.Message.Content != "" {
 			if len(resp.Message.ToolCalls) == 0 {
 				eventCh <- Event{
 					Type:    "final_answer",
@@ -76,7 +113,6 @@ func (o *Orchestrator) Run(ctx context.Context, query string, userID string, eve
 				}
 				return
 			} else {
-				// Text with tool call. Use final_answer to show what the assistant is saying alongside the tool call
 				eventCh <- Event{
 					Type:    "final_answer",
 					Content: resp.Message.Content,

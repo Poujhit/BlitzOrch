@@ -30,6 +30,12 @@ type ChatResponse struct {
 	FinishReason string      `json:"finish_reason"` // "stop", "tool_calls", "end_turn", etc.
 }
 
+// ChatCompletionDelta is a normalized incremental update emitted while a provider is streaming.
+type ChatCompletionDelta struct {
+	AnswerDelta   string `json:"answer_delta,omitempty"`
+	ThinkingDelta string `json:"thinking_delta,omitempty"`
+}
+
 // ToolResult is the output from dispatching a tool call.
 type ToolResult struct {
 	ToolCallID string      `json:"tool_call_id"`
@@ -39,6 +45,6 @@ type ToolResult struct {
 
 // Event represents an SSE event emitted during orchestration.
 type Event struct {
-	Type    string      `json:"type"`    // "thinking", "tool_call", "tool_result", "final_answer", "ask_user", "error"
+	Type    string      `json:"type"`    // "answer_delta", "thinking_delta", "tool_call", "tool_result", "final_answer", "ask_user", "error"
 	Content interface{} `json:"content"` // Varies by type
 }
