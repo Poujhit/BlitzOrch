@@ -130,6 +130,7 @@ type SpeedrunRequest struct {
 	NodeType     string                 `json:"node_type"`
 	FunctionName string                 `json:"function_name,omitempty"`
 	PythonCode   string                 `json:"python_code,omitempty"`
+	Dependencies []string               `json:"dependencies,omitempty"`
 	Config       map[string]interface{} `json:"config,omitempty"`
 	TestInputs   map[string]interface{} `json:"test_inputs"`
 }
