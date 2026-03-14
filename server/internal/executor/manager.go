@@ -70,6 +70,7 @@ func (ec *Manager) Speedrun(ctx context.Context, req models.SpeedrunRequest, use
 			TimeoutSeconds: 60, // 1 minute for speedrun
 			Type:           "python",
 			ResourceTier:   "default",
+			Dependencies:   req.Dependencies,
 		}
 
 		result, err := ec.natsClient.ExecuteTask(ctx, natsReq)
