@@ -258,15 +258,212 @@ export default function ChatPage() {
 }
 
 function renderInlineMarkdown(text: string) {
-  const parts = text.split(/(\*\*[^*]+\*\*)/g);
+  const parts: React.ReactNode[] = [];
+  const pattern = /(\*\*[^*]+\*\*|`[^`]+`)/g;
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
 
-  return parts.map((part, index) => {
-    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
-      return <strong key={index} className="font-semibold text-foreground">{part.slice(2, -2)}</strong>;
+  while ((match = pattern.exec(text)) !== null) {
+    if (match.index > lastIndex) {
+      parts.push(text.slice(lastIndex, match.index));
     }
 
-    return <React.Fragment key={index}>{part}</React.Fragment>;
-  });
+    const token = match[0];
+    if (token.startsWith('**') && token.endsWith('**')) {
+      parts.push(
+        <strong key={`bold-${match.index}`} className="font-semibold text-foreground">
+          {token.slice(2, -2)}
+        </strong>
+      );
+    } else if (token.startsWith('`') && token.endsWith('`')) {
+      parts.push(
+        <code
+          key={`code-${match.index}`}
+          className="rounded bg-black/10 px-1.5 py-0.5 font-mono text-[0.92em] text-foreground"
+        >
+          {token.slice(1, -1)}
+        </code>
+      );
+    }
+
+    lastIndex = match.index + token.length;
+  }
+
+  if (lastIndex < text.length) {
+    parts.push(text.slice(lastIndex));
+  }
+
+  return parts.length > 0 ? parts : text;
+}
+
+function isMarkdownTableLine(line: string) {
+  const trimmed = line.trim();
+  return trimmed.startsWith('|') && trimmed.endsWith('|');
+}
+
+function isMarkdownTableDivider(line: string) {
+  return /^\|(?:\s*:?-{3,}:?\s*\|)+$/.test(line.trim());
+}
+
+function renderMarkdownBlock(text: string, keyPrefix: string) {
+  const lines = text.replace(/\r\n/g, '\n').split('\n');
+  const blocks: React.ReactNode[] = [];
+  let index = 0;
+
+  while (index < lines.length) {
+    const line = lines[index];
+    const trimmed = line.trim();
+
+    if (!trimmed) {
+      index += 1;
+      continue;
+    }
+
+    const headingMatch = trimmed.match(/^(#{1,6})\s+(.*)$/);
+    if (headingMatch) {
+      const level = headingMatch[1].length;
+      const content = headingMatch[2];
+      const className = getHeadingClassName(level);
+      blocks.push(
+        <div key={`${keyPrefix}-heading-${index}`} className={className}>
+          {renderInlineMarkdown(content)}
+        </div>
+      );
+      index += 1;
+      continue;
+    }
+
+    if (
+      index + 1 < lines.length &&
+      isMarkdownTableLine(lines[index]) &&
+      isMarkdownTableDivider(lines[index + 1])
+    ) {
+      const tableLines = [lines[index]];
+      index += 2;
+      while (index < lines.length && isMarkdownTableLine(lines[index])) {
+        tableLines.push(lines[index]);
+        index += 1;
+      }
+      blocks.push(renderMarkdownTable(tableLines, `${keyPrefix}-table-${index}`));
+      continue;
+    }
+
+    if (/^[-*]\s+/.test(trimmed)) {
+      const items: string[] = [];
+      while (index < lines.length && /^[-*]\s+/.test(lines[index].trim())) {
+        items.push(lines[index].trim().replace(/^[-*]\s+/, ''));
+        index += 1;
+      }
+      blocks.push(
+        <ul key={`${keyPrefix}-list-${index}`} className="list-disc space-y-1 pl-5 text-sm leading-relaxed text-foreground marker:text-muted-foreground">
+          {items.map((item, itemIndex) => (
+            <li key={`${keyPrefix}-list-item-${itemIndex}`}>{renderInlineMarkdown(item)}</li>
+          ))}
+        </ul>
+      );
+      continue;
+    }
+
+    const paragraphLines: string[] = [];
+    while (index < lines.length) {
+      const current = lines[index];
+      const currentTrimmed = current.trim();
+      if (!currentTrimmed) {
+        break;
+      }
+      if (currentTrimmed.match(/^(#{1,6})\s+/)) {
+        break;
+      }
+      if (/^[-*]\s+/.test(currentTrimmed)) {
+        break;
+      }
+      if (
+        isMarkdownTableLine(current) &&
+        index + 1 < lines.length &&
+        isMarkdownTableDivider(lines[index + 1])
+      ) {
+        break;
+      }
+      paragraphLines.push(current);
+      index += 1;
+    }
+
+    blocks.push(
+      <div
+        key={`${keyPrefix}-paragraph-${index}`}
+        className="whitespace-pre-wrap text-sm leading-relaxed text-foreground"
+      >
+        {paragraphLines.map((paragraphLine, paragraphIndex) => (
+          <React.Fragment key={`${keyPrefix}-paragraph-line-${paragraphIndex}`}>
+            {paragraphIndex > 0 && '\n'}
+            {renderInlineMarkdown(paragraphLine)}
+          </React.Fragment>
+        ))}
+      </div>
+    );
+  }
+
+  if (blocks.length === 0) {
+    return <div className="whitespace-pre-wrap text-sm leading-relaxed text-foreground">{renderInlineMarkdown(text)}</div>;
+  }
+
+  return <div className="space-y-3">{blocks}</div>;
+}
+
+function renderMarkdownTable(lines: string[], key: string) {
+  const [headerLine, ...rowLines] = lines;
+  const headers = parseMarkdownTableRow(headerLine);
+  const rows = rowLines.map(parseMarkdownTableRow);
+
+  return (
+    <div key={key} className="overflow-x-auto rounded-xl border border-border/40 bg-black/5">
+      <table className="min-w-full border-collapse text-sm text-foreground">
+        <thead className="bg-black/10">
+          <tr>
+            {headers.map((header, index) => (
+              <th key={`${key}-header-${index}`} className="border-b border-border/40 px-3 py-2 text-left font-semibold">
+                {renderInlineMarkdown(header)}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row, rowIndex) => (
+            <tr key={`${key}-row-${rowIndex}`} className="border-t border-border/30">
+              {row.map((cell, cellIndex) => (
+                <td key={`${key}-cell-${rowIndex}-${cellIndex}`} className="px-3 py-2 align-top text-muted-foreground">
+                  {renderInlineMarkdown(cell)}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function parseMarkdownTableRow(line: string) {
+  return line
+    .trim()
+    .slice(1, -1)
+    .split('|')
+    .map((cell) => cell.trim());
+}
+
+function getHeadingClassName(level: number) {
+  switch (level) {
+    case 1:
+      return 'text-2xl font-semibold tracking-tight text-foreground';
+    case 2:
+      return 'text-xl font-semibold tracking-tight text-foreground';
+    case 3:
+      return 'text-lg font-semibold text-foreground';
+    case 4:
+      return 'text-base font-semibold text-foreground';
+    default:
+      return 'text-sm font-semibold uppercase tracking-[0.16em] text-foreground';
+  }
 }
 
 function renderAssistantContent(content: string) {
@@ -281,9 +478,7 @@ function renderAssistantContent(content: string) {
 
     if (textBefore) {
       segments.push(
-        <div key={`text-${lastIndex}`} className="whitespace-pre-wrap">
-          {renderInlineMarkdown(textBefore)}
-        </div>
+        <div key={`text-${lastIndex}`}>{renderMarkdownBlock(textBefore, `text-${lastIndex}`)}</div>
       );
     }
 
@@ -308,14 +503,12 @@ function renderAssistantContent(content: string) {
 
   if (lastIndex < content.length) {
     segments.push(
-      <div key={`text-tail-${lastIndex}`} className="whitespace-pre-wrap">
-        {renderInlineMarkdown(content.slice(lastIndex))}
-      </div>
+      <div key={`text-tail-${lastIndex}`}>{renderMarkdownBlock(content.slice(lastIndex), `text-tail-${lastIndex}`)}</div>
     );
   }
 
   if (segments.length === 0) {
-    return <div className="whitespace-pre-wrap">{renderInlineMarkdown(content)}</div>;
+    return <div>{renderMarkdownBlock(content, 'content')}</div>;
   }
 
   return <div className="space-y-3">{segments}</div>;
@@ -353,7 +546,7 @@ const MessageBubble = memo(function MessageBubble({ message, onEdit }: { message
 
   // Assistant message
   const toolEvents = message.events.filter(
-    (e) => e.type === 'tool_call' || e.type === 'tool_result'
+    (e) => e.type === 'tool_call' || e.type === 'tool_result' || e.type === 'code_gen_start' || e.type === 'code_gen_result' || e.type === 'code_gen_retry'
   );
 
   return (
@@ -473,8 +666,9 @@ function ThinkingBlock({ content, isStreaming }: { content: string; isStreaming:
 
 const ToolCallsSection = memo(function ToolCallsSection({ events }: { events: LLMEvent[] }) {
   // Pair tool_call and tool_result events by tool_call_id
-  const pairs: { call: LLMEvent; result?: LLMEvent }[] = [];
+  const pairs: { call: LLMEvent; result?: LLMEvent; lifecycleEvents: LLMEvent[] }[] = [];
   const resultMap = new Map<string, LLMEvent>();
+  const codeGenEventMap = new Map<string, LLMEvent[]>();
 
   for (const e of events) {
     if (e.type === 'tool_result') {
@@ -483,13 +677,23 @@ const ToolCallsSection = memo(function ToolCallsSection({ events }: { events: LL
         resultMap.set(content.tool_call_id, e);
       }
     }
+
+    if (e.type === 'code_gen_start' || e.type === 'code_gen_result' || e.type === 'code_gen_retry') {
+      const content = e.content as { tool_call_id?: string };
+      if (content?.tool_call_id) {
+        const existing = codeGenEventMap.get(content.tool_call_id) ?? [];
+        existing.push(e);
+        codeGenEventMap.set(content.tool_call_id, existing);
+      }
+    }
   }
 
   for (const e of events) {
     if (e.type === 'tool_call') {
       const content = e.content as { id?: string };
       const result = content?.id ? resultMap.get(content.id) : undefined;
-      pairs.push({ call: e, result });
+      const lifecycleEvents = content?.id ? codeGenEventMap.get(content.id) ?? [] : [];
+      pairs.push({ call: e, result, lifecycleEvents });
     }
   }
 
@@ -517,7 +721,7 @@ const ToolCallsSection = memo(function ToolCallsSection({ events }: { events: LL
         </div>
       )}
       {pairs.map((pair, idx) => (
-        <ToolCallCard key={idx} call={pair.call} result={pair.result} />
+        <ToolCallCard key={idx} call={pair.call} result={pair.result} lifecycleEvents={pair.lifecycleEvents} />
       ))}
     </div>
   );
@@ -527,8 +731,14 @@ function getStepLabel(toolName?: string) {
   switch (toolName) {
     case 'execute_http':
       return 'HTTP';
+    case 'execute_python':
+      return 'Python';
     case 'execute_transform':
       return 'Transform';
+    case 'execute_conditional':
+      return 'If';
+    case 'generate_and_run_python_node':
+      return 'Codegen';
     case 'execute_delay':
       return 'Delay';
     case 'run_workflow':

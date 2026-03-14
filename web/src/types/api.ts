@@ -220,6 +220,7 @@ export interface GetNodeTypesResponse {
 export interface SpeedrunRequest {
   node_type: string;
   python_code?: string;
+  dependencies?: string[];
   config?: Record<string, unknown>;
   test_inputs: Record<string, unknown>;
 }
@@ -231,4 +232,3 @@ export interface SpeedrunResponse {
   execution_time_ms: number;
   error_message?: string;
 }
-

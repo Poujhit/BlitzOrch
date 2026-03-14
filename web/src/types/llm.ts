@@ -6,6 +6,9 @@ export type LLMEventType =
   | 'answer_delta'
   | 'tool_call'
   | 'tool_result'
+  | 'code_gen_start'
+  | 'code_gen_result'
+  | 'code_gen_retry'
   | 'final_answer'
   | 'ask_user'
   | 'error'
@@ -59,6 +62,43 @@ export interface ToolResultMetadata {
   node_id?: string;
   instance_id?: string;
   workflow_id?: string;
+  flow_kind?: string;
+  attempt?: number;
+  max_attempts?: number;
+}
+
+export interface CodeGenStartEvent extends LLMEvent {
+  type: 'code_gen_start';
+  content: {
+    tool_call_id: string;
+    attempt: number;
+    max_attempts: number;
+    prior_error_summary?: string;
+    retry_in_progress?: boolean;
+  };
+}
+
+export interface CodeGenResultEvent extends LLMEvent {
+  type: 'code_gen_result';
+  content: {
+    tool_call_id: string;
+    attempt: number;
+    max_attempts: number;
+    success: boolean;
+    error_summary?: string;
+    validation_success?: boolean;
+    execution_success?: boolean;
+  };
+}
+
+export interface CodeGenRetryEvent extends LLMEvent {
+  type: 'code_gen_retry';
+  content: {
+    tool_call_id: string;
+    attempt: number;
+    max_attempts: number;
+    prior_error_summary: string;
+  };
 }
 
 export interface FinalAnswerEvent extends LLMEvent {
