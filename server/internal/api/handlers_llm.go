@@ -77,7 +77,7 @@ func (h *APIHandler) RunLLM(w http.ResponseWriter, r *http.Request) {
 		h.WorkflowManager,
 		h.StateManager,
 		h.ExecutionCoordinator,
-		nil, // NATS client — will be wired when available
+		h.ExecutionCoordinator.GetNATSClient(),
 	)
 
 	// Create orchestrator
