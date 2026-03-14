@@ -19,6 +19,14 @@ type Orchestrator struct {
 	maxIters   int
 }
 
+const generatedCodeMaxAttempts = 3
+
+type generatedCodeRetryState struct {
+	attempts    int
+	lastError   string
+	retryQueued bool
+}
+
 // NewOrchestrator creates a new orchestrator with the given provider and dispatcher.
 func NewOrchestrator(cfg *config.Config, provider Provider, dispatcher *Dispatcher) *Orchestrator {
 	maxIters := cfg.LLMMaxIterations
@@ -43,9 +51,23 @@ func (o *Orchestrator) Run(ctx context.Context, query string, history []ChatMess
 	messages = append(messages, ChatMessage{Role: "system", Content: SystemPrompt})
 	messages = append(messages, history...)
 	messages = append(messages, ChatMessage{Role: "user", Content: query})
+	codeGenState := generatedCodeRetryState{}
 
 	for i := 0; i < o.maxIters; i++ {
 		logging.LogInfo("LLM orchestration loop iteration %d/%d", i+1, o.maxIters)
+
+		if codeGenState.retryQueued {
+			messages = append(messages, ChatMessage{
+				Role: "system",
+				Content: fmt.Sprintf(
+					"The previous generate_and_run_python_node attempt failed. Retry with corrected Python code if generated code is still required. This is attempt %d of %d. Prior error summary: %s",
+					codeGenState.attempts+1,
+					generatedCodeMaxAttempts,
+					codeGenState.lastError,
+				),
+			})
+			codeGenState.retryQueued = false
+		}
 
 		var streamedAnswer string
 		var streamedThinking string
@@ -164,8 +186,71 @@ func (o *Orchestrator) Run(ctx context.Context, query string, history []ChatMess
 				return // Pause the loop — will be resumed in Milestone 6
 			}
 
+			var generatedCodeAttempt int
+			if tc.Name == "generate_and_run_python_node" {
+				generatedCodeAttempt = 1
+				if codeGenState.attempts > 0 && codeGenState.lastError != "" {
+					generatedCodeAttempt = codeGenState.attempts + 1
+				}
+				eventCh <- Event{
+					Type: "code_gen_start",
+					Content: map[string]interface{}{
+						"tool_call_id":        tc.ID,
+						"attempt":             generatedCodeAttempt,
+						"max_attempts":        generatedCodeMaxAttempts,
+						"prior_error_summary": codeGenState.lastError,
+						"retry_in_progress":   generatedCodeAttempt > 1,
+					},
+				}
+			}
+
 			// Dispatch the tool call
 			result := o.dispatcher.Dispatch(ctx, tc, userID)
+			if tc.Name == "generate_and_run_python_node" {
+				annotateGeneratedCodeResult(result, generatedCodeAttempt, generatedCodeMaxAttempts)
+				errorSummary := summarizeGeneratedCodeError(result)
+				eventCh <- Event{
+					Type: "code_gen_result",
+					Content: map[string]interface{}{
+						"tool_call_id":       tc.ID,
+						"attempt":            generatedCodeAttempt,
+						"max_attempts":       generatedCodeMaxAttempts,
+						"success":            result.Error == "",
+						"error_summary":      errorSummary,
+						"validation_success": extractGeneratedCodeStageSuccess(result.Output, "validation"),
+						"execution_success":  extractGeneratedCodeStageSuccess(result.Output, "execution"),
+					},
+				}
+
+				if result.Error != "" {
+					if generatedCodeAttempt < generatedCodeMaxAttempts {
+						codeGenState.attempts = generatedCodeAttempt
+						codeGenState.lastError = errorSummary
+						codeGenState.retryQueued = true
+						eventCh <- Event{
+							Type: "code_gen_retry",
+							Content: map[string]interface{}{
+								"tool_call_id":        tc.ID,
+								"attempt":             generatedCodeAttempt + 1,
+								"max_attempts":        generatedCodeMaxAttempts,
+								"prior_error_summary": errorSummary,
+							},
+						}
+					} else {
+						messages = append(messages, ChatMessage{
+							Role: "system",
+							Content: fmt.Sprintf(
+								"generate_and_run_python_node has already failed %d times for this task. Do not call it again unless the user changes the request. Prior error summary: %s",
+								generatedCodeMaxAttempts,
+								errorSummary,
+							),
+						})
+						codeGenState = generatedCodeRetryState{}
+					}
+				} else {
+					codeGenState = generatedCodeRetryState{}
+				}
+			}
 
 			// Emit tool_result event
 			eventCh <- Event{
@@ -197,4 +282,73 @@ func (o *Orchestrator) Run(ctx context.Context, query string, history []ChatMess
 		Type:    "error",
 		Content: fmt.Sprintf("Maximum iterations (%d) reached without a final answer. The task may be too complex.", o.maxIters),
 	}
+}
+
+func annotateGeneratedCodeResult(result *ToolResult, attempt int, maxAttempts int) {
+	if result.Metadata == nil {
+		result.Metadata = &ToolResultMetadata{
+			Tool:     "generate_and_run_python_node",
+			NodeType: "python",
+			Status:   "failed",
+		}
+	}
+
+	result.Metadata.FlowKind = "generated_code"
+	result.Metadata.Attempt = attempt
+	result.Metadata.MaxAttempts = maxAttempts
+
+	outputMap, ok := result.Output.(map[string]interface{})
+	if !ok || outputMap == nil {
+		outputMap = map[string]interface{}{
+			"tool_kind": "generated_code_flow",
+		}
+	}
+	outputMap["attempt"] = attempt
+	outputMap["max_attempts"] = maxAttempts
+	result.Output = outputMap
+}
+
+func summarizeGeneratedCodeError(result *ToolResult) string {
+	if result == nil {
+		return ""
+	}
+	if strings.TrimSpace(result.Error) != "" {
+		return strings.TrimSpace(result.Error)
+	}
+
+	outputMap, ok := result.Output.(map[string]interface{})
+	if !ok {
+		return ""
+	}
+
+	for _, key := range []string{"validation", "execution"} {
+		stage, ok := outputMap[key].(map[string]interface{})
+		if !ok {
+			continue
+		}
+		if errMsg, ok := stage["error"].(string); ok && strings.TrimSpace(errMsg) != "" {
+			return strings.TrimSpace(errMsg)
+		}
+	}
+
+	return ""
+}
+
+func extractGeneratedCodeStageSuccess(output interface{}, stageName string) interface{} {
+	outputMap, ok := output.(map[string]interface{})
+	if !ok {
+		return nil
+	}
+
+	stage, ok := outputMap[stageName].(map[string]interface{})
+	if !ok {
+		return nil
+	}
+
+	success, exists := stage["success"]
+	if !exists {
+		return nil
+	}
+
+	return success
 }

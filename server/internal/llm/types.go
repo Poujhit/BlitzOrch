@@ -45,18 +45,21 @@ type ToolResult struct {
 }
 
 type ToolResultMetadata struct {
-	Tool       string `json:"tool"`
-	Status     string `json:"status"`
-	Success    bool   `json:"success"`
-	ElapsedMs  int64  `json:"elapsed_ms,omitempty"`
-	NodeType   string `json:"node_type,omitempty"`
-	NodeID     string `json:"node_id,omitempty"`
-	InstanceID string `json:"instance_id,omitempty"`
-	WorkflowID string `json:"workflow_id,omitempty"`
+	Tool        string `json:"tool"`
+	Status      string `json:"status"`
+	Success     bool   `json:"success"`
+	ElapsedMs   int64  `json:"elapsed_ms,omitempty"`
+	NodeType    string `json:"node_type,omitempty"`
+	NodeID      string `json:"node_id,omitempty"`
+	InstanceID  string `json:"instance_id,omitempty"`
+	WorkflowID  string `json:"workflow_id,omitempty"`
+	FlowKind    string `json:"flow_kind,omitempty"`
+	Attempt     int    `json:"attempt,omitempty"`
+	MaxAttempts int    `json:"max_attempts,omitempty"`
 }
 
 // Event represents an SSE event emitted during orchestration.
 type Event struct {
-	Type    string      `json:"type"`    // "answer_delta", "thinking_delta", "tool_call", "tool_result", "final_answer", "ask_user", "error"
+	Type    string      `json:"type"`    // "answer_delta", "thinking_delta", "tool_call", "tool_result", "code_gen_start", "code_gen_result", "code_gen_retry", "final_answer", "ask_user", "error"
 	Content interface{} `json:"content"` // Varies by type
 }

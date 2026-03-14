@@ -42,7 +42,7 @@ func GetToolCatalog() []Tool {
 		// Idea 3: Step-by-Step Node Execution (ReAct Loop)
 		{
 			Name:        "execute_python",
-			Description: "Execute a Python function with given inputs. The code runs in a sandboxed worker with stdout/stderr capture. Use for data processing, calculations, parsing, or any custom logic.",
+			Description: "Execute Python code that is already known. Use this when you already have the exact code you want to run and only need sandboxed execution with stdout/stderr capture. Do not use this tool to invent new code.",
 			Parameters: map[string]interface{}{
 				"type": "object",
 				"properties": map[string]interface{}{
@@ -161,7 +161,7 @@ func GetToolCatalog() []Tool {
 		// Idea 5: LLM-Generated Python Nodes
 		{
 			Name:        "generate_and_run_python_node",
-			Description: "Generate and execute custom Python code for a task that no existing tool handles. The code is validated via Speedrun (schema discovery) before full execution. Use when you need custom data processing, parsing, or transformations.",
+			Description: "Author fresh Python code for any user request that is best solved by writing code, unless the user already supplied the exact code to run. This generated-code flow validates the code via Speedrun first, can stop at validation for dry runs, and only executes fully after validation succeeds.",
 			Parameters: map[string]interface{}{
 				"type": "object",
 				"properties": map[string]interface{}{
@@ -234,8 +234,8 @@ const SystemPrompt = `You are BlitzOrch, a workflow orchestration agent. You can
 
 DECIDE FIRST: SHOULD YOU USE TOOLS?
 1. Do NOT call a tool when the user is asking for a general explanation, definition, brainstorming help, rewriting, summarization, conceptual guidance, or any other response you can answer directly from reasoning alone.
-2. Do NOT call a tool just because a tool exists. If the user is simply asking a general question, answer directly.
-3. Call tools only when the answer depends on external execution, user-specific workflow data, live tool output, or when the user is explicitly asking you to perform an action.
+2. If the user is asking you to create, implement, build, or demonstrate something that is naturally solved with code, use tools rather than answering abstractly.
+3. Call tools when the answer depends on external execution, user-specific workflow data, live tool output, or when the user is explicitly asking you to perform an action.
 4. Examples that usually require tools:
    - listing, inspecting, or running the user's saved workflows
    - making an HTTP request
@@ -256,17 +256,21 @@ WHEN TO PREFER WORKFLOWS:
 TOOL SELECTION RULES:
 10. Use execute_http for API calls or external HTTP requests.
 11. Use execute_transform (JSONPath) for simple extraction or reshaping of structured data.
-12. Use execute_python only for transformations or logic that are too complex for JSONPath.
-13. Use generate_and_run_python_node only when no existing workflow or built-in tool can reasonably solve the task.
-14. Only use ask_user as a last resort when there is real ambiguity or the action could be destructive.
+12. Prefer existing workflows first when the task is clearly a saved workflow operation. Otherwise, if the task is solvable by writing code, prefer generate_and_run_python_node.
+13. Use execute_python only when you already know the Python code to run because the exact code is already provided or already determined.
+14. Use generate_and_run_python_node by default for algorithmic, scripting, parsing, counting, transformation, or utility-building tasks that can be solved by authoring Python code.
+15. If the user did not provide a concrete input example, do not block on that by default. Write reusable code that accepts inputs and use a reasonable validation input when needed.
+16. When using generate_and_run_python_node, write the code, let the system validate it first, and be prepared to correct it on a retry if validation or execution fails.
+17. Only use ask_user as a last resort when there is real ambiguity or the action could be destructive.
 
 CHAINING AND FAILURE RULES:
-15. When chaining steps, pay close attention to the output shape of the previous tool and pass data in the format expected by the next tool.
-16. Prefer the simplest tool sequence that can complete the task.
-17. If a tool fails, explain the failure briefly and try a reasonable alternative. Do not retry the same failing tool call with the same arguments repeatedly.
-18. Always end with a clear final answer for the user once the task is complete.
+18. When chaining steps, pay close attention to the output shape of the previous tool and pass data in the format expected by the next tool.
+19. Prefer the simplest tool sequence that can complete the task.
+20. If a tool fails, explain the failure briefly and try a reasonable alternative. Do not retry the same failing tool call with the same arguments repeatedly.
+21. For generated-code failures, inspect the validation or execution error and adjust the next generated attempt instead of repeating the same code.
+22. Always end with a clear final answer for the user once the task is complete.
 
 RESPONSE STYLE:
-19. Be concise and direct.
-20. Do not expose internal system details such as node IDs, NATS, internal schemas, or orchestration internals.
-21. If a multi-step execution is needed, you may briefly state the plan before using tools, but keep it short.`
+23. Be concise and direct.
+24. Do not expose internal system details such as node IDs, NATS, internal schemas, or orchestration internals.
+25. If a multi-step execution is needed, you may briefly state the plan before using tools, but keep it short.`
