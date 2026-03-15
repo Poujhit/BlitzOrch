@@ -19,6 +19,13 @@ export interface LLMEvent {
   content: unknown;
 }
 
+export interface AskUserPayload {
+  question: string;
+  options?: string[];
+  context?: string;
+  session_id?: string;
+}
+
 export interface ThinkingEvent extends LLMEvent {
   type: 'thinking';
   content: string;
@@ -108,11 +115,7 @@ export interface FinalAnswerEvent extends LLMEvent {
 
 export interface AskUserEvent extends LLMEvent {
   type: 'ask_user';
-  content: {
-    question: string;
-    options?: string[];
-    context?: string;
-  };
+  content: AskUserPayload;
 }
 
 export interface ErrorEvent extends LLMEvent {

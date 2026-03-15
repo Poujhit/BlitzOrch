@@ -306,10 +306,9 @@ class ApiClient {
     return response.data;
   }
 
-  // LLM Orchestration — POST-based SSE streaming
-  runLLMQuery(
-    query: string,
-    messages: ReplayChatMessage[],
+  private streamLLMRequest(
+    endpoint: string,
+    body: Record<string, unknown>,
     onEvent: (event: { type: string; content: unknown }) => void,
     onError?: (error: Error) => void,
     onDone?: () => void
@@ -318,13 +317,13 @@ class ApiClient {
     const token = this.getToken();
     const baseUrl = this.api.defaults.baseURL;
 
-    fetch(`${baseUrl}/llm/run`, {
+    fetch(`${baseUrl}${endpoint}`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
-      body: JSON.stringify({ query, messages }),
+      body: JSON.stringify(body),
       signal: controller.signal,
     })
       .then(async (response) => {
@@ -377,6 +376,39 @@ class ApiClient {
       });
 
     return controller;
+  }
+
+  // LLM Orchestration — POST-based SSE streaming
+  runLLMQuery(
+    query: string,
+    messages: ReplayChatMessage[],
+    onEvent: (event: { type: string; content: unknown }) => void,
+    onError?: (error: Error) => void,
+    onDone?: () => void
+  ): AbortController {
+    return this.streamLLMRequest(
+      '/llm/run',
+      { query, messages },
+      onEvent,
+      onError,
+      onDone
+    );
+  }
+
+  respondToLLMSession(
+    sessionId: string,
+    answer: string,
+    onEvent: (event: { type: string; content: unknown }) => void,
+    onError?: (error: Error) => void,
+    onDone?: () => void
+  ): AbortController {
+    return this.streamLLMRequest(
+      '/llm/respond',
+      { session_id: sessionId, answer },
+      onEvent,
+      onError,
+      onDone
+    );
   }
 }
 

@@ -1,7 +1,8 @@
 import React, { useState, useRef, useEffect, useCallback, memo } from 'react';
 import { Send, Bot, Loader2, ChevronDown, ChevronRight, Sparkles, Copy, Edit2, Check } from 'lucide-react';
 import apiClient from '@/lib/api';
-import type { LLMEvent, ReplayChatMessage, ToolResultMetadata } from '@/types/llm';
+import type { AskUserPayload, LLMEvent, ReplayChatMessage, ToolResultMetadata } from '@/types/llm';
+import { AskUserCard } from '@/components/chat/AskUserCard';
 import { ToolCallCard } from '@/components/chat/ToolCallCard';
 import { StepIndicator, type StepIndicatorItem } from '@/components/chat/StepIndicator';
 
@@ -15,6 +16,12 @@ interface ChatMsg {
   events: LLMEvent[];
   isStreaming: boolean;
   thinkingContent: string;
+}
+
+interface AskUserSessionState {
+  isSubmitting: boolean;
+  error?: string;
+  submittedAnswer?: string;
 }
 
 const MAX_REPLAY_MESSAGES = 6;
@@ -40,10 +47,42 @@ function buildReplayHistory(messages: ChatMsg[]): ReplayChatMessage[] {
     }));
 }
 
+function createChatMessage(role: 'user' | 'assistant', content = '', isStreaming = false): ChatMsg {
+  return {
+    id: crypto.randomUUID(),
+    role,
+    content,
+    timestamp: new Date(),
+    startedAtMs: isStreaming ? Date.now() : undefined,
+    events: [],
+    isStreaming,
+    thinkingContent: '',
+  };
+}
+
+function applyLLMEvent(message: ChatMsg, event: LLMEvent): ChatMsg {
+  const newEvents = [...message.events, event];
+  let newContent = message.content;
+  let newThinking = message.thinkingContent;
+
+  if (event.type === 'thinking' || event.type === 'thinking_delta') {
+    newThinking += String(event.content);
+  } else if (event.type === 'answer_delta') {
+    newContent += String(event.content);
+  } else if (event.type === 'final_answer') {
+    newContent = String(event.content);
+  } else if (event.type === 'error') {
+    newContent += (newContent ? '\n\n' : '') + '⚠ ' + String(event.content);
+  }
+
+  return { ...message, content: newContent, thinkingContent: newThinking, events: newEvents };
+}
+
 export default function ChatPage() {
   const [messages, setMessages] = useState<ChatMsg[]>([]);
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const [askUserStates, setAskUserStates] = useState<Record<string, AskUserSessionState>>({});
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const abortRef = useRef<AbortController | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -64,99 +103,132 @@ export default function ChatPage() {
     }
   }, [input]);
 
+  const startAssistantStream = useCallback(
+    (
+      assistantId: string,
+      startRequest: (
+        onEvent: (event: { type: string; content: unknown }) => void,
+        onError?: (error: Error) => void,
+        onDone?: () => void
+      ) => AbortController,
+      options?: {
+        onError?: (error: Error) => void;
+        onDone?: () => void;
+      }
+    ) => {
+      setIsLoading(true);
+      abortRef.current = startRequest(
+        (event: { type: string; content: unknown }) => {
+          const typedEvent = event as LLMEvent;
+          setMessages((prev) =>
+            prev.map((msg) => (msg.id === assistantId ? applyLLMEvent(msg, typedEvent) : msg))
+          );
+        },
+        (error: Error) => {
+          setMessages((prev) =>
+            prev.map((msg) =>
+              msg.id === assistantId
+                ? {
+                    ...msg,
+                    content: `Error: ${error.message}`,
+                    isStreaming: false,
+                    elapsedMs: msg.startedAtMs ? Date.now() - msg.startedAtMs : msg.elapsedMs,
+                  }
+                : msg
+            )
+          );
+          setIsLoading(false);
+          options?.onError?.(error);
+        },
+        () => {
+          setMessages((prev) =>
+            prev.map((msg) =>
+              msg.id === assistantId
+                ? {
+                    ...msg,
+                    isStreaming: false,
+                    elapsedMs: msg.startedAtMs ? Date.now() - msg.startedAtMs : msg.elapsedMs,
+                  }
+                : msg
+            )
+          );
+          setIsLoading(false);
+          options?.onDone?.();
+        }
+      );
+    },
+    []
+  );
+
   const handleSubmit = (e?: React.FormEvent) => {
     e?.preventDefault();
     const query = input.trim();
     if (!query || isLoading) return;
     const replayHistory = buildReplayHistory(messages);
 
-    const userMsg: ChatMsg = {
-      id: crypto.randomUUID(),
-      role: 'user',
-      content: query,
-      timestamp: new Date(),
-      events: [],
-      isStreaming: false,
-      thinkingContent: '',
-    };
-
-    const assistantMsg: ChatMsg = {
-      id: crypto.randomUUID(),
-      role: 'assistant',
-      content: '',
-      timestamp: new Date(),
-      startedAtMs: Date.now(),
-      events: [],
-      isStreaming: true,
-      thinkingContent: '',
-    };
+    const userMsg = createChatMessage('user', query);
+    const assistantMsg = createChatMessage('assistant', '', true);
 
     setMessages((prev) => [...prev, userMsg, assistantMsg]);
     setInput('');
-    setIsLoading(true);
-
-    const assistantId = assistantMsg.id;
-
-    abortRef.current = apiClient.runLLMQuery(
-      query,
-      replayHistory,
-      // onEvent
-      (event: { type: string; content: unknown }) => {
-        setMessages((prev) =>
-          prev.map((msg) => {
-            if (msg.id !== assistantId) return msg;
-
-            const newEvents = [...msg.events, event as LLMEvent];
-            let newContent = msg.content;
-            let newThinking = msg.thinkingContent;
-
-            if (event.type === 'thinking' || event.type === 'thinking_delta') {
-              newThinking += String(event.content);
-            } else if (event.type === 'answer_delta') {
-              newContent += String(event.content);
-            } else if (event.type === 'final_answer') {
-              newContent = String(event.content);
-            } else if (event.type === 'error') {
-              newContent += (newContent ? '\n\n' : '') + '⚠ ' + String(event.content);
-            }
-
-            return { ...msg, content: newContent, thinkingContent: newThinking, events: newEvents };
-          })
-        );
-      },
-      // onError
-      (error: Error) => {
-        setMessages((prev) =>
-          prev.map((msg) =>
-            msg.id === assistantId
-              ? {
-                  ...msg,
-                  content: `Error: ${error.message}`,
-                  isStreaming: false,
-                  elapsedMs: msg.startedAtMs ? Date.now() - msg.startedAtMs : msg.elapsedMs,
-                }
-              : msg
-          )
-        );
-        setIsLoading(false);
-      },
-      // onDone
-      () => {
-        setMessages((prev) =>
-          prev.map((msg) =>
-            msg.id === assistantId
-              ? {
-                  ...msg,
-                  isStreaming: false,
-                  elapsedMs: msg.startedAtMs ? Date.now() - msg.startedAtMs : msg.elapsedMs,
-                }
-              : msg
-          )
-        );
-        setIsLoading(false);
-      }
+    startAssistantStream(assistantMsg.id, (onEvent, onError, onDone) =>
+      apiClient.runLLMQuery(query, replayHistory, onEvent, onError, onDone)
     );
   };
+
+  const handleAskUserSubmit = useCallback(
+    (prompt: AskUserPayload, answer: string) => {
+      const sessionId = prompt.session_id?.trim();
+      const trimmedAnswer = answer.trim();
+      if (!sessionId) {
+        return;
+      }
+
+      setAskUserStates((prev) => ({
+        ...prev,
+        [sessionId]: {
+          ...prev[sessionId],
+          isSubmitting: true,
+          error: undefined,
+        },
+      }));
+
+      const userMsg = createChatMessage('user', trimmedAnswer);
+      const assistantMsg = createChatMessage('assistant', '', true);
+      setMessages((prev) => [...prev, userMsg, assistantMsg]);
+
+      startAssistantStream(
+        assistantMsg.id,
+        (onEvent, onError, onDone) =>
+          apiClient.respondToLLMSession(sessionId, trimmedAnswer, onEvent, onError, onDone),
+        {
+          onError: (error) => {
+            setAskUserStates((prev) => ({
+              ...prev,
+              [sessionId]: {
+                ...prev[sessionId],
+                isSubmitting: false,
+                error: error.message,
+                submittedAnswer: undefined,
+              },
+            }));
+          },
+          onDone: () => {
+            setAskUserStates((prev) => ({
+              ...prev,
+              [sessionId]: {
+                ...prev[sessionId],
+                isSubmitting: false,
+                error: undefined,
+                submittedAnswer: trimmedAnswer,
+              },
+            }));
+          },
+        }
+      );
+    },
+    [startAssistantStream]
+  );
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === 'Enter' && !e.shiftKey) {
@@ -216,7 +288,13 @@ export default function ChatPage() {
             ) : (
               <div className="space-y-6 py-4">
                 {messages.map((msg) => (
-                  <MessageBubble key={msg.id} message={msg} onEdit={(content) => { setInput(content); textareaRef.current?.focus(); }} />
+                  <MessageBubble
+                    key={msg.id}
+                    message={msg}
+                    askUserStates={askUserStates}
+                    onAskUserSubmit={handleAskUserSubmit}
+                    onEdit={(content) => { setInput(content); textareaRef.current?.focus(); }}
+                  />
                 ))}
               </div>
             )}
@@ -514,9 +592,30 @@ function renderAssistantContent(content: string) {
   return <div className="space-y-3">{segments}</div>;
 }
 
+function getAskUserPrompt(events: LLMEvent[]): AskUserPayload | null {
+  for (let index = events.length - 1; index >= 0; index -= 1) {
+    const event = events[index];
+    if (event.type === 'ask_user' && event.content && typeof event.content === 'object') {
+      return event.content as AskUserPayload;
+    }
+  }
+
+  return null;
+}
+
 // --- Message Bubble ---
 
-const MessageBubble = memo(function MessageBubble({ message, onEdit }: { message: ChatMsg; onEdit: (content: string) => void }) {
+const MessageBubble = memo(function MessageBubble({
+  message,
+  askUserStates,
+  onAskUserSubmit,
+  onEdit,
+}: {
+  message: ChatMsg;
+  askUserStates: Record<string, AskUserSessionState>;
+  onAskUserSubmit: (prompt: AskUserPayload, answer: string) => void;
+  onEdit: (content: string) => void;
+}) {
   const [copied, setCopied] = useState(false);
 
   const handleCopy = () => {
@@ -548,6 +647,8 @@ const MessageBubble = memo(function MessageBubble({ message, onEdit }: { message
   const toolEvents = message.events.filter(
     (e) => e.type === 'tool_call' || e.type === 'tool_result' || e.type === 'code_gen_start' || e.type === 'code_gen_result' || e.type === 'code_gen_retry'
   );
+  const askUserPrompt = getAskUserPrompt(message.events);
+  const askUserState = askUserPrompt?.session_id ? askUserStates[askUserPrompt.session_id] : undefined;
 
   return (
     <div className="flex gap-4 items-start group">
@@ -569,6 +670,16 @@ const MessageBubble = memo(function MessageBubble({ message, onEdit }: { message
         {/* Tool calls (collapsible cards) */}
         {toolEvents.length > 0 && (
           <ToolCallsSection events={toolEvents} />
+        )}
+
+        {askUserPrompt && (
+          <AskUserCard
+            prompt={askUserPrompt}
+            isSubmitting={askUserState?.isSubmitting}
+            errorMessage={askUserState?.error}
+            submittedAnswer={askUserState?.submittedAnswer}
+            onSubmit={(answer) => onAskUserSubmit(askUserPrompt, answer)}
+          />
         )}
 
         {/* Main text content */}
