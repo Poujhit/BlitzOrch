@@ -82,6 +82,7 @@ func StartHTTPServer(port int, cfg *config.Config, wm *workflow.Manager, stm *st
 
 		// LLM orchestration
 		r.Post("/llm/run", handler.RunLLM)
+		r.Post("/llm/respond", handler.RespondLLM)
 	})
 
 	serverAddr := fmt.Sprintf(":%d", port)

@@ -58,6 +58,13 @@ type ToolResultMetadata struct {
 	MaxAttempts int    `json:"max_attempts,omitempty"`
 }
 
+type AskUserPayload struct {
+	Question  string   `json:"question"`
+	Options   []string `json:"options,omitempty"`
+	Context   string   `json:"context,omitempty"`
+	SessionID string   `json:"session_id,omitempty"`
+}
+
 // Event represents an SSE event emitted during orchestration.
 type Event struct {
 	Type    string      `json:"type"`    // "answer_delta", "thinking_delta", "tool_call", "tool_result", "code_gen_start", "code_gen_result", "code_gen_retry", "final_answer", "ask_user", "error"

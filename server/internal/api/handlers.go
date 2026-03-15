@@ -8,6 +8,7 @@ import (
 	"blitzorch/internal/callback"
 	"blitzorch/internal/config"
 	"blitzorch/internal/executor"
+	"blitzorch/internal/llm"
 	"blitzorch/internal/logging"
 	"blitzorch/internal/state"
 	"blitzorch/internal/workflow"
@@ -20,6 +21,7 @@ type APIHandler struct {
 	ExecutionCoordinator *executor.Manager
 	CallbackDispatcher   *callback.Dispatcher
 	Config               *config.Config
+	LLMPausedSessions    *llm.PausedSessionStore
 }
 
 // NewAPIHandler creates a new APIHandler instance
@@ -29,6 +31,7 @@ func NewAPIHandler(wm *workflow.Manager, sm *state.Manager, ec *executor.Manager
 		StateManager:         sm,
 		ExecutionCoordinator: ec,
 		Config:               cfg,
+		LLMPausedSessions:    llm.NewPausedSessionStore(llm.DefaultPausedSessionTTL),
 	}
 }
 

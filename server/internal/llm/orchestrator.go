@@ -13,10 +13,11 @@ import (
 // Orchestrator implements the ReAct loop:
 // Reason → Act → Observe → Repeat until final answer or max iterations.
 type Orchestrator struct {
-	provider   Provider
-	dispatcher *Dispatcher
-	catalog    []Tool
-	maxIters   int
+	provider       Provider
+	dispatcher     *Dispatcher
+	pausedSessions *PausedSessionStore
+	catalog        []Tool
+	maxIters       int
 }
 
 const generatedCodeMaxAttempts = 3
@@ -28,17 +29,18 @@ type generatedCodeRetryState struct {
 }
 
 // NewOrchestrator creates a new orchestrator with the given provider and dispatcher.
-func NewOrchestrator(cfg *config.Config, provider Provider, dispatcher *Dispatcher) *Orchestrator {
+func NewOrchestrator(cfg *config.Config, provider Provider, dispatcher *Dispatcher, pausedSessions *PausedSessionStore) *Orchestrator {
 	maxIters := cfg.LLMMaxIterations
 	if maxIters <= 0 {
 		maxIters = 10
 	}
 
 	return &Orchestrator{
-		provider:   provider,
-		dispatcher: dispatcher,
-		catalog:    GetToolCatalog(),
-		maxIters:   maxIters,
+		provider:       provider,
+		dispatcher:     dispatcher,
+		pausedSessions: pausedSessions,
+		catalog:        GetToolCatalog(),
+		maxIters:       maxIters,
 	}
 }
 
@@ -51,6 +53,40 @@ func (o *Orchestrator) Run(ctx context.Context, query string, history []ChatMess
 	messages = append(messages, ChatMessage{Role: "system", Content: SystemPrompt})
 	messages = append(messages, history...)
 	messages = append(messages, ChatMessage{Role: "user", Content: query})
+	o.runLoop(ctx, messages, userID, eventCh)
+}
+
+func (o *Orchestrator) Resume(ctx context.Context, session *PausedSession, answer string, userID string, eventCh chan<- Event) {
+	if session == nil {
+		eventCh <- Event{
+			Type:    "error",
+			Content: "Paused session could not be restored.",
+		}
+		return
+	}
+
+	answer = strings.TrimSpace(answer)
+	messages := cloneChatMessages(session.Messages)
+
+	toolResultContent, _ := json.Marshal(map[string]interface{}{
+		"status":   "user_responded",
+		"question": session.AskUser.Question,
+		"answer":   answer,
+	})
+	messages = append(messages, ChatMessage{
+		Role:       "tool",
+		Content:    string(toolResultContent),
+		ToolCallID: session.PendingToolCallID,
+	})
+	messages = append(messages, ChatMessage{
+		Role:    "user",
+		Content: answer,
+	})
+
+	o.runLoop(ctx, messages, userID, eventCh)
+}
+
+func (o *Orchestrator) runLoop(ctx context.Context, messages []ChatMessage, userID string, eventCh chan<- Event) {
 	codeGenState := generatedCodeRetryState{}
 
 	for i := 0; i < o.maxIters; i++ {
@@ -170,20 +206,45 @@ func (o *Orchestrator) Run(ctx context.Context, query string, history []ChatMess
 
 			// Check for ask_user (special handling)
 			if tc.Name == "ask_user" {
-				var askArgs map[string]interface{}
-				_ = json.Unmarshal([]byte(tc.Arguments), &askArgs)
+				var askArgs AskUserPayload
+				if err := json.Unmarshal([]byte(tc.Arguments), &askArgs); err != nil {
+					eventCh <- Event{
+						Type:    "error",
+						Content: fmt.Sprintf("ask_user arguments were invalid: %v", err),
+					}
+					return
+				}
+				if strings.TrimSpace(askArgs.Question) == "" {
+					eventCh <- Event{
+						Type:    "error",
+						Content: "ask_user question was empty.",
+					}
+					return
+				}
+
+				if o.pausedSessions == nil {
+					eventCh <- Event{
+						Type:    "error",
+						Content: "ask_user pause is unavailable because no paused-session store is configured.",
+					}
+					return
+				}
+
+				sessionID, err := o.pausedSessions.Pause(userID, messages, tc.ID, askArgs)
+				if err != nil {
+					eventCh <- Event{
+						Type:    "error",
+						Content: fmt.Sprintf("Failed to pause for user clarification: %v", err),
+					}
+					return
+				}
+
+				askArgs.SessionID = sessionID
 				eventCh <- Event{
 					Type:    "ask_user",
 					Content: askArgs,
 				}
-				// Append a placeholder tool result so the conversation is well-formed
-				// The actual response will be handled when the user responds (Milestone 6)
-				messages = append(messages, ChatMessage{
-					Role:       "tool",
-					Content:    `{"status": "waiting_for_user_response"}`,
-					ToolCallID: tc.ID,
-				})
-				return // Pause the loop — will be resumed in Milestone 6
+				return
 			}
 
 			var generatedCodeAttempt int
