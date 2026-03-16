@@ -81,6 +81,11 @@ func StartHTTPServer(port int, cfg *config.Config, wm *workflow.Manager, stm *st
 		r.Post("/dependencies/install", handler.RetriggerInstall)
 
 		// LLM orchestration
+		r.Post("/llm/threads", handler.CreateLLMThread)
+		r.Get("/llm/threads", handler.ListLLMThreads)
+		r.Get("/llm/threads/{thread_id}", handler.GetLLMThread)
+		r.Patch("/llm/threads/{thread_id}", handler.UpdateLLMThread)
+		r.Delete("/llm/threads/{thread_id}", handler.DeleteLLMThread)
 		r.Post("/llm/run", handler.RunLLM)
 		r.Post("/llm/respond", handler.RespondLLM)
 	})

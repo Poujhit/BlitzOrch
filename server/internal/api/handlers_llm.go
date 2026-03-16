@@ -7,9 +7,12 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"blitzorch/internal/llm"
 	"blitzorch/internal/logging"
+	"blitzorch/internal/models"
+	"blitzorch/internal/workflow"
 )
 
 type LLMRunMessage struct {
@@ -19,6 +22,7 @@ type LLMRunMessage struct {
 
 // LLMRunRequest is the request body for POST /llm/run
 type LLMRunRequest struct {
+	ThreadID string                 `json:"thread_id"`
 	Query    string                 `json:"query"`
 	Context  map[string]interface{} `json:"context,omitempty"`
 	Messages []LLMRunMessage        `json:"messages,omitempty"`
@@ -29,6 +33,14 @@ type LLMRespondRequest struct {
 	Answer    string `json:"answer"`
 }
 
+type llmThreadRunCollector struct {
+	manager  *workflow.Manager
+	threadID string
+	userID   string
+	content  string
+	events   []map[string]interface{}
+}
+
 // RunLLM handles POST /llm/run — SSE streaming endpoint for LLM orchestration.
 func (h *APIHandler) RunLLM(w http.ResponseWriter, r *http.Request) {
 	var req LLMRunRequest
@@ -37,40 +49,59 @@ func (h *APIHandler) RunLLM(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	userID, ok := llmUserIDFromRequest(r)
+	if !ok {
+		respondError(w, http.StatusUnauthorized, "Unable to get user from context")
+		return
+	}
+
+	threadID := strings.TrimSpace(req.ThreadID)
 	query := strings.TrimSpace(req.Query)
+	if threadID == "" {
+		respondError(w, http.StatusBadRequest, "thread_id is required")
+		return
+	}
 	if query == "" {
 		respondError(w, http.StatusBadRequest, "Query is required")
 		return
 	}
 
-	cfg := h.Config
-	if cfg == nil {
-		respondError(w, http.StatusInternalServerError, "LLM configuration not available")
-		return
-	}
-	if cfg.LLMApiKey == "" {
-		respondError(w, http.StatusServiceUnavailable, "LLM API key not configured. Set ORCHESTRATOR_LLM_API_KEY environment variable.")
-		return
-	}
-
-	provider, err := llm.NewProvider(cfg)
+	thread, err := h.WorkflowManager.GetLLMThread(r.Context(), threadID, userID)
 	if err != nil {
-		respondError(w, http.StatusInternalServerError, "Failed to initialize LLM provider: %v", err)
+		if strings.Contains(err.Error(), "not found") {
+			respondError(w, http.StatusNotFound, "%v", err)
+			return
+		}
+		respondError(w, http.StatusInternalServerError, "Failed to load thread: %v", err)
+		return
+	}
+	if !llmThreadIsActive(thread) {
+		respondError(w, http.StatusConflict, "Thread '%s' is archived and cannot accept new messages", threadID)
 		return
 	}
 
-	dispatcher := llm.NewDispatcher(
-		h.WorkflowManager,
-		h.StateManager,
-		h.ExecutionCoordinator,
-		h.ExecutionCoordinator.GetNATSClient(),
-	)
-	orchestrator := llm.NewOrchestrator(cfg, provider, dispatcher, h.LLMPausedSessions)
+	orchestrator, initErr := h.newLLMOrchestrator()
+	if initErr != nil {
+		respondError(w, initErr.status, initErr.message, initErr.args...)
+		return
+	}
 
-	userID := llmUserIDFromContext(r.Context())
-	h.streamLLMEvents(w, r, func(ctx context.Context, eventCh chan<- llm.Event) {
-		orchestrator.Run(ctx, query, buildLLMHistory(req.Messages), userID, eventCh)
-	})
+	if _, err := h.WorkflowManager.AppendLLMThreadMessage(r.Context(), threadID, userID, "user", query, nil); err != nil {
+		respondError(w, http.StatusInternalServerError, "Failed to persist user message: %v", err)
+		return
+	}
+
+	history := buildLLMHistoryFromThread(thread.Messages)
+	collector := newLLMThreadRunCollector(h.WorkflowManager, threadID, userID)
+
+	h.streamLLMEvents(
+		w,
+		r,
+		func(ctx context.Context, eventCh chan<- llm.Event) {
+			orchestrator.Run(ctx, query, history, userID, threadID, eventCh)
+		},
+		collector,
+	)
 }
 
 // RespondLLM handles POST /llm/respond — SSE streaming endpoint to resume a paused LLM orchestration session.
@@ -82,48 +113,70 @@ func (h *APIHandler) RespondLLM(w http.ResponseWriter, r *http.Request) {
 	}
 
 	sessionID := strings.TrimSpace(req.SessionID)
+	answer := strings.TrimSpace(req.Answer)
 	if sessionID == "" {
 		respondError(w, http.StatusBadRequest, "session_id is required")
 		return
 	}
-
-	cfg := h.Config
-	if cfg == nil {
-		respondError(w, http.StatusInternalServerError, "LLM configuration not available")
-		return
-	}
-	if cfg.LLMApiKey == "" {
-		respondError(w, http.StatusServiceUnavailable, "LLM API key not configured. Set ORCHESTRATOR_LLM_API_KEY environment variable.")
+	if answer == "" {
+		respondPausedSessionError(w, llm.ErrPausedSessionBlankAnswer)
 		return
 	}
 
-	provider, err := llm.NewProvider(cfg)
-	if err != nil {
-		respondError(w, http.StatusInternalServerError, "Failed to initialize LLM provider: %v", err)
+	orchestrator, llmErr := h.newLLMOrchestrator()
+	if llmErr != nil {
+		respondError(w, llmErr.status, llmErr.message, llmErr.args...)
 		return
 	}
 
-	dispatcher := llm.NewDispatcher(
-		h.WorkflowManager,
-		h.StateManager,
-		h.ExecutionCoordinator,
-		h.ExecutionCoordinator.GetNATSClient(),
-	)
-	orchestrator := llm.NewOrchestrator(cfg, provider, dispatcher, h.LLMPausedSessions)
+	userID, ok := llmUserIDFromRequest(r)
+	if !ok {
+		respondError(w, http.StatusUnauthorized, "Unable to get user from context")
+		return
+	}
 
-	userID := llmUserIDFromContext(r.Context())
-	session, err := h.LLMPausedSessions.ClaimResume(sessionID, userID, req.Answer)
+	session, err := h.LLMPausedSessions.ClaimResume(sessionID, userID, answer)
 	if err != nil {
 		respondPausedSessionError(w, err)
 		return
 	}
 
-	h.streamLLMEvents(w, r, func(ctx context.Context, eventCh chan<- llm.Event) {
-		orchestrator.Resume(ctx, session, req.Answer, userID, eventCh)
-	})
+	thread, err := h.WorkflowManager.GetLLMThread(r.Context(), session.ThreadID, userID)
+	if err != nil {
+		if strings.Contains(err.Error(), "not found") {
+			respondError(w, http.StatusNotFound, "%v", err)
+			return
+		}
+		respondError(w, http.StatusInternalServerError, "Failed to load thread: %v", err)
+		return
+	}
+	if !llmThreadIsActive(thread) {
+		respondError(w, http.StatusConflict, "Thread '%s' is archived and cannot accept new messages", session.ThreadID)
+		return
+	}
+
+	if _, err := h.WorkflowManager.AppendLLMThreadMessage(r.Context(), session.ThreadID, userID, "user", answer, nil); err != nil {
+		respondError(w, http.StatusInternalServerError, "Failed to persist user message: %v", err)
+		return
+	}
+
+	collector := newLLMThreadRunCollector(h.WorkflowManager, session.ThreadID, userID)
+	h.streamLLMEvents(
+		w,
+		r,
+		func(ctx context.Context, eventCh chan<- llm.Event) {
+			orchestrator.Resume(ctx, session, answer, userID, eventCh)
+		},
+		collector,
+	)
 }
 
-func (h *APIHandler) streamLLMEvents(w http.ResponseWriter, r *http.Request, runner func(ctx context.Context, eventCh chan<- llm.Event)) {
+func (h *APIHandler) streamLLMEvents(
+	w http.ResponseWriter,
+	r *http.Request,
+	runner func(ctx context.Context, eventCh chan<- llm.Event),
+	collector *llmThreadRunCollector,
+) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		respondError(w, http.StatusInternalServerError, "Streaming not supported")
@@ -147,43 +200,195 @@ func (h *APIHandler) streamLLMEvents(w http.ResponseWriter, r *http.Request, run
 	}()
 
 	for event := range eventCh {
-		data, err := json.Marshal(event)
-		if err != nil {
-			logging.LogError("Failed to marshal SSE event: %v", err)
-			continue
+		if collector != nil {
+			collector.Observe(event)
 		}
-
-		if _, writeErr := fmt.Fprintf(w, "data: %s\n\n", data); writeErr != nil {
-			logging.LogError("SSE write error (client disconnected?): %v", writeErr)
+		if err := writeLLMEvent(w, flusher, event); err != nil {
+			logging.LogError("SSE write error (client disconnected?): %v", err)
 			cancel()
 			return
 		}
-		flusher.Flush()
 	}
 
-	fmt.Fprintf(w, "data: {\"type\": \"done\"}\n\n")
-	flusher.Flush()
+	if collector != nil {
+		persistCtx, persistCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		err := collector.Persist(persistCtx)
+		persistCancel()
+		if err != nil {
+			logging.LogError("Failed to persist thread assistant message: %v", err)
+			_ = writeLLMEvent(w, flusher, llm.Event{
+				Type:    "error",
+				Content: fmt.Sprintf("Failed to persist thread history: %v", err),
+			})
+		}
+	}
+
+	_ = writeRawSSE(w, flusher, `{"type":"done"}`)
 }
 
-func buildLLMHistory(messages []LLMRunMessage) []llm.ChatMessage {
+type llmOrchestratorInitError struct {
+	status  int
+	message string
+	args    []interface{}
+}
+
+func (h *APIHandler) newLLMOrchestrator() (*llm.Orchestrator, *llmOrchestratorInitError) {
+	cfg := h.Config
+	if cfg == nil {
+		return nil, &llmOrchestratorInitError{
+			status:  http.StatusInternalServerError,
+			message: "LLM configuration not available",
+		}
+	}
+	if cfg.LLMApiKey == "" {
+		return nil, &llmOrchestratorInitError{
+			status:  http.StatusServiceUnavailable,
+			message: "LLM API key not configured. Set ORCHESTRATOR_LLM_API_KEY environment variable.",
+		}
+	}
+
+	provider, err := llm.NewProvider(cfg)
+	if err != nil {
+		return nil, &llmOrchestratorInitError{
+			status:  http.StatusInternalServerError,
+			message: "Failed to initialize LLM provider: %v",
+			args:    []interface{}{err},
+		}
+	}
+
+	dispatcher := llm.NewDispatcher(
+		h.WorkflowManager,
+		h.StateManager,
+		h.ExecutionCoordinator,
+		h.ExecutionCoordinator.GetNATSClient(),
+	)
+
+	return llm.NewOrchestrator(cfg, provider, dispatcher, h.LLMPausedSessions), nil
+}
+
+func buildLLMHistoryFromThread(messages []models.LLMThreadMessage) []llm.ChatMessage {
 	history := make([]llm.ChatMessage, 0, len(messages))
 	for _, msg := range messages {
-		role := strings.TrimSpace(msg.Role)
 		content := strings.TrimSpace(msg.Content)
 		if content == "" {
 			continue
 		}
-		if role != "user" && role != "assistant" {
+		if msg.Role != "user" && msg.Role != "assistant" {
 			continue
 		}
 
 		history = append(history, llm.ChatMessage{
-			Role:    role,
+			Role:    msg.Role,
 			Content: content,
 		})
 	}
 
 	return history
+}
+
+func newLLMThreadRunCollector(manager *workflow.Manager, threadID, userID string) *llmThreadRunCollector {
+	return &llmThreadRunCollector{
+		manager:  manager,
+		threadID: threadID,
+		userID:   userID,
+	}
+}
+
+func (c *llmThreadRunCollector) Observe(event llm.Event) {
+	switch event.Type {
+	case "answer_delta":
+		c.content += normalizeAssistantContent(event.Content)
+	case "final_answer":
+		c.content = normalizeAssistantContent(event.Content)
+	case "error":
+		errText := strings.TrimSpace(normalizeAssistantContent(event.Content))
+		if errText == "" {
+			return
+		}
+		if c.content != "" {
+			c.content += "\n\n"
+		}
+		c.content += "⚠ " + errText
+	case "tool_call", "tool_result", "code_gen_start", "code_gen_result", "code_gen_retry", "ask_user":
+		c.events = append(c.events, map[string]interface{}{
+			"type":    event.Type,
+			"content": normalizeJSONValue(event.Content),
+		})
+	}
+}
+
+func (c *llmThreadRunCollector) Persist(ctx context.Context) error {
+	if c == nil {
+		return nil
+	}
+
+	content := strings.TrimSpace(c.content)
+	if content == "" && len(c.events) == 0 {
+		return nil
+	}
+
+	var metadata models.RawJSON
+	if len(c.events) > 0 {
+		payload, err := json.Marshal(map[string]interface{}{
+			"events": c.events,
+		})
+		if err != nil {
+			return fmt.Errorf("failed to encode assistant metadata: %w", err)
+		}
+		metadata = models.RawJSON(payload)
+	}
+
+	if _, err := c.manager.AppendLLMThreadMessage(ctx, c.threadID, c.userID, "assistant", content, metadata); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func writeLLMEvent(w http.ResponseWriter, flusher http.Flusher, event llm.Event) error {
+	data, err := json.Marshal(event)
+	if err != nil {
+		return fmt.Errorf("failed to marshal SSE event: %w", err)
+	}
+
+	return writeRawSSE(w, flusher, string(data))
+}
+
+func writeRawSSE(w http.ResponseWriter, flusher http.Flusher, payload string) error {
+	if _, err := fmt.Fprintf(w, "data: %s\n\n", payload); err != nil {
+		return err
+	}
+	flusher.Flush()
+	return nil
+}
+
+func normalizeAssistantContent(content interface{}) string {
+	switch typed := content.(type) {
+	case string:
+		return typed
+	default:
+		return fmt.Sprintf("%v", typed)
+	}
+}
+
+func normalizeJSONValue(value interface{}) interface{} {
+	if value == nil {
+		return nil
+	}
+
+	payload, err := json.Marshal(value)
+	if err != nil {
+		return map[string]interface{}{
+			"value": fmt.Sprintf("%v", value),
+		}
+	}
+
+	var normalized interface{}
+	if err := json.Unmarshal(payload, &normalized); err != nil {
+		return string(payload)
+	}
+
+	return normalized
 }
 
 func llmUserIDFromContext(ctx context.Context) string {

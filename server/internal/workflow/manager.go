@@ -31,10 +31,12 @@ func NewManager(db *gorm.DB) (*Manager, error) {
 		&models.Execution{},
 		&models.UserDB{},
 		&models.DependencyDB{},
+		&models.LLMThread{},
+		&models.LLMThreadMessage{},
 	); err != nil {
 		return nil, fmt.Errorf("failed to auto-migrate tables: %w", err)
 	}
-	logging.LogInfo("Database tables (workflows, nodes, executions, users, dependencies) initialized.")
+	logging.LogInfo("Database tables (workflows, nodes, executions, users, dependencies, llm threads) initialized.")
 
 	return m, nil
 }

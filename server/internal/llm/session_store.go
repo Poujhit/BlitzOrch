@@ -28,6 +28,7 @@ const (
 type PausedSession struct {
 	ID                string              `json:"id"`
 	UserID            string              `json:"user_id"`
+	ThreadID          string              `json:"thread_id"`
 	Messages          []ChatMessage       `json:"messages"`
 	PendingToolCallID string              `json:"pending_tool_call_id"`
 	AskUser           AskUserPayload      `json:"ask_user"`
@@ -63,7 +64,7 @@ func NewPausedSessionStore(ttl time.Duration) *PausedSessionStore {
 
 // Pause stores a waiting clarification session and returns only its ID.
 // The paused state remains owned by the store until ClaimResume transfers it out.
-func (s *PausedSessionStore) Pause(userID string, messages []ChatMessage, pendingToolCallID string, askUser AskUserPayload) (string, error) {
+func (s *PausedSessionStore) Pause(userID string, threadID string, messages []ChatMessage, pendingToolCallID string, askUser AskUserPayload) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -78,6 +79,7 @@ func (s *PausedSessionStore) Pause(userID string, messages []ChatMessage, pendin
 	session := &PausedSession{
 		ID:                sessionID,
 		UserID:            userID,
+		ThreadID:          threadID,
 		Messages:          cloneChatMessages(messages),
 		PendingToolCallID: pendingToolCallID,
 		AskUser:           askUser,

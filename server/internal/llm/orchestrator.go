@@ -47,13 +47,13 @@ func NewOrchestrator(cfg *config.Config, provider Provider, dispatcher *Dispatch
 // Run executes the ReAct loop for the given user query.
 // Events are emitted to eventCh for SSE streaming.
 // The channel is NOT closed by Run — the caller is responsible for closing it.
-func (o *Orchestrator) Run(ctx context.Context, query string, history []ChatMessage, userID string, eventCh chan<- Event) {
+func (o *Orchestrator) Run(ctx context.Context, query string, history []ChatMessage, userID string, threadID string, eventCh chan<- Event) {
 	// Build initial messages
 	messages := make([]ChatMessage, 0, len(history)+2)
 	messages = append(messages, ChatMessage{Role: "system", Content: SystemPrompt})
 	messages = append(messages, history...)
 	messages = append(messages, ChatMessage{Role: "user", Content: query})
-	o.runLoop(ctx, messages, userID, eventCh)
+	o.runLoop(ctx, messages, userID, threadID, eventCh)
 }
 
 func (o *Orchestrator) Resume(ctx context.Context, session *PausedSession, answer string, userID string, eventCh chan<- Event) {
@@ -83,10 +83,10 @@ func (o *Orchestrator) Resume(ctx context.Context, session *PausedSession, answe
 		Content: answer,
 	})
 
-	o.runLoop(ctx, messages, userID, eventCh)
+	o.runLoop(ctx, messages, userID, session.ThreadID, eventCh)
 }
 
-func (o *Orchestrator) runLoop(ctx context.Context, messages []ChatMessage, userID string, eventCh chan<- Event) {
+func (o *Orchestrator) runLoop(ctx context.Context, messages []ChatMessage, userID string, threadID string, eventCh chan<- Event) {
 	codeGenState := generatedCodeRetryState{}
 
 	for i := 0; i < o.maxIters; i++ {
@@ -230,7 +230,7 @@ func (o *Orchestrator) runLoop(ctx context.Context, messages []ChatMessage, user
 					return
 				}
 
-				sessionID, err := o.pausedSessions.Pause(userID, messages, tc.ID, askArgs)
+				sessionID, err := o.pausedSessions.Pause(userID, threadID, messages, tc.ID, askArgs)
 				if err != nil {
 					eventCh <- Event{
 						Type:    "error",
