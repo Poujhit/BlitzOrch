@@ -26,6 +26,9 @@ export interface AskUserPayload {
   session_id?: string;
 }
 
+export type LLMThreadMode = 'orchestrator' | 'composer';
+export type LLMThreadStatus = 'active' | 'archived';
+
 export interface ThinkingEvent extends LLMEvent {
   type: 'thinking';
   content: string;
@@ -138,4 +141,31 @@ export interface ChatMessage {
   timestamp: Date;
   events?: LLMEvent[];  // Raw events for assistant messages (tool calls, etc.)
   isStreaming?: boolean;
+}
+
+export interface PersistedThreadMessageMetadata {
+  events?: LLMEvent[];
+}
+
+export interface LLMThreadMessage {
+  id: string;
+  thread_id: string;
+  role: ChatMessageRole;
+  content: string;
+  metadata?: PersistedThreadMessageMetadata | null;
+  created_at: string;
+}
+
+export interface LLMThread {
+  id: string;
+  user_id: string;
+  mode: LLMThreadMode;
+  title: string;
+  status: LLMThreadStatus;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface LLMThreadDetail extends LLMThread {
+  messages: LLMThreadMessage[];
 }

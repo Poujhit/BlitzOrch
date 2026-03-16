@@ -1,7 +1,7 @@
 import axios from 'axios';
 import type { AxiosInstance, AxiosResponse } from 'axios';
 import Cookies from 'js-cookie';
-import type { ReplayChatMessage } from '@/types/llm';
+import type { LLMThread, LLMThreadDetail, LLMThreadMode } from '@/types/llm';
 import type {
   AuthResponse,
   LoginRequest,
@@ -306,6 +306,53 @@ class ApiClient {
     return response.data;
   }
 
+  async createLLMThread(data: {
+    title: string;
+    mode: LLMThreadMode;
+  }): Promise<LLMThread> {
+    const response: AxiosResponse<LLMThread> = await this.api.post(
+      '/llm/threads',
+      data
+    );
+    return response.data;
+  }
+
+  async listLLMThreads(): Promise<LLMThread[]> {
+    const response: AxiosResponse<LLMThread[]> = await this.api.get(
+      '/llm/threads'
+    );
+    return response.data;
+  }
+
+  async getLLMThread(threadId: string): Promise<LLMThreadDetail> {
+    const response: AxiosResponse<LLMThreadDetail> = await this.api.get(
+      `/llm/threads/${threadId}`
+    );
+    return response.data;
+  }
+
+  async updateLLMThread(
+    threadId: string,
+    data: {
+      title?: string;
+      status?: 'active' | 'archived';
+    }
+  ): Promise<LLMThreadDetail> {
+    const response: AxiosResponse<LLMThreadDetail> = await this.api.patch(
+      `/llm/threads/${threadId}`,
+      data
+    );
+    return response.data;
+  }
+
+  async deleteLLMThread(
+    threadId: string
+  ): Promise<{ success: boolean; message: string }> {
+    const response: AxiosResponse<{ success: boolean; message: string }> =
+      await this.api.delete(`/llm/threads/${threadId}`);
+    return response.data;
+  }
+
   private streamLLMRequest(
     endpoint: string,
     body: Record<string, unknown>,
@@ -380,15 +427,15 @@ class ApiClient {
 
   // LLM Orchestration — POST-based SSE streaming
   runLLMQuery(
+    threadId: string,
     query: string,
-    messages: ReplayChatMessage[],
     onEvent: (event: { type: string; content: unknown }) => void,
     onError?: (error: Error) => void,
     onDone?: () => void
   ): AbortController {
     return this.streamLLMRequest(
       '/llm/run',
-      { query, messages },
+      { thread_id: threadId, query },
       onEvent,
       onError,
       onDone

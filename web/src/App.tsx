@@ -49,6 +49,7 @@ function App() {
                 <Route index element={<Navigate to="/dashboard" replace />} />
                 <Route path="dashboard" element={<DashboardPage />} />
                 <Route path="chat" element={<ChatPage />} />
+                <Route path="chat/:threadId" element={<ChatPage />} />
                 <Route path="workflows" element={<WorkflowsPage />} />
                 <Route path="workflows/:workflowId/runs" element={<WorkflowRunsPage />} />
                 <Route path="nodes" element={<NodesPage />} />

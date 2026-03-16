@@ -25,6 +25,7 @@ export function Layout() {
   const { user, logout } = useAuth();
   const location = useLocation();
   const [sidebarOpen, setSidebarOpen] = React.useState(false);
+  const isChatRoute = location.pathname.startsWith('/chat');
 
   return (
     <div className="h-screen flex overflow-hidden bg-background">
@@ -149,8 +150,10 @@ export function Layout() {
 
         {/* Page content */}
         <main className="flex-1 relative overflow-y-auto focus:outline-none bg-background">
-          <div className="py-6">
-            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className={cn(isChatRoute ? "h-full p-3 lg:p-4" : "py-6")}>
+            <div className={cn(
+              isChatRoute ? "h-full" : "max-w-7xl mx-auto px-4 sm:px-6 lg:px-8"
+            )}>
               <Outlet />
             </div>
           </div>
