@@ -8,29 +8,25 @@ import {
   Loader2,
   ChevronDown,
   ChevronRight,
-  Sparkles,
   Copy,
   Edit2,
   Check,
   Plus,
-  Archive,
-  RotateCcw,
-  Trash2,
-  MessageSquare,
 } from 'lucide-react';
 
 import apiClient from '@/lib/api';
 import type {
   AskUserPayload,
   LLMEvent,
-  LLMThread,
   LLMThreadMessage,
-  LLMThreadMode,
   ToolResultMetadata,
 } from '@/types/llm';
 import { AskUserCard } from '@/components/chat/AskUserCard';
 import { ToolCallCard } from '@/components/chat/ToolCallCard';
 import { StepIndicator, type StepIndicatorItem } from '@/components/chat/StepIndicator';
+import { ConversationPane } from '@/components/chat-workspace/ConversationPane';
+import { ContextPane } from '@/components/chat-workspace/ContextPane';
+
 
 interface ChatMsg {
   id: string;
@@ -126,14 +122,11 @@ export default function ChatPage() {
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [askUserStates, setAskUserStates] = useState<Record<string, AskUserSessionState>>({});
-  const [isCreateOpen, setIsCreateOpen] = useState(false);
-  const [newThreadTitle, setNewThreadTitle] = useState('');
-  const [newThreadMode, setNewThreadMode] = useState<LLMThreadMode>('orchestrator');
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const abortRef = useRef<AbortController | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
-  const { data: threads = [], isLoading: threadsLoading } = useQuery(
+  const { data: threads = [] } = useQuery(
     ['llmThreads'],
     () => apiClient.listLLMThreads()
   );
@@ -152,8 +145,6 @@ export default function ChatPage() {
   );
 
   const selectedThread = threadDetail ?? threads.find((thread) => thread.id === threadId) ?? null;
-  const activeThreads = threads.filter((thread) => thread.status === 'active');
-  const archivedThreads = threads.filter((thread) => thread.status === 'archived');
 
   useEffect(() => {
     if (threadDetail) {
@@ -200,22 +191,6 @@ export default function ChatPage() {
       }
     },
     [queryClient, threadId]
-  );
-
-  const createThreadMutation = useMutation(
-    (payload: { title: string; mode: LLMThreadMode }) => apiClient.createLLMThread(payload),
-    {
-      onSuccess: async (thread) => {
-        await queryClient.invalidateQueries(['llmThreads']);
-        setIsCreateOpen(false);
-        setNewThreadTitle('');
-        setNewThreadMode('orchestrator');
-        navigate(`/chat/${thread.id}`);
-      },
-      onError: (error) => {
-        toast.error(getApiErrorMessage(error, 'Failed to create thread'));
-      },
-    }
   );
 
   const updateThreadMutation = useMutation(
@@ -389,20 +364,6 @@ export default function ChatPage() {
     [selectedThread, startAssistantStream, threadId]
   );
 
-  const handleCreateThread = (e: React.FormEvent) => {
-    e.preventDefault();
-    const title = newThreadTitle.trim();
-    if (!title) {
-      toast.error('Thread title is required');
-      return;
-    }
-
-    createThreadMutation.mutate({
-      title,
-      mode: newThreadMode,
-    });
-  };
-
   const handleRenameThread = () => {
     if (!selectedThread) {
       return;
@@ -468,134 +429,17 @@ export default function ChatPage() {
   const canChat = Boolean(threadId && selectedThread && selectedThread.status === 'active');
 
   return (
-    <>
-      <div className="grid h-full min-h-0 gap-3 lg:grid-cols-[280px_minmax(0,1fr)] xl:grid-cols-[300px_minmax(0,1fr)]">
-        <aside className="flex min-h-0 flex-col overflow-hidden rounded-[1.5rem] border border-border/40 bg-card/70 shadow-[0_24px_60px_-38px_rgba(0,0,0,0.65)]">
-          <div className="border-b border-border/30 px-4 py-4">
-            <div className="flex items-center justify-between gap-3">
-              <div className="min-w-0">
-                <div className="text-[11px] font-semibold uppercase tracking-[0.22em] text-muted-foreground">Threads</div>
-                <div className="mt-1 flex items-center gap-2">
-                  <div className="text-base font-semibold text-foreground">AI Workspace</div>
-                  <span className="rounded-full bg-muted/60 px-2 py-0.5 text-[11px] text-muted-foreground">
-                    {activeThreads.length} active
-                  </span>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsCreateOpen(true)}
-                className="inline-flex items-center gap-2 rounded-xl bg-primary px-3 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
-              >
-                <Plus className="h-4 w-4" />
-                New
-              </button>
-            </div>
-          </div>
-
-          <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto px-2 py-3">
-            {threadsLoading ? (
-              <div className="flex items-center justify-center py-12 text-sm text-muted-foreground">
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                Loading threads...
-              </div>
-            ) : (
-              <div className="space-y-4">
-                <ThreadListSection
-                  label="Active"
-                  threads={activeThreads}
-                  selectedThreadId={threadId}
-                  onSelect={(id) => navigate(`/chat/${id}`)}
-                />
-                <ThreadListSection
-                  label="Archived"
-                  threads={archivedThreads}
-                  selectedThreadId={threadId}
-                  emptyLabel="No archived threads"
-                  onSelect={(id) => navigate(`/chat/${id}`)}
-                />
-              </div>
-            )}
-          </div>
-        </aside>
-
-        <div className="flex min-h-0 flex-col overflow-hidden rounded-[1.5rem] border border-border/40 bg-background/80 shadow-[0_24px_60px_-38px_rgba(0,0,0,0.65)]">
-          <div className="border-b border-border/30 px-4 py-3 lg:px-5">
-            {selectedThread ? (
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h1 className="truncate text-xl font-bold tracking-tight text-foreground lg:text-2xl">{selectedThread.title}</h1>
-                    <span className="rounded-full border border-border/50 bg-muted/50 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-                      {selectedThread.mode}
-                    </span>
-                    <span className="rounded-full border border-border/50 bg-muted/30 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-                      {selectedThread.status}
-                    </span>
-                  </div>
-                  <p className="mt-1 text-sm text-muted-foreground">
-                    {selectedThread.mode === 'orchestrator'
-                      ? 'Workflow-aware orchestration thread'
-                      : 'Composer thread scaffold'}
-                  </p>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={handleRenameThread}
-                    className="inline-flex items-center gap-2 rounded-xl border border-border/50 px-3 py-2 text-sm text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
-                  >
-                    <Edit2 className="h-4 w-4" />
-                    Rename
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleArchiveToggle}
-                    className="inline-flex items-center gap-2 rounded-xl border border-border/50 px-3 py-2 text-sm text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
-                  >
-                    {selectedThread.status === 'active' ? (
-                      <>
-                        <Archive className="h-4 w-4" />
-                        Archive
-                      </>
-                    ) : (
-                      <>
-                        <RotateCcw className="h-4 w-4" />
-                        Restore
-                      </>
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleDeleteThread}
-                    className="inline-flex items-center gap-2 rounded-xl border border-destructive/30 px-3 py-2 text-sm text-destructive transition-colors hover:bg-destructive/10"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                    Delete
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <div className="flex items-center gap-3">
-                <div className="rounded-xl border border-primary/20 bg-primary/10 p-2">
-                  <Sparkles className="h-5 w-5 text-primary" />
-                </div>
-                <div>
-                  <h1 className="text-xl font-bold tracking-tight text-foreground lg:text-2xl">AI Chat</h1>
-                  <p className="text-sm text-muted-foreground">Create or select a thread to start a persistent conversation.</p>
-                </div>
-              </div>
-            )}
-          </div>
-
-          <div className="flex min-h-0 flex-1 flex-col">
+    <div className="flex w-full h-full overflow-hidden bg-background">
+      {/* Center Chat Pane */}
+      <div className="flex-1 flex flex-col min-w-0 h-full relative z-0">
+        <ConversationPane>
+            <div className="flex min-h-0 flex-1 flex-col relative z-0">
             {!threadId ? (
               <ChatEmptyState
                 title="Pick a thread to continue"
                 description="Your conversations now live on the server. Choose an existing thread or create a new orchestrator/composer thread to begin."
                 actionLabel="Create thread"
-                onAction={() => setIsCreateOpen(true)}
+                onAction={() => window.dispatchEvent(new Event('openCreateThread'))}
               />
             ) : threadLoading && !threadDetail ? (
               <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">
@@ -609,6 +453,13 @@ export default function ChatPage() {
               />
             ) : (
               <>
+                <div className="border-b border-border/30 px-4 py-3 lg:px-5 flex items-center gap-3 bg-background/50 backdrop-blur-md sticky top-0 z-10">
+                  <h1 className="truncate text-xl font-bold tracking-tight text-foreground lg:text-2xl">{selectedThread?.title || threadDetail?.title}</h1>
+                  <span className="rounded-full border border-border/50 bg-muted/50 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground hidden sm:inline-block">
+                    {selectedThread?.mode || threadDetail?.mode}
+                  </span>
+                </div>
+
                 <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto px-3 sm:px-4 lg:px-5">
                   <div className="flex min-h-full w-full flex-col">
                     {messages.length === 0 ? (
@@ -618,7 +469,7 @@ export default function ChatPage() {
                         </div>
                         <h2 className="mb-2 text-2xl font-semibold text-foreground">What would you like to do?</h2>
                         <p className="max-w-xl text-sm leading-relaxed text-muted-foreground">
-                          This {threadDetail.mode} thread will persist its messages, tool steps, and assistant responses across refreshes.
+                          This {selectedThread?.mode || threadDetail?.mode} thread will persist its messages, tool steps, and assistant responses across refreshes.
                         </p>
                         <div className="mt-5 grid w-full max-w-2xl gap-2 sm:grid-cols-3">
                           {[
@@ -659,8 +510,8 @@ export default function ChatPage() {
                   </div>
                 </div>
 
-                <div className="border-t border-border/30 px-3 pb-3 pt-3 sm:px-4 lg:px-5">
-                  {threadDetail.status === 'archived' && (
+                <div className="border-t border-border/30 px-3 pb-3 pt-3 sm:px-4 lg:px-5 bg-background/80 backdrop-blur-md">
+                  {threadDetail?.status === 'archived' && (
                     <div className="mb-3 w-full rounded-2xl border border-amber-500/25 bg-amber-500/10 px-4 py-3 text-sm text-amber-100">
                       This thread is archived. Restore it to send new messages.
                     </div>
@@ -694,171 +545,20 @@ export default function ChatPage() {
                 </div>
               </>
             )}
-          </div>
-        </div>
-      </div>
-
-      {isCreateOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4">
-          <div className="w-full max-w-lg rounded-[1.5rem] border border-border/40 bg-background p-6 shadow-2xl">
-            <div className="mb-5">
-              <div className="text-xs font-semibold uppercase tracking-[0.2em] text-muted-foreground">New thread</div>
-              <h2 className="mt-2 text-2xl font-semibold text-foreground">Create a persistent chat thread</h2>
-              <p className="mt-1 text-sm text-muted-foreground">
-                Choose a title and fixed mode. Composer behavior is not custom yet; this sets the saved mode scaffold only.
-              </p>
             </div>
-
-            <form onSubmit={handleCreateThread} className="space-y-5">
-              <div className="space-y-2">
-                <label className="text-sm font-medium text-foreground" htmlFor="thread-title">
-                  Title
-                </label>
-                <input
-                  id="thread-title"
-                  value={newThreadTitle}
-                  onChange={(e) => setNewThreadTitle(e.target.value)}
-                  placeholder="Quarterly planning thread"
-                  className="w-full rounded-2xl border border-border/50 bg-card/70 px-4 py-3 text-sm text-foreground outline-none transition-colors focus:border-primary/40"
-                  autoFocus
-                />
-              </div>
-
-              <div className="space-y-2">
-                <div className="text-sm font-medium text-foreground">Mode</div>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <ModeOptionCard
-                    mode="orchestrator"
-                    selected={newThreadMode === 'orchestrator'}
-                    title="Orchestrator"
-                    description="Use the current workflow-aware orchestration path."
-                    onSelect={setNewThreadMode}
-                  />
-                  <ModeOptionCard
-                    mode="composer"
-                    selected={newThreadMode === 'composer'}
-                    title="Composer"
-                    description="Persist composer mode now; behavior stays the same for this feature."
-                    onSelect={setNewThreadMode}
-                  />
-                </div>
-              </div>
-
-              <div className="flex justify-end gap-3">
-                <button
-                  type="button"
-                  onClick={() => setIsCreateOpen(false)}
-                  className="rounded-2xl border border-border/50 px-4 py-2 text-sm text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={createThreadMutation.isLoading}
-                  className="inline-flex items-center gap-2 rounded-2xl bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-60"
-                >
-                  {createThreadMutation.isLoading && <Loader2 className="h-4 w-4 animate-spin" />}
-                  Create thread
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-    </>
-  );
-}
-
-function ThreadListSection({
-  label,
-  threads,
-  selectedThreadId,
-  onSelect,
-  emptyLabel = 'No threads yet',
-}: {
-  label: string;
-  threads: LLMThread[];
-  selectedThreadId?: string;
-  onSelect: (threadId: string) => void;
-  emptyLabel?: string;
-}) {
-  return (
-    <section className="space-y-2">
-      <div className="px-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-        {label}
+          </ConversationPane>
       </div>
-      {threads.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-border/40 px-3 py-3 text-sm text-muted-foreground">
-          {emptyLabel}
-        </div>
-      ) : (
-        <div className="space-y-1.5">
-          {threads.map((thread) => {
-            const isSelected = thread.id === selectedThreadId;
-            return (
-              <button
-                key={thread.id}
-                type="button"
-                onClick={() => onSelect(thread.id)}
-                className={`block w-full rounded-xl border px-3 py-2.5 text-left transition-all ${
-                  isSelected
-                    ? 'border-primary/40 bg-primary/10 shadow-[0_16px_30px_-28px_rgba(34,211,238,0.75)]'
-                    : 'border-border/40 bg-card/40 hover:border-primary/25 hover:bg-card/70'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-3">
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-sm font-medium text-foreground">{thread.title}</div>
-                    <div className="mt-1 flex items-center gap-2 text-[11px] text-muted-foreground">
-                      <span className="inline-flex items-center gap-1 rounded-full bg-black/10 px-2 py-0.5 uppercase tracking-[0.16em]">
-                        <MessageSquare className="h-3 w-3" />
-                        {thread.mode}
-                      </span>
-                      <span>{formatThreadTimestamp(thread.updated_at)}</span>
-                    </div>
-                  </div>
-                  <div
-                    className={`h-2.5 w-2.5 shrink-0 rounded-full ${
-                      thread.status === 'active' ? 'bg-emerald-400/80' : 'bg-muted-foreground/50'
-                    }`}
-                  >
-                  </div>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      )}
-    </section>
-  );
-}
 
-function ModeOptionCard({
-  mode,
-  selected,
-  title,
-  description,
-  onSelect,
-}: {
-  mode: LLMThreadMode;
-  selected: boolean;
-  title: string;
-  description: string;
-  onSelect: (mode: LLMThreadMode) => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={() => onSelect(mode)}
-      className={`rounded-2xl border px-4 py-4 text-left transition-colors ${
-        selected
-          ? 'border-primary/40 bg-primary/10'
-          : 'border-border/50 bg-card/60 hover:border-primary/25 hover:bg-card'
-      }`}
-    >
-      <div className="text-sm font-semibold text-foreground">{title}</div>
-      <div className="mt-1 text-sm leading-relaxed text-muted-foreground">{description}</div>
-    </button>
+      {/* Right Context Pane */}
+      <div className="hidden lg:flex w-80 shrink-0 flex-col h-full border-l border-border/30 bg-card/10">
+        <ContextPane
+          selectedThread={selectedThread}
+          onRenameThread={handleRenameThread}
+          onArchiveToggle={handleArchiveToggle}
+          onDeleteThread={handleDeleteThread}
+        />
+      </div>
+    </div>
   );
 }
 
@@ -892,15 +592,6 @@ function ChatEmptyState({
       )}
     </div>
   );
-}
-
-function formatThreadTimestamp(value: string) {
-  return new Date(value).toLocaleString([], {
-    month: 'short',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-  });
 }
 
 function renderInlineMarkdown(text: string) {
