@@ -1,5 +1,6 @@
-import { FaRocket } from 'react-icons/fa';
+import { FaBook, FaRocket } from 'react-icons/fa';
 import { motion } from 'framer-motion';
+import { Link } from 'react-router-dom';
 
 export const Hero = () => {
   return (
@@ -24,16 +25,19 @@ export const Hero = () => {
           </span>
         </div>
 
-        <h1 style={{ fontSize: 'clamp(4rem, 8vw, 6rem)', lineHeight: '1.1', marginBottom: '2rem', maxWidth: '800px' }}>
-          THE ULTRA-FAST LLM <span style={{ backgroundColor: 'var(--color-primary)', padding: '0 0.5rem', display: 'inline-block', transform: 'skewX(-10deg)' }}>ORCHESTRATOR</span>
+        <h1 style={{ fontSize: 'clamp(3rem, 7vw, 5.5rem)', lineHeight: '1.1', marginBottom: '2rem', maxWidth: '1000px' }}>
+          WORKFLOW <span style={{ backgroundColor: 'var(--color-primary)', padding: '0 0.5rem', display: 'inline-block', transform: 'skewX(-10deg)' }}>ORCHESTRATION</span> PLATFORM
         </h1>
 
-        <p style={{ fontSize: '1.5rem', maxWidth: '600px', marginBottom: '3rem', fontWeight: '500' }}>
-          Build, deploy, and scale complex AI workflows with raw power and zero compromise. Stop fighting your infrastructure.
+        <p style={{ fontSize: '1.5rem', maxWidth: '700px', marginBottom: '3rem', fontWeight: '500' }}>
+          Build, deploy, and scale complex agentic execution pipelines for Python and APIs with raw power and zero compromise. Stop fighting your infrastructure.
         </p>
 
         <div style={{ display: 'flex', gap: '2rem', flexWrap: 'wrap', justifyContent: 'center' }}>
-          <a href="#features" className="brutal-btn interactive">
+          <Link to="/docs" className="brutal-btn interactive">
+            <FaBook style={{ marginRight: '0.75rem' }} /> Read Docs
+          </Link>
+          <a href="#features" className="brutal-btn interactive secondary">
             <FaRocket style={{ marginRight: '0.75rem' }} /> Explore Features
           </a>
         </div>

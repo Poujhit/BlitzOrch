@@ -1,15 +1,15 @@
 import { motion } from 'framer-motion';
 
 const integrations = [
-  "Local LLMs (Ollama)",
-  "OpenAI GPT-4",
-  "Anthropic Claude",
-  "Google Gemini",
-  "Kubernetes",
-  "Docker",
+  "Python",
+  "Go",
+  "React",
   "NATS JetStream",
+  "Docker",
+  "HTTP APIs",
+  "TypeScript",
   "PostgreSQL",
-  "Redis"
+  "SSE Streaming"
 ];
 
 export const Integrations = () => {

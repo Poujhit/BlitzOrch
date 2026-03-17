@@ -2,27 +2,27 @@ import { FaServer, FaProjectDiagram, FaPlug, FaTachometerAlt } from 'react-icons
 
 const featuresData = [
   {
-    icon: <FaServer size={40} />,
-    title: 'Distributed Execution',
-    description: 'Crush massive workloads instantly. Out-of-the-box support for Kubernetes and local workers.',
+    icon: <FaProjectDiagram size={40} />,
+    title: 'Visual Workflow Canvas',
+    description: 'Design and execute complex pipelines visually. DAG-based execution with zero friction.',
     color: 'var(--color-primary)'
   },
   {
-    icon: <FaProjectDiagram size={40} />,
-    title: 'DAG Workflows',
-    description: 'Visual workflow builder for infinite complex agent interactions. If you can draw it, you can run it.',
+    icon: <FaPlug size={40} />,
+    title: 'Built-in Node Types',
+    description: 'Native support for Python scripts, HTTP requests, Transforms, Conditions, and Delays out of the box.',
     color: 'var(--color-secondary)'
   },
   {
-    icon: <FaPlug size={40} />,
-    title: 'Pluggable Everything',
-    description: 'BYO APIs. Native integration with local LLMs, OpenAI, Anthropic, and custom toolsets.',
+    icon: <FaTachometerAlt size={40} />,
+    title: 'Real-Time SSE Streaming',
+    description: 'Watch your workflows execute live. Built-in streaming for run tracking and state inspection.',
     color: 'var(--color-accent)'
   },
   {
-    icon: <FaTachometerAlt size={40} />,
-    title: 'Insane Speed',
-    description: 'Built on Go and NATS. Benchmark-destroying orchestration speed with zero latency bloat.',
+    icon: <FaServer size={40} />,
+    title: 'Worker Dependency Sync',
+    description: 'Automated dependency management across your distributed nodes. No more missed requirements.',
     color: 'var(--color-warning)'
   }
 ];

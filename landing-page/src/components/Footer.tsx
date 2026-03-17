@@ -1,3 +1,5 @@
+import { Link } from 'react-router-dom';
+
 export const Footer = () => {
   return (
     <footer style={{
@@ -15,23 +17,19 @@ export const Footer = () => {
               BLITZ<span style={{ color: 'var(--color-primary)' }}>ORCH</span>
             </div>
             <p style={{ fontSize: '1.1rem', maxWidth: '400px', opacity: 0.8 }}>
-              The ultra-fast, completely pluggable LLM orchestration engine built for serious production workloads.
+              The ultra-fast, completely pluggable workflow orchestration platform built for serious production workloads.
             </p>
           </div>
 
           <div style={{ display: 'flex', gap: '4rem', flexWrap: 'wrap' }}>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
               <h4 style={{ color: 'var(--color-warning)', marginBottom: '0.5rem' }}>Resources</h4>
-              <a href="#docs" style={{ color: 'var(--color-light)', textDecoration: 'none', opacity: 0.8 }}>Documentation</a>
-              <a href="#api" style={{ color: 'var(--color-light)', textDecoration: 'none', opacity: 0.8 }}>API Reference</a>
-              <a href="#examples" style={{ color: 'var(--color-light)', textDecoration: 'none', opacity: 0.8 }}>Examples</a>
+              <Link to="/docs" style={{ color: 'var(--color-light)', textDecoration: 'none', opacity: 0.8 }}>Documentation</Link>
             </div>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
               <h4 style={{ color: 'var(--color-warning)', marginBottom: '0.5rem' }}>Community</h4>
               <a href="https://github.com/poujhit/BlitzOrch" target="_blank" rel="noopener noreferrer" style={{ color: 'var(--color-light)', textDecoration: 'none', opacity: 0.8 }}>GitHub</a>
-              <a href="#discord" style={{ color: 'var(--color-light)', textDecoration: 'none', opacity: 0.8 }}>Discord</a>
-              <a href="#twitter" style={{ color: 'var(--color-light)', textDecoration: 'none', opacity: 0.8 }}>Twitter</a>
             </div>
           </div>
 

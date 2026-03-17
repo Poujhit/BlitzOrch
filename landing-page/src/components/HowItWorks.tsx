@@ -77,11 +77,11 @@ export const HowItWorks = () => {
             transition={{ duration: 0.5, delay: 0.4 }}
             style={{ flex: '1 1 400px', padding: '1rem' }}
           >
-            <h3 style={{ fontSize: '2.5rem', marginBottom: '1rem' }}>Just Define and Run.</h3>
+            <h3 style={{ fontSize: '2.5rem', marginBottom: '1rem' }}>Define, Run, Inspect.</h3>
             <p style={{ fontSize: '1.25rem', fontWeight: '500' }}>
-              Stop writing monolithic orchestration code. BlitzOrch treats your workflows as pure data (JSON/YAML DAGs).
+              Building applications shouldn't mean wrestling with opaque agent frameworks. BlitzOrch gives you absolute control.
               <br /><br />
-              Define your nodes, wire them together, and let the high-performance Go engine distribute the execution across your workers.
+              Define your workflow visually, pass in run context, watch the real-time execution via SSE, and inspect the node-level history whenever you need to debug.
             </p>
           </motion.div>
 
