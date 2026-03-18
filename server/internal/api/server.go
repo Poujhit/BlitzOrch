@@ -21,7 +21,7 @@ import (
 )
 
 func StartHTTPServer(port int, cfg *config.Config, wm *workflow.Manager, stm *state.Manager, ec *executor.Manager) error {
-	handler := NewAPIHandler(wm, stm, ec)
+	handler := NewAPIHandler(wm, stm, ec, cfg)
 	router := chi.NewRouter()
 
 	// Initialize callback dispatcher
@@ -79,6 +79,23 @@ func StartHTTPServer(port int, cfg *config.Config, wm *workflow.Manager, stm *st
 		r.Post("/dependencies", handler.UpsertDependencies)
 		r.Get("/dependencies", handler.GetDependencies)
 		r.Post("/dependencies/install", handler.RetriggerInstall)
+
+		// Reusable library assets
+		r.Get("/library/assets", handler.ListLibraryAssets)
+		r.Post("/library/assets", handler.CreateLibraryAsset)
+		r.Post("/library/assets/node-templates/from-workflow-node", handler.SaveWorkflowNodeToLibrary)
+		r.Get("/library/assets/{asset_id}", handler.GetLibraryAsset)
+		r.Patch("/library/assets/{asset_id}", handler.UpdateLibraryAsset)
+		r.Delete("/library/assets/{asset_id}", handler.DeleteLibraryAsset)
+
+		// LLM orchestration
+		r.Post("/llm/threads", handler.CreateLLMThread)
+		r.Get("/llm/threads", handler.ListLLMThreads)
+		r.Get("/llm/threads/{thread_id}", handler.GetLLMThread)
+		r.Patch("/llm/threads/{thread_id}", handler.UpdateLLMThread)
+		r.Delete("/llm/threads/{thread_id}", handler.DeleteLLMThread)
+		r.Post("/llm/run", handler.RunLLM)
+		r.Post("/llm/respond", handler.RespondLLM)
 	})
 
 	serverAddr := fmt.Sprintf(":%d", port)

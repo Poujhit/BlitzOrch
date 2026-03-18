@@ -1,25 +1,27 @@
-import { Hero } from './components/Hero';
-import { Features } from './components/Features';
+import { Routes, Route, Link } from 'react-router-dom';
+import { Home } from './pages/Home';
+import { DocsLayout } from './components/DocsLayout';
 
 function App() {
   return (
-    <main style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
-      {/* Navigation could go here */}
+    <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
       <nav style={{ padding: '1.5rem 0', borderBottom: 'var(--border-thick)', backgroundColor: 'var(--color-light)' }}>
         <div className="container" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <div style={{ fontSize: '2rem', fontWeight: '900', fontFamily: 'var(--font-heading)', letterSpacing: '-0.05em' }}>
+          <Link to="/" style={{ textDecoration: 'none', color: 'var(--color-dark)', fontSize: '2rem', fontWeight: '900', fontFamily: 'var(--font-heading)', letterSpacing: '-0.05em' }}>
             BLITZ<span style={{ color: 'var(--color-primary)' }}>ORCH</span>
-          </div>
-          <div style={{ display: 'flex', gap: '1rem' }}>
-            <a href="#features" style={{ textDecoration: 'none', color: 'var(--color-dark)', fontWeight: 'bold', fontFamily: 'var(--font-heading)', textTransform: 'uppercase' }}>Features</a>
-            <a href="#docs" style={{ textDecoration: 'none', color: 'var(--color-dark)', fontWeight: 'bold', fontFamily: 'var(--font-heading)', textTransform: 'uppercase' }}>Docs</a>
+          </Link>
+          <div style={{ display: 'flex', gap: '1.5rem' }}>
+            <a href="/#features" style={{ textDecoration: 'none', color: 'var(--color-dark)', fontWeight: 'bold', fontFamily: 'var(--font-heading)', textTransform: 'uppercase' }}>Features</a>
+            <Link to="/docs" style={{ textDecoration: 'none', color: 'var(--color-dark)', fontWeight: 'bold', fontFamily: 'var(--font-heading)', textTransform: 'uppercase' }}>Docs</Link>
           </div>
         </div>
       </nav>
 
-      <Hero />
-      <Features />
-    </main>
+      <Routes>
+        <Route path="/" element={<Home />} />
+        <Route path="/docs/*" element={<DocsLayout />} />
+      </Routes>
+    </div>
   );
 }
 

@@ -103,22 +103,33 @@
   /* Smooth scrolling */
   html {
     scroll-behavior: smooth;
+    scrollbar-color: hsl(var(--accent) / 0.75) hsl(var(--surface) / 0.9);
   }
 
   /* Custom scrollbar */
+  .custom-scrollbar {
+    scrollbar-width: thin;
+    scrollbar-color: hsl(var(--accent) / 0.75) hsl(var(--surface) / 0.9);
+  }
+
   ::-webkit-scrollbar {
     width: 8px;
     height: 8px;
   }
 
   ::-webkit-scrollbar-track {
-    @apply bg-muted;
+    background: hsl(var(--surface) / 0.95);
     border-radius: 4px;
   }
 
   ::-webkit-scrollbar-thumb {
-    @apply bg-border hover:bg-accent/60;
+    background: linear-gradient(180deg, hsl(var(--accent) / 0.85), hsl(var(--primary) / 0.7));
     border-radius: 4px;
+    border: 1px solid hsl(var(--background) / 0.45);
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: linear-gradient(180deg, hsl(var(--primary) / 0.9), hsl(var(--accent) / 0.85));
   }
 
   /* Selection styling */

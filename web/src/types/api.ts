@@ -51,6 +51,8 @@ export interface NodeDefinition {
   test_inputs?: Record<string, any>;
   connections?: Record<string, string>;
   next_nodes?: string[];
+  resource_tier?: string;
+  dependencies?: string[];
   position_x: number;
   position_y: number;
 }
@@ -158,6 +160,75 @@ export interface WorkflowRun {
   completed_at: string;
 }
 
+// Reusable Library Asset Types
+export type LibraryAssetType = 'node_template' | 'workflow_template';
+export type LibraryAssetStatus = 'active' | 'archived';
+
+export interface LibraryNodeTemplatePayload {
+  node_type: string;
+  function_name?: string;
+  python_code?: string;
+  config?: Record<string, unknown>;
+  input_schema?: Record<string, unknown>;
+  output_schema?: Record<string, unknown>;
+  dependencies?: string[];
+  resource_tier?: string;
+  metadata?: Record<string, unknown>;
+}
+
+export interface LibraryWorkflowTemplatePayload {
+  definition: Record<string, unknown>;
+  metadata?: Record<string, unknown>;
+}
+
+export interface LibraryAssetSummary {
+  id: string;
+  user_id: string;
+  name: string;
+  description: string;
+  asset_type: LibraryAssetType;
+  status: LibraryAssetStatus;
+  node_type?: string;
+  workflow_node_count?: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface LibraryAssetDetail extends LibraryAssetSummary {
+  node_template?: LibraryNodeTemplatePayload;
+  workflow_template?: LibraryWorkflowTemplatePayload;
+}
+
+export interface ListLibraryAssetsResponse {
+  assets: LibraryAssetSummary[];
+  count: number;
+}
+
+export interface CreateLibraryAssetRequest {
+  asset_type: LibraryAssetType;
+  name: string;
+  description: string;
+  status?: LibraryAssetStatus;
+  node_template?: LibraryNodeTemplatePayload;
+  workflow_template?: LibraryWorkflowTemplatePayload;
+}
+
+export interface UpdateLibraryAssetRequest {
+  name?: string;
+  description?: string;
+  status?: LibraryAssetStatus;
+  node_template?: LibraryNodeTemplatePayload;
+  workflow_template?: LibraryWorkflowTemplatePayload;
+}
+
+export interface SaveWorkflowNodeToLibraryRequest {
+  name: string;
+  description: string;
+  workflow_id?: string;
+  workflow_name?: string;
+  workflow_node: NodeDefinition;
+}
+
 // Dependency Management Types
 export interface UpsertDependenciesRequest {
   dependencies: PipPackage[];
@@ -220,6 +291,7 @@ export interface GetNodeTypesResponse {
 export interface SpeedrunRequest {
   node_type: string;
   python_code?: string;
+  dependencies?: string[];
   config?: Record<string, unknown>;
   test_inputs: Record<string, unknown>;
 }
@@ -231,4 +303,3 @@ export interface SpeedrunResponse {
   execution_time_ms: number;
   error_message?: string;
 }
-

@@ -23,6 +23,8 @@ interface NodeEditorPanelProps {
   onSpeedrun?: () => void; // For schema discovery
   isSpeedrunning?: boolean;
   onOpenFullScreen?: () => void;
+  onSaveToLibrary?: () => void;
+  isSavingToLibrary?: boolean;
 }
 
 export function NodeEditorPanel({
@@ -33,6 +35,8 @@ export function NodeEditorPanel({
   onSpeedrun,
   isSpeedrunning,
   onOpenFullScreen,
+  onSaveToLibrary,
+  isSavingToLibrary,
 }: NodeEditorPanelProps) {
   const [activeTab, setActiveTab] = useState<TabId>('settings');
 
@@ -510,15 +514,26 @@ export function NodeEditorPanel({
 
       {/* Footer */}
       <div className="p-5 lg:p-6 border-t border-white/5 bg-[#1c1c1f]/50 backdrop-blur-md">
-        <button
-          onClick={() => {
-            onClose();
-            toast.success('Node updated');
-          }}
-          className="w-full py-3.5 bg-gradient-to-r from-primary to-accent text-white rounded-xl hover:opacity-90 transition-opacity font-semibold shadow-lg shadow-primary/20 text-sm lg:text-base tracking-wide flex items-center justify-center gap-2"
-        >
-          <span className="opacity-80">✓</span> Save Changes
-        </button>
+        <div className="flex gap-3">
+          {onSaveToLibrary && (
+            <button
+              onClick={onSaveToLibrary}
+              disabled={isSavingToLibrary}
+              className="flex-1 py-3.5 bg-white/5 text-white/80 rounded-xl hover:bg-white/10 transition-colors font-semibold border border-white/10 text-sm lg:text-base disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {isSavingToLibrary ? 'Saving...' : 'Save to Library'}
+            </button>
+          )}
+          <button
+            onClick={() => {
+              onClose();
+              toast.success('Node updated');
+            }}
+            className="flex-1 py-3.5 bg-gradient-to-r from-primary to-accent text-white rounded-xl hover:opacity-90 transition-opacity font-semibold shadow-lg shadow-primary/20 text-sm lg:text-base tracking-wide flex items-center justify-center gap-2"
+          >
+            <span className="opacity-80">✓</span> Save Changes
+          </button>
+        </div>
       </div>
     </div>
   );

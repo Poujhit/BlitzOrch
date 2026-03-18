@@ -1,15 +1,15 @@
 import { useQuery } from 'react-query';
-import { Activity, Server, Workflow, Layers, Clock, ArrowRight, Play, Edit3 } from 'lucide-react';
+import { Activity, Server, Workflow, Layers, ArrowRight, ActivitySquare, Terminal, Zap, ExternalLink } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import apiClient from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { formatDistanceToNow } from 'date-fns';
 
 export default function DashboardPage() {
-  const { data: health, isLoading: healthLoading } = useQuery(
+  const { data: health } = useQuery(
     'health',
     () => apiClient.health(),
-    { refetchInterval: 120000 }
+    { refetchInterval: 60000 }
   );
 
   const { data: workflows, isLoading: workflowsLoading } = useQuery(
@@ -22,38 +22,38 @@ export default function DashboardPage() {
     () => apiClient.getNodeTypes()
   );
 
+  const isSystemHealthy = health?.status === 'OK';
+
   const stats = [
     {
-      name: 'System Health',
-      value: health?.status === 'OK' ? 'Healthy' : 'Unknown',
-      icon: Server,
-      color: health?.status === 'OK' ? 'text-success' : 'text-muted-foreground',
-      bgColor: health?.status === 'OK' ? 'bg-success/10' : 'bg-muted/30',
-      borderColor: health?.status === 'OK' ? 'border-success/20' : 'border-border/40',
+      name: 'System Core',
+      value: isSystemHealthy ? 'Online' : 'Degraded',
+      subtext: isSystemHealthy ? 'All services operational' : 'Experiencing latency',
+      icon: isSystemHealthy ? Server : ActivitySquare,
+      color: isSystemHealthy ? 'text-emerald-500' : 'text-amber-500',
+      bgColor: isSystemHealthy ? 'bg-emerald-500/10' : 'bg-amber-500/10',
+      borderColor: isSystemHealthy ? 'border-emerald-500/20' : 'border-amber-500/20',
+      glowBase: isSystemHealthy ? 'from-emerald-500/20' : 'from-amber-500/20',
     },
     {
-      name: 'API Status',
-      value: healthLoading ? 'Checking...' : 'Connected',
-      icon: Activity,
-      color: healthLoading ? 'text-warning' : 'text-primary',
-      bgColor: healthLoading ? 'bg-warning/10' : 'bg-primary/10',
-      borderColor: healthLoading ? 'border-warning/20' : 'border-primary/20',
-    },
-    {
-      name: 'Total Workflows',
+      name: 'Active Pipelines',
       value: workflowsLoading ? '...' : (workflows?.length || 0).toString(),
+      subtext: 'Registered workflows in memory',
       icon: Workflow,
-      color: 'text-indigo-400',
-      bgColor: 'bg-indigo-400/10',
-      borderColor: 'border-indigo-400/20',
+      color: 'text-indigo-500',
+      bgColor: 'bg-indigo-500/10',
+      borderColor: 'border-indigo-500/20',
+      glowBase: 'from-indigo-500/20',
     },
     {
-      name: 'Available Integrations',
+      name: 'Integration Nodes',
       value: nodeTypesLoading ? '...' : (nodeTypesData?.count || 0).toString(),
+      subtext: 'Execution capabilities loaded',
       icon: Layers,
-      color: 'text-fuchsia-400',
-      bgColor: 'bg-fuchsia-400/10',
-      borderColor: 'border-fuchsia-400/20',
+      color: 'text-fuchsia-500',
+      bgColor: 'bg-fuchsia-500/10',
+      borderColor: 'border-fuchsia-500/20',
+      glowBase: 'from-fuchsia-500/20',
     },
   ];
 
@@ -69,164 +69,164 @@ export default function DashboardPage() {
     : [];
 
   return (
-    <div className="space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-700 pb-12">
-      {/* Header */}
-      <div className="relative overflow-hidden bg-card/60 backdrop-blur-xl border border-border/40 rounded-3xl p-8 sm:p-10 shadow-2xl group">
-        <div className="absolute top-0 right-0 w-2/3 h-full bg-gradient-to-l from-primary/10 via-primary/5 to-transparent pointer-events-none group-hover:opacity-100 transition-opacity duration-700" />
-        <div className="absolute -left-20 -top-20 w-60 h-60 bg-primary/20 rounded-full blur-[80px] opacity-50 pointer-events-none group-hover:opacity-80 transition-opacity duration-700" />
-        <div className="relative z-10">
-          <h1 className="text-3xl sm:text-4xl font-extrabold bg-clip-text text-transparent bg-gradient-to-br from-foreground via-foreground/90 to-foreground/60 tracking-tight mb-3">
-            Welcome back to BlitzOrch
-          </h1>
-          <p className="text-muted-foreground text-lg max-w-2xl font-medium">
-            Monitor system performance, discover available integrations, and orchestrate your active workflows seamlessly.
-          </p>
-        </div>
+    <div className="relative min-h-[calc(100vh-4rem)] w-full overflow-hidden px-4 py-8 sm:px-8">
+      {/* Background ambient animations */}
+      <div className="pointer-events-none absolute inset-0 overflow-hidden">
+        <div className="absolute -left-[10%] -top-[10%] h-[50%] w-[50%] animate-pulse rounded-full bg-primary/5 blur-[120px] duration-10000" />
+        <div className="absolute -bottom-[20%] -right-[10%] h-[60%] w-[60%] animate-pulse rounded-full bg-indigo-500/5 blur-[120px] duration-7000" />
       </div>
 
-      {/* Stats grid */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4 delay-100 animate-in fade-in slide-in-from-bottom-4 fill-mode-backwards">
-        {stats.map((stat) => {
-          const Icon = stat.icon;
-          return (
-            <div
-              key={stat.name}
-              className={cn(
-                "group relative bg-card/40 backdrop-blur-md border rounded-2xl p-6 hover:shadow-xl hover:-translate-y-1 transition-all duration-300 overflow-hidden",
-                stat.borderColor
-              )}
-            >
-              <div className="absolute inset-0 bg-gradient-to-br from-white/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
-              <div className="relative z-10 flex flex-col items-start gap-4">
-                <div className={cn('p-3 rounded-xl shadow-inner border border-white/10 flex items-center justify-center', stat.bgColor)}>
-                  <Icon className={cn('h-6 w-6 dropdown-shadow', stat.color)} />
+      <div className="relative z-10 mx-auto max-w-7xl animate-in fade-in slide-in-from-bottom-8 duration-1000">
+        {/* Header Hero */}
+        <div className="group relative mb-12 overflow-hidden rounded-[2rem] border border-border/40 bg-card/40 p-8 shadow-2xl backdrop-blur-3xl sm:p-12">
+          <div className="absolute inset-0 bg-gradient-to-r from-primary/5 via-transparent to-transparent opacity-0 transition-opacity duration-700 group-hover:opacity-100" />
+          
+          <div className="relative z-10 grid gap-8 lg:grid-cols-[1fr_auto]">
+            <div>
+              <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-primary/20 bg-primary/10 px-3 py-1 text-xs font-medium uppercase tracking-widest text-primary shadow-[0_0_15px_rgba(34,211,238,0.2)]">
+                <Activity className="h-3.5 w-3.5 animate-pulse" />
+                System Hub
+              </div>
+              <h1 className="mb-3 text-4xl font-extrabold tracking-tight text-foreground sm:text-5xl lg:text-6xl text-transparent bg-clip-text bg-gradient-to-br from-foreground to-foreground/60">
+                Command Center
+              </h1>
+              <p className="max-w-2xl text-lg text-muted-foreground leading-relaxed font-light">
+                Monitor execution infrastructure, analyze node health, and access recent AI orchestration pipelines.
+              </p>
+            </div>
+            
+            <div className="flex items-center gap-4 lg:flex-col lg:items-end lg:justify-center">
+              <Link to="/workflows" className="group relative flex items-center gap-3 rounded-2xl bg-secondary/50 px-6 py-4 border border-border/50 hover:bg-secondary/80 transition-all hover:scale-105 hover:border-border hover:shadow-xl overflow-hidden">
+                <div className="absolute inset-0 bg-gradient-to-r from-primary/0 via-primary/5 to-primary/0 translate-x-[-100%] group-hover:translate-x-[100%] transition-transform duration-1000 pointer-events-none" />
+                <div className="rounded-xl bg-primary/20 p-2 text-primary">
+                  <Zap className="h-5 w-5" />
                 </div>
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-semibold text-muted-foreground tracking-wider uppercase mb-1">
-                    {stat.name}
-                  </p>
-                  <p className="text-3xl font-black text-foreground tracking-tight drop-shadow-sm">
-                    {stat.value}
-                  </p>
+                <div>
+                  <div className="text-sm font-bold text-foreground">Create Workflow</div>
+                  <div className="text-xs text-muted-foreground">Canvas Editor</div>
+                </div>
+              </Link>
+            </div>
+          </div>
+        </div>
+
+        {/* Telemetry Stats */}
+        <div className="mb-12 grid grid-cols-1 gap-4 sm:grid-cols-3">
+          {stats.map((stat, idx) => {
+            const Icon = stat.icon;
+            return (
+              <div
+                key={stat.name}
+                className={cn(
+                  "group relative overflow-hidden rounded-3xl border border-border/40 bg-card/30 p-6 backdrop-blur-xl transition-all duration-500 hover:-translate-y-1 hover:bg-card/50 hover:shadow-2xl",
+                  `delay-[${idx * 100}ms] animate-in fade-in slide-in-from-bottom-4`
+                )}
+              >
+                {/* Dynamic Glow */}
+                <div className={cn("absolute -top-24 -right-24 h-48 w-48 rounded-full bg-gradient-to-bl blur-[60px] opacity-20 group-hover:opacity-40 transition-opacity duration-700", stat.glowBase, "to-transparent")} />
+                
+                <div className="relative z-10">
+                  <div className="mb-6 flex items-center justify-between">
+                    <div className={cn('flex h-12 w-12 items-center justify-center rounded-2xl border backdrop-blur-md transition-transform duration-500 group-hover:scale-110 group-hover:rotate-3', stat.bgColor, stat.borderColor)}>
+                      <Icon className={cn('h-5 w-5 drop-shadow-[0_0_8px_currentColor]', stat.color)} />
+                    </div>
+                    {/* Tiny visual chart placebo */}
+                    <div className="flex h-8 w-16 items-end gap-1 opacity-20 group-hover:opacity-50 transition-opacity">
+                      {[40, 70, 45, 90, 65, 80].map((h, i) => (
+                        <div key={i} className={cn("w-1.5 rounded-t-sm", stat.bgColor)} style={{ height: `${h}%` }} />
+                      ))}
+                    </div>
+                  </div>
+                  
+                  <div>
+                    <h3 className="text-xs font-bold uppercase tracking-[0.2em] text-muted-foreground/70 mb-1">
+                      {stat.name}
+                    </h3>
+                    <div className="flex items-baseline gap-2">
+                      <span className="text-4xl font-black tracking-tight text-foreground drop-shadow-sm">
+                        {stat.value}
+                      </span>
+                    </div>
+                    <p className="mt-2 text-sm text-muted-foreground font-medium">
+                      {stat.subtext}
+                    </p>
+                  </div>
                 </div>
               </div>
-            </div>
-          );
-        })}
-      </div>
+            );
+          })}
+        </div>
 
-      <div className="grid grid-cols-1 xl:grid-cols-3 gap-8 delay-200 animate-in fade-in slide-in-from-bottom-4 fill-mode-backwards">
-        {/* Recent Workflows */}
-        <div className="xl:col-span-2 space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-xl font-bold text-foreground flex items-center gap-2">
-              <Clock className="w-5 h-5 text-primary" />
-              Recent Workflows
-            </h2>
-            <Link to="/workflows" className="text-sm font-medium text-primary hover:text-primary/80 flex items-center gap-1 transition-colors">
-              View All <ArrowRight className="w-4 h-4" />
+        {/* Workflows Grid */}
+        <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 delay-300">
+          <div className="flex items-end justify-between px-2">
+            <div>
+              <h2 className="text-xl font-bold tracking-tight text-foreground flex items-center gap-3">
+                <Terminal className="h-5 w-5 text-primary/70" />
+                Active Workflows
+              </h2>
+              <p className="mt-1 text-sm text-muted-foreground">Recently modified orchestration pipelines</p>
+            </div>
+            <Link to="/workflows" className="group flex items-center gap-2 text-sm font-medium text-primary/80 hover:text-primary transition-colors">
+              View Directory 
+              <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
             </Link>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {workflowsLoading ? (
-              [1, 2, 3, 4].map((item) => (
-                <div key={item} className="bg-card/40 border border-border/40 rounded-2xl p-6 h-32 animate-pulse" />
+              Array.from({ length: 4 }).map((_, i) => (
+                <div key={i} className="h-44 rounded-3xl border border-border/40 bg-card/20 animate-pulse" />
               ))
             ) : recentWorkflows.length > 0 ? (
               recentWorkflows.map((wf) => (
-                <div
+                <Link
                   key={wf.workflow_id}
-                  className="group bg-card/40 backdrop-blur-sm border border-border/40 hover:border-primary/30 rounded-2xl p-5 hover:shadow-lg hover:shadow-primary/5 transition-all duration-300 flex flex-col"
+                  to={`/workflows/${wf.workflow_id}`}
+                  className="group relative flex h-44 flex-col justify-between overflow-hidden rounded-3xl border border-border/40 bg-card/30 p-5 backdrop-blur-xl transition-all duration-300 hover:border-primary/30 hover:bg-card/50 hover:shadow-[0_8px_30px_rgba(0,0,0,0.12)] hover:-translate-y-1"
                 >
-                  <div className="flex justify-between items-start mb-2">
-                    <h3 className="font-bold text-foreground truncate max-w-[80%] group-hover:text-primary transition-colors">
-                      {wf.name || 'Untitled Workflow'}
-                    </h3>
-                    <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                      <Link
-                        to={`/workflows/${wf.workflow_id}`}
-                        className="p-1.5 rounded-md hover:bg-primary/20 text-primary transition-colors"
-                        title="Edit"
-                      >
-                        <Edit3 className="w-4 h-4" />
-                      </Link>
+                  <div className="absolute inset-0 bg-gradient-to-b from-primary/5 to-transparent opacity-0 transition-opacity group-hover:opacity-100" />
+                  
+                  <div className="relative z-10 flex items-start justify-between">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-secondary/80 border border-border group-hover:bg-primary/10 group-hover:border-primary/30 transition-colors">
+                      <Workflow className="h-4 w-4 text-muted-foreground group-hover:text-primary transition-colors" />
                     </div>
+                    <ExternalLink className="h-4 w-4 text-muted-foreground/50 group-hover:text-foreground/70 transition-colors" />
                   </div>
-                  <p className="text-sm text-muted-foreground line-clamp-2 mb-4 flex-1">
-                    {wf.description || 'No description provided.'}
-                  </p>
-                  <div className="flex items-center justify-between mt-auto">
-                    <span className="text-xs font-medium text-muted-foreground flex items-center gap-1">
-                      <Clock className="w-3 h-3" />
+
+                  <div className="relative z-10 mt-4">
+                    <h3 className="truncate font-semibold text-foreground/90 group-hover:text-foreground transition-colors">
+                      {wf.name || 'Untitled Pipeline'}
+                    </h3>
+                    <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-muted-foreground">
+                      {wf.description || 'No description provided.'}
+                    </p>
+                  </div>
+
+                  <div className="relative z-10 mt-4 flex items-center justify-between border-t border-border/30 pt-4">
+                    <span className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground/70">
                       {wf.updated_at || wf.created_at
                         ? formatDistanceToNow(new Date(wf.updated_at || wf.created_at || 0), { addSuffix: true })
-                        : 'Unknown date'}
+                        : 'Unknown'}
                     </span>
-                    <span className="text-xs px-2 py-1 rounded-full bg-secondary/50 text-secondary-foreground font-medium border border-border/50">
-                      {wf.nodes?.length || 0} nodes
+                    <span className="rounded-full bg-secondary px-2 py-0.5 text-[10px] font-bold text-muted-foreground group-hover:bg-primary/10 group-hover:text-primary transition-colors border border-border/50">
+                      {wf.nodes?.length || 0} Nodes
                     </span>
                   </div>
-                </div>
+                </Link>
               ))
             ) : (
-              <div className="col-span-full bg-card/30 border border-dashed border-border/60 rounded-2xl p-8 flex flex-col items-center justify-center text-center">
-                <div className="p-4 bg-muted/30 rounded-full mb-4">
-                  <Workflow className="w-8 h-8 text-muted-foreground" />
+              <div className="col-span-full flex flex-col items-center justify-center rounded-3xl border border-dashed border-border/50 bg-card/10 py-16 text-center backdrop-blur-sm">
+                <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-secondary/50">
+                  <Layers className="h-8 w-8 text-muted-foreground/50" />
                 </div>
-                <h3 className="text-lg font-bold text-foreground mb-1">No workflows yet</h3>
-                <p className="text-sm text-muted-foreground mb-4">Get started by creating your first automated workflow.</p>
-                <Link to="/workflows" className="px-4 py-2 bg-primary text-primary-foreground rounded-lg font-medium hover:bg-primary/90 transition-colors shadow-lg shadow-primary/20">
-                  Create Workflow
-                </Link>
+                <h3 className="text-lg font-bold text-foreground/80">Empty Registry</h3>
+                <p className="mt-1 text-sm text-muted-foreground max-w-sm">No workflow sequences detected. Initialize your first orchestration pipeline to see data here.</p>
               </div>
             )}
-          </div>
-        </div>
-
-        {/* Quick actions sidebar */}
-        <div className="space-y-4">
-          <h2 className="text-xl font-bold text-foreground flex items-center gap-2">
-            <Play className="w-5 h-5 text-success" />
-            Quick Actions
-          </h2>
-          <div className="flex flex-col gap-4">
-            <Link to="/workflows" className="group relative block bg-gradient-to-br from-card/80 to-card/40 backdrop-blur-xl border border-border/40 rounded-2xl p-6 hover:border-primary/50 transition-all duration-500 overflow-hidden shadow-sm hover:shadow-xl hover:shadow-primary/10">
-              <div className="absolute -right-8 -top-8 w-32 h-32 bg-primary/10 rounded-full blur-[30px] group-hover:bg-primary/20 transition-colors duration-500" />
-              <div className="relative z-10 flex items-start gap-4">
-                <div className="p-3 bg-primary/10 text-primary rounded-xl border border-primary/20 shadow-inner group-hover:scale-110 group-hover:rotate-3 transition-transform duration-500">
-                  <Workflow className="h-6 w-6" />
-                </div>
-                <div>
-                  <h3 className="text-base font-bold text-foreground mb-1 group-hover:text-primary transition-colors flex items-center">
-                    Workflow Canvas
-                  </h3>
-                  <p className="text-sm text-muted-foreground leading-relaxed">
-                    Build and connect python nodes visually.
-                  </p>
-                </div>
-              </div>
-            </Link>
-
-            <Link to="/dependencies" className="group relative block bg-gradient-to-br from-card/80 to-card/40 backdrop-blur-xl border border-border/40 rounded-2xl p-6 hover:border-fuchsia-500/50 transition-all duration-500 overflow-hidden shadow-sm hover:shadow-xl hover:shadow-fuchsia-500/10">
-              <div className="absolute -right-8 -bottom-8 w-32 h-32 bg-fuchsia-500/10 rounded-full blur-[30px] group-hover:bg-fuchsia-500/20 transition-colors duration-500" />
-              <div className="relative z-10 flex items-start gap-4">
-                <div className="p-3 bg-fuchsia-500/10 text-fuchsia-400 rounded-xl border border-fuchsia-500/20 shadow-inner group-hover:scale-110 group-hover:-rotate-3 transition-transform duration-500">
-                  <Layers className="h-6 w-6" />
-                </div>
-                <div>
-                  <h3 className="text-base font-bold text-foreground mb-1 group-hover:text-fuchsia-400 transition-colors">
-                    Manage Dependencies
-                  </h3>
-                  <p className="text-sm text-muted-foreground leading-relaxed">
-                    Install pip packages globally.
-                  </p>
-                </div>
-              </div>
-            </Link>
           </div>
         </div>
       </div>
     </div>
   );
-} 
+}

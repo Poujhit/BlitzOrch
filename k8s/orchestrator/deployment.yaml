@@ -20,7 +20,7 @@ spec:
       dnsConfig:
         options:
           - name: ndots
-            value: "2"
+            value: '2'
       containers:
         - name: orchestrator
           image: blitzorch-orchestrator
@@ -28,22 +28,34 @@ spec:
             - containerPort: 8000
           env:
             - name: ORCHESTRATOR_HTTP_SERVER_PORT
-              value: "8000"
+              value: '8000'
             - name: ORCHESTRATOR_NATS_URL
-              value: "nats://nats:4222"
+              value: 'nats://nats:4222'
             - name: ORCHESTRATOR_NATS_TASK_TIMEOUT
-              value: "300"
+              value: '300'
             - name: ORCHESTRATOR_DATABASE_TYPE
-              value: "sqlite"
+              value: 'sqlite'
             - name: ORCHESTRATOR_SQLITE_DB_PATH
-              value: "/app/data/workflows.db"
+              value: '/app/data/workflows.db'
+            - name: ORCHESTRATOR_LLM_PROVIDER
+              value: 'openai-compatible'
+            - name: ORCHESTRATOR_LLM_MODEL
+              value: 'openrouter/hunter-alpha'
+            - name: ORCHESTRATOR_LLM_API_KEY
+              value: 'valdls'
+            - name: ORCHESTRATOR_LLM_BASE_URL
+              value: 'https://openrouter.ai/api/v1'
+            - name: ORCHESTRATOR_LLM_MAX_TOKENS
+              value: '11428'
+            - name: ORCHESTRATOR_LLM_MAX_ITERATIONS
+              value: '10'
           resources:
             requests:
-              cpu: "250m"
-              memory: "256Mi"
+              cpu: '250m'
+              memory: '256Mi'
             limits:
-              cpu: "1"
-              memory: "512Mi"
+              cpu: '1'
+              memory: '512Mi'
           livenessProbe:
             httpGet:
               path: /health

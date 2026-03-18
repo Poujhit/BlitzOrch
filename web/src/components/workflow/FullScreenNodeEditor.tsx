@@ -12,6 +12,8 @@ interface FullScreenNodeEditorProps {
   onUpdateCode: (code: string) => void;
   onSpeedrun?: () => void;
   isSpeedrunning?: boolean;
+  onSaveToLibrary?: () => void;
+  isSavingToLibrary?: boolean;
 }
 
 export function FullScreenNodeEditor({
@@ -21,6 +23,8 @@ export function FullScreenNodeEditor({
   onUpdateCode,
   onSpeedrun,
   isSpeedrunning,
+  onSaveToLibrary,
+  isSavingToLibrary,
 }: FullScreenNodeEditorProps) {
   const typeInfo = nodeData.nodeTypeInfo;
   const typeColor = typeInfo?.color || '#3572A5';
@@ -247,6 +251,21 @@ export function FullScreenNodeEditor({
             >
               <Zap className={cn("w-4 h-4", isSpeedrunning ? "animate-pulse" : "group-hover:scale-110 transition-transform")} />
               {isSpeedrunning ? "Executing..." : "Discover Schema"}
+            </button>
+          )}
+
+          {onSaveToLibrary && (
+            <button
+              onClick={onSaveToLibrary}
+              disabled={isSavingToLibrary}
+              className={cn(
+                "flex items-center gap-2 px-5 py-3 rounded-xl text-sm font-semibold transition-all",
+                isSavingToLibrary
+                  ? "bg-white/5 text-white/40 border border-white/10"
+                  : "bg-white/5 hover:bg-white/10 text-white/80 border border-white/10"
+              )}
+            >
+              {isSavingToLibrary ? "Saving..." : "Save to Library"}
             </button>
           )}
 

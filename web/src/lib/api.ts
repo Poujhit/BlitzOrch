@@ -1,6 +1,7 @@
 import axios from 'axios';
 import type { AxiosInstance, AxiosResponse } from 'axios';
 import Cookies from 'js-cookie';
+import type { LLMThread, LLMThreadDetail, LLMThreadMode } from '@/types/llm';
 import type {
   AuthResponse,
   LoginRequest,
@@ -21,6 +22,13 @@ import type {
   SpeedrunRequest,
   SpeedrunResponse,
   WorkflowRun,
+  ListLibraryAssetsResponse,
+  LibraryAssetDetail,
+  LibraryAssetStatus,
+  LibraryAssetType,
+  CreateLibraryAssetRequest,
+  UpdateLibraryAssetRequest,
+  SaveWorkflowNodeToLibraryRequest,
 } from '@/types/api';
 
 // Dynamic API base URL configuration
@@ -248,6 +256,58 @@ class ApiClient {
     return response.data;
   }
 
+  async listLibraryAssets(filters?: {
+    asset_type?: LibraryAssetType;
+    status?: LibraryAssetStatus;
+  }): Promise<ListLibraryAssetsResponse> {
+    const response: AxiosResponse<ListLibraryAssetsResponse> = await this.api.get(
+      '/library/assets',
+      { params: filters }
+    );
+    return response.data;
+  }
+
+  async getLibraryAsset(assetId: string): Promise<LibraryAssetDetail> {
+    const response: AxiosResponse<LibraryAssetDetail> = await this.api.get(
+      `/library/assets/${assetId}`
+    );
+    return response.data;
+  }
+
+  async createLibraryAsset(payload: CreateLibraryAssetRequest): Promise<LibraryAssetDetail> {
+    const response: AxiosResponse<LibraryAssetDetail> = await this.api.post(
+      '/library/assets',
+      payload
+    );
+    return response.data;
+  }
+
+  async saveWorkflowNodeToLibrary(payload: SaveWorkflowNodeToLibraryRequest): Promise<LibraryAssetDetail> {
+    const response: AxiosResponse<LibraryAssetDetail> = await this.api.post(
+      '/library/assets/node-templates/from-workflow-node',
+      payload
+    );
+    return response.data;
+  }
+
+  async updateLibraryAsset(
+    assetId: string,
+    payload: UpdateLibraryAssetRequest
+  ): Promise<LibraryAssetDetail> {
+    const response: AxiosResponse<LibraryAssetDetail> = await this.api.patch(
+      `/library/assets/${assetId}`,
+      payload
+    );
+    return response.data;
+  }
+
+  async archiveLibraryAsset(assetId: string): Promise<LibraryAssetDetail> {
+    const response: AxiosResponse<LibraryAssetDetail> = await this.api.delete(
+      `/library/assets/${assetId}`
+    );
+    return response.data;
+  }
+
   async upsertDependencies(
     dependencies: UpsertDependenciesRequest
   ): Promise<UpsertDependenciesResponse> {
@@ -275,13 +335,15 @@ class ApiClient {
     nodeType: string,
     pythonCode: string,
     testInputs: Record<string, unknown>,
-    config?: Record<string, unknown>
+    config?: Record<string, unknown>,
+    dependencies?: string[]
   ): Promise<SpeedrunResponse> {
     const request: SpeedrunRequest = {
       node_type: nodeType,
       python_code: pythonCode,
       test_inputs: testInputs,
       config,
+      dependencies,
     };
     const response: AxiosResponse<SpeedrunResponse> = await this.api.post(
       '/nodes/speedrun',
@@ -303,6 +365,158 @@ class ApiClient {
       `/runs/${instanceId}`
     );
     return response.data;
+  }
+
+  async createLLMThread(data: {
+    title: string;
+    mode: LLMThreadMode;
+  }): Promise<LLMThread> {
+    const response: AxiosResponse<LLMThread> = await this.api.post(
+      '/llm/threads',
+      data
+    );
+    return response.data;
+  }
+
+  async listLLMThreads(): Promise<LLMThread[]> {
+    const response: AxiosResponse<LLMThread[]> = await this.api.get(
+      '/llm/threads'
+    );
+    return response.data;
+  }
+
+  async getLLMThread(threadId: string): Promise<LLMThreadDetail> {
+    const response: AxiosResponse<LLMThreadDetail> = await this.api.get(
+      `/llm/threads/${threadId}`
+    );
+    return response.data;
+  }
+
+  async updateLLMThread(
+    threadId: string,
+    data: {
+      title?: string;
+      status?: 'active' | 'archived';
+    }
+  ): Promise<LLMThreadDetail> {
+    const response: AxiosResponse<LLMThreadDetail> = await this.api.patch(
+      `/llm/threads/${threadId}`,
+      data
+    );
+    return response.data;
+  }
+
+  async deleteLLMThread(
+    threadId: string
+  ): Promise<{ success: boolean; message: string }> {
+    const response: AxiosResponse<{ success: boolean; message: string }> =
+      await this.api.delete(`/llm/threads/${threadId}`);
+    return response.data;
+  }
+
+  private streamLLMRequest(
+    endpoint: string,
+    body: Record<string, unknown>,
+    onEvent: (event: { type: string; content: unknown }) => void,
+    onError?: (error: Error) => void,
+    onDone?: () => void
+  ): AbortController {
+    const controller = new AbortController();
+    const token = this.getToken();
+    const baseUrl = this.api.defaults.baseURL;
+
+    fetch(`${baseUrl}${endpoint}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    })
+      .then(async (response) => {
+        if (!response.ok) {
+          const text = await response.text();
+          throw new Error(`LLM request failed (${response.status}): ${text}`);
+        }
+
+        const reader = response.body?.getReader();
+        if (!reader) {
+          throw new Error('No response body');
+        }
+
+        const decoder = new TextDecoder();
+        let buffer = '';
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+
+          buffer += decoder.decode(value, { stream: true });
+
+          // Parse SSE lines
+          const lines = buffer.split('\n');
+          buffer = lines.pop() || ''; // Keep the last incomplete line
+
+          for (const line of lines) {
+            const trimmed = line.trim();
+            if (trimmed.startsWith('data: ')) {
+              const jsonStr = trimmed.slice(6);
+              try {
+                const event = JSON.parse(jsonStr);
+                if (event.type === 'done') {
+                  onDone?.();
+                  return;
+                }
+                onEvent(event);
+              } catch {
+                // Ignore malformed JSON
+              }
+            }
+          }
+        }
+        onDone?.();
+      })
+      .catch((err) => {
+        if (err.name !== 'AbortError') {
+          onError?.(err);
+        }
+      });
+
+    return controller;
+  }
+
+  // LLM Orchestration — POST-based SSE streaming
+  runLLMQuery(
+    threadId: string,
+    query: string,
+    onEvent: (event: { type: string; content: unknown }) => void,
+    onError?: (error: Error) => void,
+    onDone?: () => void
+  ): AbortController {
+    return this.streamLLMRequest(
+      '/llm/run',
+      { thread_id: threadId, query },
+      onEvent,
+      onError,
+      onDone
+    );
+  }
+
+  respondToLLMSession(
+    sessionId: string,
+    answer: string,
+    onEvent: (event: { type: string; content: unknown }) => void,
+    onError?: (error: Error) => void,
+    onDone?: () => void
+  ): AbortController {
+    return this.streamLLMRequest(
+      '/llm/respond',
+      { session_id: sessionId, answer },
+      onEvent,
+      onError,
+      onDone
+    );
   }
 }
 

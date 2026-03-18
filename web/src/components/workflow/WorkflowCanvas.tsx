@@ -16,6 +16,7 @@ import {
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { Play, Home, Copy, CheckCheck, Loader2 } from 'lucide-react';
+import { useQueryClient } from 'react-query';
 import { toast } from 'react-hot-toast';
 import { cn } from '@/lib/utils';
 import TaskNode, { type TaskNodeData } from './TaskNode';
@@ -47,6 +48,18 @@ interface WorkflowCanvasProps {
   onBack?: () => void;
   lastExecutionResult?: ExecuteWorkflowResponse | null;
   onViewRun?: (run: ExecuteWorkflowResponse) => void;
+}
+
+function getApiErrorMessage(error: unknown, fallback: string) {
+  if (typeof error === 'object' && error !== null) {
+    const response = (error as any).response;
+    const message = response?.data?.message || response?.data?.error;
+    if (typeof message === 'string' && message.trim() !== '') {
+      return message;
+    }
+  }
+
+  return error instanceof Error && error.message ? error.message : fallback;
 }
 
 // Convert workflow definition to React Flow nodes and edges
@@ -141,6 +154,8 @@ function workflowToNodesAndEdges(
         next_nodes: node.next_nodes,
         input_schema: node.input_schema,
         output_schema: node.output_schema,
+        resource_tier: node.resource_tier,
+        dependencies: node.dependencies,
         status: 'idle',
         nodeTypeInfo: typeInfo,
         onConfigure: (id) => actions.onConfigure(id),
@@ -238,6 +253,8 @@ function nodesToWorkflow(
       output_schema: nodeData.output_schema as Record<string, any>,
       connections: Object.keys(connections).length > 0 ? connections : undefined,
       next_nodes: nextNodes.length > 0 ? nextNodes : undefined,
+      resource_tier: nodeData.resource_tier,
+      dependencies: nodeData.dependencies,
       position_x: Math.round(node.position.x),
       position_y: Math.round(node.position.y),
     };
@@ -270,6 +287,8 @@ export default function WorkflowCanvas({
   lastExecutionResult,
   onViewRun,
 }: WorkflowCanvasProps) {
+  const queryClient = useQueryClient();
+
   // Use a ref to store actions so we can pass stable references to node data
   // while still accessing the latest state in the implementation
   const actionsRef = useRef({
@@ -291,6 +310,10 @@ export default function WorkflowCanvas({
   const [editingEdgeLabel, setEditingEdgeLabel] = useState<string>('');
   const [copiedRawText, setCopiedRawText] = useState(false);
   const [elapsedTime, setElapsedTime] = useState(0);
+  const [showSaveToLibraryDialog, setShowSaveToLibraryDialog] = useState(false);
+  const [libraryAssetName, setLibraryAssetName] = useState('');
+  const [libraryAssetDescription, setLibraryAssetDescription] = useState('');
+  const [isSavingToLibrary, setIsSavingToLibrary] = useState(false);
   const reactFlowWrapper = useRef<HTMLDivElement>(null);
 
   // Phase 1.8: Update node statuses from live SSE events
@@ -548,6 +571,83 @@ export default function WorkflowCanvas({
       next_nodes: nextNodes,
     };
   }, [nodes, edges, selectedNodeId]);
+
+  const openSaveToLibraryDialog = useCallback(() => {
+    if (!selectedNodeData) {
+      toast.error('Select a node before saving it to the library');
+      return;
+    }
+
+    const defaultName =
+      selectedNodeData.function_name?.trim() ||
+      selectedNodeData.node_id?.trim() ||
+      `${selectedNodeData.node_type || 'node'} template`;
+
+    setLibraryAssetName(defaultName);
+    setLibraryAssetDescription('');
+    setShowSaveToLibraryDialog(true);
+  }, [selectedNodeData]);
+
+  const handleSaveNodeToLibrary = useCallback(async () => {
+    if (!selectedNodeData) {
+      toast.error('No node selected');
+      return;
+    }
+
+    const name = libraryAssetName.trim();
+    if (!name) {
+      toast.error('Library name is required');
+      return;
+    }
+
+    setIsSavingToLibrary(true);
+    try {
+      const workflowID = workflowMeta?.workflow_id || workflow?.workflow_id;
+      const workflowName = workflowMeta?.name || workflow?.name;
+
+      await apiClient.saveWorkflowNodeToLibrary({
+        name,
+        description: libraryAssetDescription.trim(),
+        workflow_id: workflowID || undefined,
+        workflow_name: workflowName || undefined,
+        workflow_node: {
+          node_id: selectedNodeData.node_id,
+          node_type: selectedNodeData.node_type,
+          function_name: selectedNodeData.function_name,
+          python_code: selectedNodeData.python_code,
+          config: selectedNodeData.config,
+          input_schema: selectedNodeData.input_schema,
+          output_schema: selectedNodeData.output_schema,
+          inputs: selectedNodeData.inputs,
+          test_inputs: selectedNodeData.test_inputs,
+          connections: selectedNodeData.connections,
+          next_nodes: selectedNodeData.next_nodes,
+          resource_tier: selectedNodeData.resource_tier,
+          dependencies: selectedNodeData.dependencies,
+          position_x: 0,
+          position_y: 0,
+        },
+      });
+
+      await queryClient.invalidateQueries('libraryAssets');
+      await queryClient.invalidateQueries('libraryAsset');
+      setShowSaveToLibraryDialog(false);
+      toast.success(`Saved "${name}" to the library`);
+    } catch (error) {
+      toast.error(getApiErrorMessage(error, 'Failed to save node to library'));
+    } finally {
+      setIsSavingToLibrary(false);
+    }
+  }, [
+    libraryAssetDescription,
+    libraryAssetName,
+    queryClient,
+    selectedNodeData,
+    workflow?.name,
+    workflow?.workflow_id,
+    workflowMeta?.name,
+    workflowMeta?.workflow_id,
+  ]);
 
   const handleSave = () => {
     if (!workflow) return;
@@ -885,6 +985,8 @@ export default function WorkflowCanvas({
           }}
           onUpdateField={updateSelectedNodeField}
           onUpdateCode={updateSelectedNodeCode}
+          onSaveToLibrary={openSaveToLibraryDialog}
+          isSavingToLibrary={isSavingToLibrary}
           onSpeedrun={async () => {
             if (!selectedNodeData) return;
 
@@ -895,7 +997,8 @@ export default function WorkflowCanvas({
                 selectedNodeData.node_type || 'python',
                 selectedNodeData.python_code || '',
                 selectedNodeData.test_inputs || {},
-                selectedNodeData.config
+                selectedNodeData.config,
+                selectedNodeData.dependencies
               );
 
               if (result.success) {
@@ -926,6 +1029,8 @@ export default function WorkflowCanvas({
           onClose={() => setShowFullScreenEditor(false)}
           onUpdateField={updateSelectedNodeField}
           onUpdateCode={updateSelectedNodeCode}
+          onSaveToLibrary={openSaveToLibraryDialog}
+          isSavingToLibrary={isSavingToLibrary}
           onSpeedrun={async () => {
             if (!selectedNodeData) return;
 
@@ -936,7 +1041,8 @@ export default function WorkflowCanvas({
                 selectedNodeData.node_type || 'python',
                 selectedNodeData.python_code || '',
                 selectedNodeData.test_inputs || {},
-                selectedNodeData.config
+                selectedNodeData.config,
+                selectedNodeData.dependencies
               );
 
               if (result.success) {
@@ -957,6 +1063,68 @@ export default function WorkflowCanvas({
             }
           }}
         />
+      )}
+
+      {showSaveToLibraryDialog && selectedNodeData && (
+        <div className="absolute inset-0 bg-black/60 flex items-center justify-center z-[120] p-4">
+          <div className="w-full max-w-lg rounded-2xl border border-white/10 bg-[#1c1c1f] shadow-2xl">
+            <div className="border-b border-white/5 px-6 py-5">
+              <h3 className="text-lg font-semibold text-white/90">Save Node to Library</h3>
+              <p className="mt-1 text-sm text-white/50">
+                This creates a standalone node template copy. Later edits to this workflow node will not update the saved library asset.
+              </p>
+            </div>
+
+            <div className="space-y-4 px-6 py-5">
+              <div>
+                <label className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-white/50">
+                  Library Name
+                </label>
+                <input
+                  type="text"
+                  value={libraryAssetName}
+                  onChange={(event) => setLibraryAssetName(event.target.value)}
+                  className="w-full rounded-xl border border-white/10 bg-[#121214] px-3 py-2.5 text-sm text-white outline-none transition-colors focus:border-primary"
+                  placeholder="Reusable node name"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-white/50">
+                  Description
+                </label>
+                <textarea
+                  value={libraryAssetDescription}
+                  onChange={(event) => setLibraryAssetDescription(event.target.value)}
+                  className="min-h-28 w-full rounded-xl border border-white/10 bg-[#121214] px-3 py-2.5 text-sm text-white outline-none transition-colors focus:border-primary"
+                  placeholder="What this node does and when to reuse it"
+                />
+              </div>
+
+              <div className="rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-xs text-white/55">
+                Saving <span className="font-semibold text-white/80">{selectedNodeData.node_id}</span> as a{' '}
+                <span className="font-semibold text-white/80">{selectedNodeData.node_type}</span> template.
+              </div>
+            </div>
+
+            <div className="flex gap-3 border-t border-white/5 px-6 py-5">
+              <button
+                onClick={() => setShowSaveToLibraryDialog(false)}
+                disabled={isSavingToLibrary}
+                className="flex-1 rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-sm font-semibold text-white/75 transition-colors hover:bg-white/10 disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleSaveNodeToLibrary}
+                disabled={isSavingToLibrary}
+                className="flex-1 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-500 px-4 py-3 text-sm font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+              >
+                {isSavingToLibrary ? 'Saving...' : 'Save to Library'}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Edge Label Editor Modal */}

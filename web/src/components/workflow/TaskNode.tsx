@@ -27,6 +27,8 @@ export interface TaskNodeData {
   output_schema?: Record<string, any>;
   connections?: Record<string, string>;
   next_nodes?: string[];
+  resource_tier?: string;
+  dependencies?: string[];
   status?: 'idle' | 'running' | 'completed' | 'failed';
 
   // UI callbacks

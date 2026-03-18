@@ -70,6 +70,7 @@ func (ec *Manager) Speedrun(ctx context.Context, req models.SpeedrunRequest, use
 			TimeoutSeconds: 60, // 1 minute for speedrun
 			Type:           "python",
 			ResourceTier:   "default",
+			Dependencies:   req.Dependencies,
 		}
 
 		result, err := ec.natsClient.ExecuteTask(ctx, natsReq)
@@ -236,6 +237,17 @@ func (ec *Manager) ExecuteNode(ctx context.Context, request *models.NodeExecutio
 	case <-time.After(5 * time.Second):
 		return fmt.Errorf("timeout enqueuing node %s", request.NodeID)
 	}
+}
+
+// ExecuteInProcess runs a node immediately using the registered handler.
+// This is used for synthetic one-off executions such as LLM step tools.
+func (ec *Manager) ExecuteInProcess(ctx context.Context, request *models.NodeExecutionRequest) (interface{}, error, models.NodeInstanceStatus) {
+	handler, exists := ec.handlers[request.NodeType]
+	if !exists {
+		return nil, fmt.Errorf("unsupported node type: %s", request.NodeType), models.NodeStatusFailed
+	}
+
+	return handler.Execute(ctx, request)
 }
 
 func (ec *Manager) worker(id int) {

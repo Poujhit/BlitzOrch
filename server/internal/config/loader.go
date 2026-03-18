@@ -31,6 +31,14 @@ type Config struct {
 	DatabasePassword string `mapstructure:"database_password"`
 	DatabaseSSLMode  string `mapstructure:"database_ssl_mode"`
 	SQLiteDBPath     string `mapstructure:"sqlite_db_path"`
+
+	// LLM orchestration configuration
+	LLMProvider      string `mapstructure:"llm_provider"`       // "openai" | "anthropic" | "openai-compatible"
+	LLMModel         string `mapstructure:"llm_model"`          // e.g., "gpt-4o", "claude-sonnet-4-20250514"
+	LLMApiKey        string `mapstructure:"llm_api_key"`        // API key for the LLM provider
+	LLMBaseURL       string `mapstructure:"llm_base_url"`       // Override base URL (required for openai-compatible)
+	LLMMaxTokens     int    `mapstructure:"llm_max_tokens"`     // Max tokens in LLM response
+	LLMMaxIterations int    `mapstructure:"llm_max_iterations"` // ReAct loop guard
 }
 
 // LoadConfig loads configuration from .env file and environment variables.
@@ -46,6 +54,7 @@ func LoadConfig() (*Config, error) {
 	// Set defaults
 	viper.SetDefault("http_server_port", 8080)                // Default HTTP port
 	viper.SetDefault("frontend_url", "http://localhost:3000") // Default frontend URL
+	viper.SetDefault("jwt_secret_key", "")
 
 	// Execution mode defaults
 	viper.SetDefault("python_execution_mode", "grpc")          // Default to gRPC mode for backward compatibility
@@ -65,6 +74,14 @@ func LoadConfig() (*Config, error) {
 	viper.SetDefault("database_password", "")
 	viper.SetDefault("database_ssl_mode", "prefer")
 	viper.SetDefault("sqlite_db_path", "./workflows.db")
+
+	// LLM orchestration defaults
+	viper.SetDefault("llm_provider", "openai")
+	viper.SetDefault("llm_model", "gpt-4o")
+	viper.SetDefault("llm_api_key", "")
+	viper.SetDefault("llm_base_url", "") // Auto-resolved per provider if empty
+	viper.SetDefault("llm_max_tokens", 4096)
+	viper.SetDefault("llm_max_iterations", 10)
 
 	viper.SetEnvPrefix("ORCHESTRATOR")
 	viper.AutomaticEnv()
