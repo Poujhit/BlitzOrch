@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { Plus, MessageSquare, Loader2, Workflow, Package, User, LogOut, Activity, Network } from 'lucide-react';
+import { Plus, MessageSquare, Loader2, Workflow, Package, User, LogOut, Activity, Network, BookOpen } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import type { LLMThread } from '@/types/llm';
 
@@ -73,6 +73,7 @@ export function ThreadRail({
       {/* Navigation Links to old surfaces */}
       <div className="p-3 border-t border-border/20 bg-card/30 space-y-1">
         <NavItem to="/chat" icon={MessageSquare} label="Chat" />
+        <NavItem to="/library" icon={BookOpen} label="Library" />
         <NavItem to="/dashboard" icon={Activity} label="System Hub" />
         <NavItem to="/workflows" icon={Workflow} label="Workflows" />
         <NavItem to="/nodes" icon={Package} label="Nodes" />

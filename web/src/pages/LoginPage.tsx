@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, Navigate } from 'react-router-dom';
+import { Link, Navigate, useLocation } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -18,6 +18,8 @@ type LoginFormData = z.infer<typeof loginSchema>;
 export default function LoginPage() {
   const { login, isAuthenticated, isLoading } = useAuth();
   const [showPassword, setShowPassword] = useState(false);
+  const location = useLocation();
+  const redirectTo = (location.state as { from?: { pathname?: string } } | null)?.from?.pathname || '/chat';
 
   const {
     register,
@@ -29,7 +31,7 @@ export default function LoginPage() {
 
   // Redirect if already authenticated
   if (isAuthenticated) {
-    return <Navigate to="/chat" replace />;
+    return <Navigate to={redirectTo} replace />;
   }
 
   const onSubmit = async (data: LoginFormData) => {
@@ -104,6 +106,7 @@ export default function LoginPage() {
               Don't have an account?{' '}
               <Link
                 to="/register"
+                state={location.state}
                 className="font-semibold text-primary hover:text-primary/80 transition-colors"
               >
                 Sign up for free

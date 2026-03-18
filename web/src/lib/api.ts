@@ -22,6 +22,13 @@ import type {
   SpeedrunRequest,
   SpeedrunResponse,
   WorkflowRun,
+  ListLibraryAssetsResponse,
+  LibraryAssetDetail,
+  LibraryAssetStatus,
+  LibraryAssetType,
+  CreateLibraryAssetRequest,
+  UpdateLibraryAssetRequest,
+  SaveWorkflowNodeToLibraryRequest,
 } from '@/types/api';
 
 // Dynamic API base URL configuration
@@ -249,6 +256,58 @@ class ApiClient {
     return response.data;
   }
 
+  async listLibraryAssets(filters?: {
+    asset_type?: LibraryAssetType;
+    status?: LibraryAssetStatus;
+  }): Promise<ListLibraryAssetsResponse> {
+    const response: AxiosResponse<ListLibraryAssetsResponse> = await this.api.get(
+      '/library/assets',
+      { params: filters }
+    );
+    return response.data;
+  }
+
+  async getLibraryAsset(assetId: string): Promise<LibraryAssetDetail> {
+    const response: AxiosResponse<LibraryAssetDetail> = await this.api.get(
+      `/library/assets/${assetId}`
+    );
+    return response.data;
+  }
+
+  async createLibraryAsset(payload: CreateLibraryAssetRequest): Promise<LibraryAssetDetail> {
+    const response: AxiosResponse<LibraryAssetDetail> = await this.api.post(
+      '/library/assets',
+      payload
+    );
+    return response.data;
+  }
+
+  async saveWorkflowNodeToLibrary(payload: SaveWorkflowNodeToLibraryRequest): Promise<LibraryAssetDetail> {
+    const response: AxiosResponse<LibraryAssetDetail> = await this.api.post(
+      '/library/assets/node-templates/from-workflow-node',
+      payload
+    );
+    return response.data;
+  }
+
+  async updateLibraryAsset(
+    assetId: string,
+    payload: UpdateLibraryAssetRequest
+  ): Promise<LibraryAssetDetail> {
+    const response: AxiosResponse<LibraryAssetDetail> = await this.api.patch(
+      `/library/assets/${assetId}`,
+      payload
+    );
+    return response.data;
+  }
+
+  async archiveLibraryAsset(assetId: string): Promise<LibraryAssetDetail> {
+    const response: AxiosResponse<LibraryAssetDetail> = await this.api.delete(
+      `/library/assets/${assetId}`
+    );
+    return response.data;
+  }
+
   async upsertDependencies(
     dependencies: UpsertDependenciesRequest
   ): Promise<UpsertDependenciesResponse> {
@@ -276,13 +335,15 @@ class ApiClient {
     nodeType: string,
     pythonCode: string,
     testInputs: Record<string, unknown>,
-    config?: Record<string, unknown>
+    config?: Record<string, unknown>,
+    dependencies?: string[]
   ): Promise<SpeedrunResponse> {
     const request: SpeedrunRequest = {
       node_type: nodeType,
       python_code: pythonCode,
       test_inputs: testInputs,
       config,
+      dependencies,
     };
     const response: AxiosResponse<SpeedrunResponse> = await this.api.post(
       '/nodes/speedrun',

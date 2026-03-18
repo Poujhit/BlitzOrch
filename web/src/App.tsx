@@ -16,6 +16,7 @@ import NodesPage from '@/pages/NodesPage';
 import DependenciesPage from '@/pages/DependenciesPage';
 import WorkflowCanvasPage from '@/pages/WorkflowCanvasPage';
 import ChatPage from '@/pages/ChatPage';
+import LibraryPage from '@/pages/LibraryPage';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -52,6 +53,7 @@ function App() {
                 <Route path="workflows/:workflowId/runs" element={<WorkflowRunsPage />} />
                 <Route path="nodes" element={<NodesPage />} />
                 <Route path="dependencies" element={<DependenciesPage />} />
+                <Route path="library" element={<LibraryPage />} />
                 {/* Full-screen AI Workspace routes */}
                 <Route path="chat" element={<ChatPage />} />
                 <Route path="chat/:threadId" element={<ChatPage />} />
