@@ -80,6 +80,14 @@ func StartHTTPServer(port int, cfg *config.Config, wm *workflow.Manager, stm *st
 		r.Get("/dependencies", handler.GetDependencies)
 		r.Post("/dependencies/install", handler.RetriggerInstall)
 
+		// Reusable library assets
+		r.Get("/library/assets", handler.ListLibraryAssets)
+		r.Post("/library/assets", handler.CreateLibraryAsset)
+		r.Post("/library/assets/node-templates/from-workflow-node", handler.SaveWorkflowNodeToLibrary)
+		r.Get("/library/assets/{asset_id}", handler.GetLibraryAsset)
+		r.Patch("/library/assets/{asset_id}", handler.UpdateLibraryAsset)
+		r.Delete("/library/assets/{asset_id}", handler.DeleteLibraryAsset)
+
 		// LLM orchestration
 		r.Post("/llm/threads", handler.CreateLLMThread)
 		r.Get("/llm/threads", handler.ListLLMThreads)

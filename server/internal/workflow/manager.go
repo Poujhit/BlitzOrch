@@ -2,6 +2,7 @@ package workflow
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -31,12 +32,14 @@ func NewManager(db *gorm.DB) (*Manager, error) {
 		&models.Execution{},
 		&models.UserDB{},
 		&models.DependencyDB{},
+		&models.LibraryNode{},
+		&models.LibraryWorkflow{},
 		&models.LLMThread{},
 		&models.LLMThreadMessage{},
 	); err != nil {
 		return nil, fmt.Errorf("failed to auto-migrate tables: %w", err)
 	}
-	logging.LogInfo("Database tables (workflows, nodes, executions, users, dependencies, llm threads) initialized.")
+	logging.LogInfo("Database tables (workflows, nodes, executions, users, dependencies, library assets, llm threads) initialized.")
 
 	return m, nil
 }
@@ -441,6 +444,7 @@ func (m *Manager) apiDefinitionToDBModels(apiDef *models.WorkflowDefinition) (*m
 			PythonCode:   nodeDef.PythonCode,
 			PositionX:    nodeDef.PositionX,
 			PositionY:    nodeDef.PositionY,
+			ResourceTier: nodeDef.ResourceTier,
 		}
 
 		// Convert maps to JSON fields
@@ -470,6 +474,13 @@ func (m *Manager) apiDefinitionToDBModels(apiDef *models.WorkflowDefinition) (*m
 		}
 		if err := node.SetPrevNodes(prevNodesMap[nodeDef.NodeID]); err != nil {
 			return nil, nil, fmt.Errorf("failed to set prev nodes for '%s': %w", nodeDef.NodeID, err)
+		}
+		if len(nodeDef.Dependencies) > 0 {
+			dependencies, err := json.Marshal(nodeDef.Dependencies)
+			if err != nil {
+				return nil, nil, fmt.Errorf("failed to marshal dependencies for '%s': %w", nodeDef.NodeID, err)
+			}
+			node.Dependencies = dependencies
 		}
 
 		nodes = append(nodes, node)
@@ -514,6 +525,12 @@ func (m *Manager) dbWorkflowToAPIDefinition(wf *models.Workflow) (*models.Workfl
 			NextNodes:    nextNodes,
 			PositionX:    node.PositionX,
 			PositionY:    node.PositionY,
+			ResourceTier: node.ResourceTier,
+		}
+		if len(node.Dependencies) > 0 {
+			if err := json.Unmarshal(node.Dependencies, &nodeDef.Dependencies); err != nil {
+				return nil, fmt.Errorf("failed to unmarshal dependencies for '%s': %w", node.NodeID, err)
+			}
 		}
 
 		apiDef.Nodes = append(apiDef.Nodes, nodeDef)
