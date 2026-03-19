@@ -18,6 +18,7 @@ import apiClient from '@/lib/api';
 import type {
   AskUserPayload,
   LLMEvent,
+  LLMThreadMode,
   LLMThreadMessage,
   ToolResultMetadata,
 } from '@/types/llm';
@@ -130,6 +131,46 @@ function getApiErrorMessage(error: unknown, fallback: string) {
   return fallback;
 }
 
+function getModeAppearance(mode: LLMThreadMode | null | undefined) {
+  if (mode === 'composer') {
+    return {
+      badgeClass: 'border-amber-400/30 bg-amber-500/10 text-amber-200',
+      headerClass: 'bg-amber-500/5',
+      inputShellClass: 'focus-within:border-amber-400/40',
+      iconShellClass: 'border-amber-400/20 bg-amber-500/10 shadow-[0_18px_45px_-32px_rgba(245,158,11,0.55)]',
+      iconColorClass: 'text-amber-300',
+      assistantIconClass: 'border-amber-400/20 bg-amber-500/10',
+      assistantIconColorClass: 'text-amber-300',
+      emptyTitle: 'What workflow should I draft?',
+      emptyDescription: 'Composer inspects saved workflows, reusable library assets, and built-in node types before drafting a valid workflow definition for you.',
+      suggestions: [
+        'Draft a workflow that reuses my Slack alert template for failed ETL jobs',
+        'Build a webhook intake workflow using saved assets where possible',
+        'Design a draft workflow to sync a CSV to Airtable and only use Python if needed',
+      ],
+      inputPlaceholder: 'Describe the workflow you want drafted...',
+    };
+  }
+
+  return {
+    badgeClass: 'border-primary/30 bg-primary/10 text-primary',
+    headerClass: 'bg-background/50',
+    inputShellClass: 'focus-within:border-primary/40',
+    iconShellClass: 'border-primary/10 bg-primary/10 shadow-[0_18px_45px_-32px_rgba(34,211,238,0.55)]',
+    iconColorClass: 'text-primary',
+    assistantIconClass: 'border-primary/20 bg-primary/10',
+    assistantIconColorClass: 'text-primary',
+    emptyTitle: 'What would you like to do?',
+    emptyDescription: 'This orchestrator thread will persist its messages, tool steps, and assistant responses across refreshes.',
+    suggestions: [
+      'List all my workflows',
+      'Fetch the top Hacker News posts',
+      'Run my data pipeline workflow',
+    ],
+    inputPlaceholder: 'Message BlitzOrch...',
+  };
+}
+
 export default function ChatPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -162,6 +203,8 @@ export default function ChatPage() {
   );
 
   const selectedThread = threadDetail ?? threads.find((thread) => thread.id === threadId) ?? null;
+  const activeMode = selectedThread?.mode ?? threadDetail?.mode ?? null;
+  const modeAppearance = getModeAppearance(activeMode);
 
   useEffect(() => {
     if (threadDetail) {
@@ -470,9 +513,9 @@ export default function ChatPage() {
               />
             ) : (
               <>
-                <div className="border-b border-border/30 px-4 py-3 lg:px-5 flex items-center gap-3 bg-background/50 backdrop-blur-md sticky top-0 z-10">
+                <div className={`border-b border-border/30 px-4 py-3 lg:px-5 flex items-center gap-3 backdrop-blur-md sticky top-0 z-10 ${modeAppearance.headerClass}`}>
                   <h1 className="truncate text-xl font-bold tracking-tight text-foreground lg:text-2xl">{selectedThread?.title || threadDetail?.title}</h1>
-                  <span className="rounded-full border border-border/50 bg-muted/50 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground hidden sm:inline-block">
+                  <span className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.16em] hidden sm:inline-block ${modeAppearance.badgeClass}`}>
                     {selectedThread?.mode || threadDetail?.mode}
                   </span>
                 </div>
@@ -481,19 +524,15 @@ export default function ChatPage() {
                   <div className="flex min-h-full w-full flex-col">
                     {messages.length === 0 ? (
                       <div className="flex flex-1 flex-col items-center justify-center px-4 py-10 text-center">
-                        <div className="mb-4 rounded-2xl border border-primary/10 bg-primary/10 p-4 shadow-[0_18px_45px_-32px_rgba(34,211,238,0.55)]">
-                          <Bot className="h-10 w-10 text-primary" />
+                        <div className={`mb-4 rounded-2xl border p-4 ${modeAppearance.iconShellClass}`}>
+                          <Bot className={`h-10 w-10 ${modeAppearance.iconColorClass}`} />
                         </div>
-                        <h2 className="mb-2 text-2xl font-semibold text-foreground">What would you like to do?</h2>
+                        <h2 className="mb-2 text-2xl font-semibold text-foreground">{modeAppearance.emptyTitle}</h2>
                         <p className="max-w-xl text-sm leading-relaxed text-muted-foreground">
-                          This {selectedThread?.mode || threadDetail?.mode} thread will persist its messages, tool steps, and assistant responses across refreshes.
+                          {modeAppearance.emptyDescription}
                         </p>
                         <div className="mt-5 grid w-full max-w-2xl gap-2 sm:grid-cols-3">
-                          {[
-                            'List all my workflows',
-                            'Fetch the top Hacker News posts',
-                            'Run my data pipeline workflow',
-                          ].map((suggestion) => (
+                          {modeAppearance.suggestions.map((suggestion) => (
                             <button
                               key={suggestion}
                               onClick={() => {
@@ -513,6 +552,7 @@ export default function ChatPage() {
                           <MessageBubble
                             key={msg.id}
                             message={msg}
+                            mode={activeMode ?? undefined}
                             askUserStates={askUserStates}
                             onAskUserSubmit={handleAskUserSubmit}
                             onEdit={(content) => {
@@ -535,13 +575,13 @@ export default function ChatPage() {
                   )}
 
                   <form onSubmit={handleSubmit} className="w-full">
-                    <div className="flex items-end gap-3 rounded-[1.4rem] border border-border/40 bg-card/90 p-3 shadow-[0_18px_48px_-32px_rgba(0,0,0,0.85)] backdrop-blur-sm transition-colors focus-within:border-primary/40">
+                    <div className={`flex items-end gap-3 rounded-[1.4rem] border border-border/40 bg-card/90 p-3 shadow-[0_18px_48px_-32px_rgba(0,0,0,0.85)] backdrop-blur-sm transition-colors ${modeAppearance.inputShellClass}`}>
                       <textarea
                         ref={textareaRef}
                         value={input}
                         onChange={(e) => setInput(e.target.value)}
                         onKeyDown={handleKeyDown}
-                        placeholder={canChat ? 'Message BlitzOrch...' : 'Select or restore a thread to continue'}
+                        placeholder={canChat ? modeAppearance.inputPlaceholder : 'Select or restore a thread to continue'}
                         rows={1}
                         disabled={!canChat || isLoading}
                         className="min-h-[40px] max-h-[200px] flex-1 resize-none bg-transparent py-2 text-sm leading-relaxed text-foreground placeholder-muted-foreground focus:outline-none focus-visible:ring-0 focus-visible:ring-offset-0"
@@ -883,11 +923,13 @@ function getAskUserPrompt(events: LLMEvent[]): AskUserPayload | null {
 
 const MessageBubble = memo(function MessageBubble({
   message,
+  mode,
   askUserStates,
   onAskUserSubmit,
   onEdit,
 }: {
   message: ChatMsg;
+  mode?: LLMThreadMode;
   askUserStates: Record<string, AskUserSessionState>;
   onAskUserSubmit: (prompt: AskUserPayload, answer: string) => void;
   onEdit: (content: string) => void;
@@ -929,11 +971,12 @@ const MessageBubble = memo(function MessageBubble({
   );
   const askUserPrompt = getAskUserPrompt(message.events);
   const askUserState = askUserPrompt?.session_id ? askUserStates[askUserPrompt.session_id] : undefined;
+  const modeAppearance = getModeAppearance(mode);
 
   return (
     <div className="group flex items-start gap-4">
-      <div className="mt-1 flex-shrink-0 rounded-xl border border-primary/20 bg-primary/10 p-2 shadow-sm">
-        <Bot className="h-4 w-4 text-primary" />
+      <div className={`mt-1 flex-shrink-0 rounded-xl border p-2 shadow-sm ${modeAppearance.assistantIconClass}`}>
+        <Bot className={`h-4 w-4 ${modeAppearance.assistantIconColorClass}`} />
       </div>
       <div className="min-w-0 flex-1 space-y-3 pt-1">
         {message.elapsedMs != null && !message.isStreaming && (
@@ -1098,10 +1141,16 @@ const ToolCallsSection = memo(function ToolCallsSection({ events }: { events: LL
 
 function getStepLabel(toolName?: string) {
   switch (toolName) {
+    case 'get_workflow_definition':
+      return 'Workflow';
     case 'list_library_assets':
       return 'Library';
     case 'get_library_asset':
       return 'Asset';
+    case 'list_node_types':
+      return 'Built-ins';
+    case 'create_workflow_draft':
+      return 'Draft';
     case 'web_search':
       return 'Search';
     case 'fetch_webpage':

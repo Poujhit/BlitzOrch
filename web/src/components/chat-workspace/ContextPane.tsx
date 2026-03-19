@@ -47,6 +47,12 @@ export function ContextPane({
                 <span className="opacity-70">Updated</span> {new Date(selectedThread.updated_at).toLocaleDateString()}
               </span>
             </div>
+
+            <p className="mt-4 text-xs leading-relaxed text-muted-foreground">
+              {selectedThread.mode === 'composer'
+                ? 'Composer threads stay draft-first: inspect reusable assets, ask for missing inputs only when needed, and return workflow drafts without silently saving or running them.'
+                : 'Orchestrator threads stay action-first: prefer saved workflows and reusable assets, then execute the simplest tool path needed to complete the task.'}
+            </p>
           </>
         ) : (
           <div className="text-center">

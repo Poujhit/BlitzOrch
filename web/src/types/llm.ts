@@ -1,3 +1,5 @@
+import type { WorkflowDefinition } from '@/types/api';
+
 // LLM Chat Types
 
 export type LLMEventType =
@@ -75,6 +77,41 @@ export interface ToolResultMetadata {
   flow_kind?: string;
   attempt?: number;
   max_attempts?: number;
+}
+
+export type WorkflowDraftSourceType =
+  | 'saved_workflow'
+  | 'library_workflow'
+  | 'library_node'
+  | 'built_in'
+  | 'generated_python';
+
+export interface WorkflowDraftNodeProvenance {
+  node_id: string;
+  source_type: WorkflowDraftSourceType;
+  source_id?: string;
+  source_name?: string;
+  notes?: string;
+}
+
+export interface WorkflowDraftValidation {
+  valid: boolean;
+  start_nodes?: string[];
+  node_count: number;
+  flow_edge_count: number;
+  input_connection_count: number;
+  errors?: string[];
+}
+
+export interface WorkflowDraftArtifact {
+  artifact_type: 'workflow_draft';
+  draft_id: string;
+  title: string;
+  description?: string;
+  intent_summary?: string;
+  definition: WorkflowDefinition;
+  node_provenance: WorkflowDraftNodeProvenance[];
+  validation: WorkflowDraftValidation;
 }
 
 export interface CodeGenStartEvent extends LLMEvent {

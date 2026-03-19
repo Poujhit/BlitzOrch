@@ -149,7 +149,7 @@ export function Layout() {
               <div className="text-xs font-semibold uppercase tracking-[0.2em] text-muted-foreground">New thread</div>
               <h2 className="mt-2 text-2xl font-semibold text-foreground">Create a persistent chat thread</h2>
               <p className="mt-1 text-sm text-muted-foreground">
-                Choose a title and fixed mode. Composer behavior is not custom yet; this sets the saved mode scaffold only.
+                Choose a title and fixed mode. Composer drafts reusable workflows from intent; orchestrator focuses on running work.
               </p>
             </div>
 
@@ -193,7 +193,7 @@ export function Layout() {
                     }`}
                   >
                     <div className="text-sm font-semibold text-foreground">Composer</div>
-                    <div className="mt-1 text-sm leading-relaxed text-muted-foreground">Persist composer mode now; behavior stays the same for this feature.</div>
+                    <div className="mt-1 text-sm leading-relaxed text-muted-foreground">Inspects saved workflows, library assets, and built-ins first, then drafts a validated workflow artifact without saving or running it by default.</div>
                   </button>
                 </div>
               </div>

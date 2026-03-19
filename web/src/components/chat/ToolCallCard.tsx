@@ -2,6 +2,7 @@ import { useState, memo } from 'react';
 import { Loader2, ChevronDown, ChevronRight, AlertCircle, AlertTriangle, Wrench, Globe, Filter, Clock3, Code2, GitBranch, Search } from 'lucide-react';
 import type { LLMEvent, ToolResultMetadata } from '@/types/llm';
 import { CodeCard } from './CodeCard';
+import { ComposerDraftCard } from './ComposerDraftCard';
 import { WorkflowResultCard } from './WorkflowResultCard';
 
 interface Props {
@@ -21,6 +22,10 @@ export const ToolCallCard = memo(function ToolCallCard({ call, result, lifecycle
 
   if (callContent?.tool === 'generate_and_run_python_node') {
     return <CodeCard call={call} result={result} lifecycleEvents={lifecycleEvents} />;
+  }
+
+  if (callContent?.tool === 'create_workflow_draft') {
+    return <ComposerDraftCard call={call} result={result} />;
   }
 
   const resultContent = result?.content as { output?: unknown; error?: string; metadata?: ToolResultMetadata } | undefined;
@@ -126,6 +131,12 @@ function getToolIcon(toolName: string) {
     case 'list_library_assets':
     case 'get_library_asset':
       return Wrench;
+    case 'get_workflow_definition':
+      return GitBranch;
+    case 'list_node_types':
+      return Filter;
+    case 'create_workflow_draft':
+      return GitBranch;
     case 'fetch_webpage':
     case 'read_webpage':
       return Globe;
@@ -154,6 +165,12 @@ function getToolLabel(toolName: string) {
       return 'List Library Assets';
     case 'get_library_asset':
       return 'Get Library Asset';
+    case 'get_workflow_definition':
+      return 'Inspect Workflow';
+    case 'list_node_types':
+      return 'Built-in Node Types';
+    case 'create_workflow_draft':
+      return 'Workflow Draft';
     case 'fetch_webpage':
       return 'Fetch Webpage';
     case 'read_webpage':
