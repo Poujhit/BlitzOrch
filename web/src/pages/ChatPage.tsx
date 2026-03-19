@@ -63,12 +63,29 @@ function hydrateThreadMessages(messages: LLMThreadMessage[]): ChatMsg[] {
   return messages.map((message) => ({
     id: message.id,
     role: message.role,
-    content: message.content || '',
+    content: getHydratedMessageContent(message),
     timestamp: new Date(message.created_at),
     events: message.metadata?.events ?? [],
     isStreaming: false,
     thinkingContent: '',
   }));
+}
+
+function getHydratedMessageContent(message: LLMThreadMessage): string {
+  if (message.content) {
+    return message.content;
+  }
+
+  if (message.role !== 'assistant') {
+    return '';
+  }
+
+  const hasAskUserPrompt = (message.metadata?.events ?? []).some((event) => event.type === 'ask_user');
+  if (hasAskUserPrompt) {
+    return '';
+  }
+
+  return message.metadata?.memory_summary ?? '';
 }
 
 function applyLLMEvent(message: ChatMsg, event: LLMEvent): ChatMsg {
@@ -1081,6 +1098,15 @@ const ToolCallsSection = memo(function ToolCallsSection({ events }: { events: LL
 
 function getStepLabel(toolName?: string) {
   switch (toolName) {
+    case 'list_library_assets':
+      return 'Library';
+    case 'get_library_asset':
+      return 'Asset';
+    case 'web_search':
+      return 'Search';
+    case 'fetch_webpage':
+    case 'read_webpage':
+      return 'Read';
     case 'execute_http':
       return 'HTTP';
     case 'execute_python':

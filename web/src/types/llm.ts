@@ -145,6 +145,7 @@ export interface ChatMessage {
 
 export interface PersistedThreadMessageMetadata {
   events?: LLMEvent[];
+  memory_summary?: string;
 }
 
 export interface LLMThreadMessage {

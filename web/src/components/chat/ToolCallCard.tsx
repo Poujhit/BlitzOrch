@@ -1,5 +1,5 @@
 import { useState, memo } from 'react';
-import { Loader2, ChevronDown, ChevronRight, AlertCircle, AlertTriangle, Wrench, Globe, Filter, Clock3, Code2, GitBranch } from 'lucide-react';
+import { Loader2, ChevronDown, ChevronRight, AlertCircle, AlertTriangle, Wrench, Globe, Filter, Clock3, Code2, GitBranch, Search } from 'lucide-react';
 import type { LLMEvent, ToolResultMetadata } from '@/types/llm';
 import { CodeCard } from './CodeCard';
 import { WorkflowResultCard } from './WorkflowResultCard';
@@ -35,6 +35,7 @@ export const ToolCallCard = memo(function ToolCallCard({ call, result, lifecycle
   const statusLabel = getStatusLabel(metadata, resultContent?.error, hasError, isDone);
   const statusTone = getStatusTone(resultContent?.error);
   const elapsedLabel = formatElapsed(metadata?.elapsed_ms);
+  const customOutput = !hasError ? renderToolOutput(toolName, resultContent?.output) : null;
 
   return (
     <div className="rounded-xl border border-border/30 bg-card/50 overflow-hidden my-1 shadow-sm">
@@ -88,11 +89,17 @@ export const ToolCallCard = memo(function ToolCallCard({ call, result, lifecycle
               <span className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">
                 {hasError ? 'Error' : 'Output'}
               </span>
-              <pre className={`custom-scrollbar mt-1 text-xs font-mono rounded-lg p-2 overflow-x-auto border border-border/40 max-h-48 overflow-y-auto ${hasError ? 'bg-red-500/5 text-red-400 border-red-500/20' : 'bg-black/5 text-muted-foreground'}`}>
-                {hasError
-                  ? resultContent.error
-                  : JSON.stringify(resultContent.output, null, 2)}
-              </pre>
+              {hasError ? (
+                <pre className="custom-scrollbar mt-1 max-h-48 overflow-y-auto overflow-x-auto rounded-lg border border-red-500/20 bg-red-500/5 p-2 font-mono text-xs text-red-400">
+                  {resultContent.error}
+                </pre>
+              ) : customOutput ? (
+                <div className="mt-1">{customOutput}</div>
+              ) : (
+                <pre className="custom-scrollbar mt-1 max-h-48 overflow-y-auto overflow-x-auto rounded-lg border border-border/40 bg-black/5 p-2 font-mono text-xs text-muted-foreground">
+                  {JSON.stringify(resultContent.output, null, 2)}
+                </pre>
+              )}
             </div>
           )}
 
@@ -114,6 +121,14 @@ function getToolIcon(toolName: string) {
   switch (toolName) {
     case 'execute_http':
       return Globe;
+    case 'web_search':
+      return Search;
+    case 'list_library_assets':
+    case 'get_library_asset':
+      return Wrench;
+    case 'fetch_webpage':
+    case 'read_webpage':
+      return Globe;
     case 'execute_python':
       return Code2;
     case 'execute_transform':
@@ -133,6 +148,16 @@ function getToolLabel(toolName: string) {
   switch (toolName) {
     case 'execute_http':
       return 'HTTP Request';
+    case 'web_search':
+      return 'Web Search';
+    case 'list_library_assets':
+      return 'List Library Assets';
+    case 'get_library_asset':
+      return 'Get Library Asset';
+    case 'fetch_webpage':
+      return 'Fetch Webpage';
+    case 'read_webpage':
+      return 'Read Webpage';
     case 'execute_python':
       return 'Python';
     case 'execute_transform':
@@ -213,4 +238,90 @@ function formatElapsed(elapsedMs?: number) {
   }
 
   return `${(elapsedMs / 1000).toFixed(elapsedMs >= 10000 ? 0 : 1)} s`;
+}
+
+function renderToolOutput(toolName: string, output: unknown) {
+  if (!output || typeof output !== 'object') {
+    return null;
+  }
+
+  if (toolName === 'web_search') {
+    return renderWebSearchOutput(output as Record<string, unknown>);
+  }
+
+  if (toolName === 'fetch_webpage' || toolName === 'read_webpage') {
+    return renderWebpageOutput(output as Record<string, unknown>);
+  }
+
+  return null;
+}
+
+function renderWebSearchOutput(output: Record<string, unknown>) {
+  const query = typeof output.query === 'string' ? output.query : '';
+  const provider = typeof output.provider === 'string' ? output.provider : '';
+  const results = Array.isArray(output.results) ? output.results : [];
+
+  return (
+    <div className="space-y-2 rounded-lg border border-border/40 bg-black/5 p-3">
+      <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+        {query ? <span className="font-medium text-foreground">Query: {query}</span> : null}
+        {provider ? <span className="rounded bg-background/80 px-1.5 py-0.5 uppercase">{provider}</span> : null}
+      </div>
+      {results.length > 0 ? (
+        <div className="space-y-2">
+          {results.map((item, index) => {
+            const result = item as Record<string, unknown>;
+            const title = typeof result.title === 'string' ? result.title : `Result ${index + 1}`;
+            const href = typeof result.url === 'string' ? result.url : '';
+            const snippet = typeof result.snippet === 'string' ? result.snippet : '';
+            return (
+              <div key={`${href}-${index}`} className="rounded-lg border border-border/30 bg-background/60 p-2">
+                {href ? (
+                  <a href={href} target="_blank" rel="noreferrer" className="text-sm font-medium text-primary hover:underline break-words">
+                    {title}
+                  </a>
+                ) : (
+                  <div className="text-sm font-medium text-foreground">{title}</div>
+                )}
+                {href ? <div className="mt-1 break-all font-mono text-[11px] text-muted-foreground">{href}</div> : null}
+                {snippet ? <p className="mt-2 text-xs leading-relaxed text-muted-foreground">{snippet}</p> : null}
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="text-xs text-muted-foreground">No search results returned.</div>
+      )}
+    </div>
+  );
+}
+
+function renderWebpageOutput(output: Record<string, unknown>) {
+  const title = typeof output.title === 'string' ? output.title : '';
+  const href = typeof output.url === 'string' ? output.url : '';
+  const summary = typeof output.summary === 'string' ? output.summary : '';
+  const content = typeof output.content === 'string' ? output.content : '';
+  const truncated = Boolean(output.truncated);
+
+  return (
+    <div className="space-y-2 rounded-lg border border-border/40 bg-black/5 p-3">
+      {title ? <div className="text-sm font-medium text-foreground">{title}</div> : null}
+      {href ? (
+        <a href={href} target="_blank" rel="noreferrer" className="block break-all font-mono text-[11px] text-primary hover:underline">
+          {href}
+        </a>
+      ) : null}
+      {summary ? <p className="text-xs leading-relaxed text-muted-foreground">{summary}</p> : null}
+      {content ? (
+        <div className="rounded-lg border border-border/30 bg-background/70 p-2">
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+            Extracted Content{truncated ? ' (trimmed)' : ''}
+          </div>
+          <pre className="custom-scrollbar mt-2 max-h-40 overflow-y-auto whitespace-pre-wrap font-mono text-xs leading-relaxed text-muted-foreground">
+            {content}
+          </pre>
+        </div>
+      ) : null}
+    </div>
+  );
 }

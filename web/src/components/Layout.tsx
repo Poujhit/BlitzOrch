@@ -181,7 +181,7 @@ export function Layout() {
                     }`}
                   >
                     <div className="text-sm font-semibold text-foreground">Orchestrator</div>
-                    <div className="mt-1 text-sm leading-relaxed text-muted-foreground">Use the current workflow-aware orchestration path.</div>
+                    <div className="mt-1 text-sm leading-relaxed text-muted-foreground">Uses the workflow-aware agent path, resumes with compact saved thread memory, prefers saved workflows/library assets first, and can do read-only web search/page reading when needed.</div>
                   </button>
                   <button
                     type="button"
