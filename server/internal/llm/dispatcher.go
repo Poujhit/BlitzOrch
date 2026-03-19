@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"blitzorch/internal/config"
 	"blitzorch/internal/executor"
 	"blitzorch/internal/logging"
 	"blitzorch/internal/models"
@@ -22,10 +23,12 @@ type Dispatcher struct {
 	stateManager    *state.Manager
 	executorManager *executor.Manager
 	natsClient      *executor.NATSClient
+	webService      *WebService
 }
 
 // NewDispatcher creates a new tool call dispatcher.
 func NewDispatcher(
+	cfg *config.Config,
 	wm *workflow.Manager,
 	sm *state.Manager,
 	em *executor.Manager,
@@ -36,6 +39,7 @@ func NewDispatcher(
 		stateManager:    sm,
 		executorManager: em,
 		natsClient:      nc,
+		webService:      NewWebService(cfg),
 	}
 }
 
@@ -67,6 +71,26 @@ func (d *Dispatcher) Dispatch(ctx context.Context, toolCall ToolCall, userID str
 			result.Output = output
 		}
 		result.Metadata = buildToolMetadata(toolCall.Name, "workflow", time.Since(startedAt), err == nil, result.Error)
+
+	case "list_library_assets":
+		startedAt := time.Now()
+		output, err := d.handleListLibraryAssets(ctx, toolCall.Arguments, userID)
+		if err != nil {
+			result.Error = err.Error()
+		} else {
+			result.Output = output
+		}
+		result.Metadata = buildToolMetadata(toolCall.Name, "library", time.Since(startedAt), err == nil, result.Error)
+
+	case "get_library_asset":
+		startedAt := time.Now()
+		output, err := d.handleGetLibraryAsset(ctx, toolCall.Arguments, userID)
+		if err != nil {
+			result.Error = err.Error()
+		} else {
+			result.Output = output
+		}
+		result.Metadata = buildToolMetadata(toolCall.Name, "library", time.Since(startedAt), err == nil, result.Error)
 
 	case "execute_python":
 		output, metadata, err := d.handleExecutePython(ctx, toolCall, userID)
@@ -107,6 +131,26 @@ func (d *Dispatcher) Dispatch(ctx context.Context, toolCall ToolCall, userID str
 		}
 		result.Output = output
 		result.Metadata = metadata
+
+	case "web_search":
+		startedAt := time.Now()
+		output, err := d.handleWebSearch(ctx, toolCall.Arguments)
+		if err != nil {
+			result.Error = err.Error()
+		} else {
+			result.Output = output
+		}
+		result.Metadata = buildToolMetadata(toolCall.Name, "web_search", time.Since(startedAt), err == nil, result.Error)
+
+	case "fetch_webpage", "read_webpage":
+		startedAt := time.Now()
+		output, err := d.handleReadWebpage(ctx, toolCall.Arguments)
+		if err != nil {
+			result.Error = err.Error()
+		} else {
+			result.Output = output
+		}
+		result.Metadata = buildToolMetadata(toolCall.Name, "webpage", time.Since(startedAt), err == nil, result.Error)
 
 	case "generate_and_run_python_node":
 		output, metadata, err := d.handleGenerateAndRunPython(ctx, toolCall, userID)
@@ -252,6 +296,101 @@ func (d *Dispatcher) handleRunWorkflow(ctx context.Context, argsJSON string, use
 
 	// 3. Return the result
 	return res, nil
+}
+
+func (d *Dispatcher) handleListLibraryAssets(ctx context.Context, argsJSON string, userID string) (interface{}, error) {
+	logging.LogInfo("LLM tool call: list_library_assets")
+
+	var args struct {
+		Filter    string `json:"filter"`
+		AssetType string `json:"asset_type"`
+	}
+	if argsJSON != "" {
+		if err := json.Unmarshal([]byte(argsJSON), &args); err != nil {
+			return nil, fmt.Errorf("failed to parse list_library_assets args: %w", err)
+		}
+	}
+
+	assets, err := d.workflowManager.ListLibraryAssets(ctx, userID, strings.TrimSpace(args.AssetType), models.LibraryAssetStatusActive)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list library assets: %w", err)
+	}
+
+	filter := strings.ToLower(strings.TrimSpace(args.Filter))
+	results := make([]map[string]interface{}, 0, len(assets))
+	for _, asset := range assets {
+		if filter != "" {
+			candidate := strings.ToLower(strings.TrimSpace(asset.Name + " " + asset.Description + " " + asset.NodeType))
+			if !strings.Contains(candidate, filter) {
+				continue
+			}
+		}
+
+		results = append(results, map[string]interface{}{
+			"id":                  asset.ID,
+			"name":                asset.Name,
+			"description":         asset.Description,
+			"asset_type":          asset.AssetType,
+			"status":              asset.Status,
+			"node_type":           asset.NodeType,
+			"workflow_node_count": asset.WorkflowNodeCount,
+			"updated_at":          asset.UpdatedAt,
+		})
+	}
+
+	if len(results) == 0 {
+		return "No active library assets matched. Continue with execution tools only if saved workflows are also not a fit.", nil
+	}
+
+	return results, nil
+}
+
+func (d *Dispatcher) handleGetLibraryAsset(ctx context.Context, argsJSON string, userID string) (interface{}, error) {
+	logging.LogInfo("LLM tool call: get_library_asset")
+
+	var args struct {
+		AssetID string `json:"asset_id"`
+	}
+	if err := json.Unmarshal([]byte(argsJSON), &args); err != nil {
+		return nil, fmt.Errorf("failed to parse get_library_asset args: %w", err)
+	}
+	if strings.TrimSpace(args.AssetID) == "" {
+		return nil, fmt.Errorf("asset_id is required")
+	}
+
+	asset, err := d.workflowManager.GetLibraryAsset(ctx, strings.TrimSpace(args.AssetID), userID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get library asset: %w", err)
+	}
+
+	return asset, nil
+}
+
+func (d *Dispatcher) handleWebSearch(ctx context.Context, argsJSON string) (interface{}, error) {
+	logging.LogInfo("LLM tool call: web_search")
+
+	var args struct {
+		Query      string `json:"query"`
+		MaxResults int    `json:"max_results"`
+	}
+	if err := json.Unmarshal([]byte(argsJSON), &args); err != nil {
+		return nil, fmt.Errorf("failed to parse web_search args: %w", err)
+	}
+
+	return d.webService.Search(ctx, args.Query, args.MaxResults)
+}
+
+func (d *Dispatcher) handleReadWebpage(ctx context.Context, argsJSON string) (interface{}, error) {
+	logging.LogInfo("LLM tool call: read_webpage")
+
+	var args struct {
+		URL string `json:"url"`
+	}
+	if err := json.Unmarshal([]byte(argsJSON), &args); err != nil {
+		return nil, fmt.Errorf("failed to parse fetch_webpage args: %w", err)
+	}
+
+	return d.webService.ReadPage(ctx, args.URL)
 }
 
 func (d *Dispatcher) handleExecutePython(ctx context.Context, toolCall ToolCall, userID string) (interface{}, *ToolResultMetadata, error) {

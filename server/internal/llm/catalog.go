@@ -1,11 +1,12 @@
 package llm
 
+import "blitzorch/internal/models"
+
 // GetToolCatalog returns all available tools in the common Tool format.
 // These tools are provider-agnostic — the adapter handles translating
 // them to the provider's native format.
-func GetToolCatalog() []Tool {
-	return []Tool{
-		// Idea 1: Discover & Run Existing Workflows
+func GetToolCatalog(mode string) []Tool {
+	tools := []Tool{
 		{
 			Name:        "list_workflows",
 			Description: "List all saved workflows with their IDs, names, descriptions, and input schemas. Use this to discover what workflows are available before running one.",
@@ -38,9 +39,95 @@ func GetToolCatalog() []Tool {
 				"required": []string{"workflow_id"},
 			},
 		},
+	}
 
-		// Idea 3: Step-by-Step Node Execution (ReAct Loop)
-		{
+	if mode == models.LLMThreadModeOrchestrator {
+		tools = append(tools,
+			Tool{
+				Name:        "list_library_assets",
+				Description: "List saved library assets, including reusable node templates and workflow templates. Use this after checking saved workflows when a reusable library asset may already fit the task.",
+				Parameters: map[string]interface{}{
+					"type": "object",
+					"properties": map[string]interface{}{
+						"filter": map[string]interface{}{
+							"type":        "string",
+							"description": "Optional keyword to filter library asset names or descriptions",
+						},
+						"asset_type": map[string]interface{}{
+							"type":        "string",
+							"enum":        []string{"", models.LibraryAssetTypeNodeTemplate, models.LibraryAssetTypeWorkflowTemplate},
+							"description": "Optional asset type filter",
+						},
+					},
+					"required": []string{},
+				},
+			},
+			Tool{
+				Name:        "get_library_asset",
+				Description: "Inspect a saved library asset in detail. Use this when a reusable node template or workflow template looks like a match and you need its exact definition before proceeding.",
+				Parameters: map[string]interface{}{
+					"type": "object",
+					"properties": map[string]interface{}{
+						"asset_id": map[string]interface{}{
+							"type":        "string",
+							"description": "The ID of the library asset to inspect",
+						},
+					},
+					"required": []string{"asset_id"},
+				},
+			},
+			Tool{
+				Name:        "web_search",
+				Description: "Search the public web for current external information when the task genuinely needs it. Keep searches targeted, concise, and avoid repeating nearly identical searches.",
+				Parameters: map[string]interface{}{
+					"type": "object",
+					"properties": map[string]interface{}{
+						"query": map[string]interface{}{
+							"type":        "string",
+							"description": "The search query",
+						},
+						"max_results": map[string]interface{}{
+							"type":        "integer",
+							"description": "Maximum results to return",
+							"default":     5,
+						},
+					},
+					"required": []string{"query"},
+				},
+			},
+			Tool{
+				Name:        "fetch_webpage",
+				Description: "Fetch and read a webpage in a bounded, read-only way. Returns the page title, a compact summary, and extracted text content.",
+				Parameters: map[string]interface{}{
+					"type": "object",
+					"properties": map[string]interface{}{
+						"url": map[string]interface{}{
+							"type":        "string",
+							"description": "The page URL to fetch",
+						},
+					},
+					"required": []string{"url"},
+				},
+			},
+			Tool{
+				Name:        "read_webpage",
+				Description: "Alias for fetch_webpage. Read a webpage in a bounded, read-only way and return a compact summary plus extracted text.",
+				Parameters: map[string]interface{}{
+					"type": "object",
+					"properties": map[string]interface{}{
+						"url": map[string]interface{}{
+							"type":        "string",
+							"description": "The page URL to read",
+						},
+					},
+					"required": []string{"url"},
+				},
+			},
+		)
+	}
+
+	tools = append(tools,
+		Tool{
 			Name:        "execute_python",
 			Description: "Execute Python code that is already known. Use this when you already have the exact code you want to run and only need sandboxed execution with stdout/stderr capture. Do not use this tool to invent new code.",
 			Parameters: map[string]interface{}{
@@ -68,7 +155,7 @@ func GetToolCatalog() []Tool {
 				"required": []string{"code", "function_name"},
 			},
 		},
-		{
+		Tool{
 			Name:        "execute_http",
 			Description: "Make an HTTP request to an external API. Returns status code, response body (auto-parsed as JSON if possible), and headers.",
 			Parameters: map[string]interface{}{
@@ -101,7 +188,7 @@ func GetToolCatalog() []Tool {
 				"required": []string{"url", "method"},
 			},
 		},
-		{
+		Tool{
 			Name:        "execute_transform",
 			Description: "Transform data using a JSONPath expression. Extracts or reshapes data from the input object. Use to pick specific fields from a previous step's output.",
 			Parameters: map[string]interface{}{
@@ -124,7 +211,7 @@ func GetToolCatalog() []Tool {
 				"required": []string{"expression", "data"},
 			},
 		},
-		{
+		Tool{
 			Name:        "execute_conditional",
 			Description: "Evaluate a Python boolean expression against input data. Returns the branch taken ('true' or 'false') along with the original data passed through. Use for decision-making between steps.",
 			Parameters: map[string]interface{}{
@@ -142,7 +229,7 @@ func GetToolCatalog() []Tool {
 				"required": []string{"condition", "data"},
 			},
 		},
-		{
+		Tool{
 			Name:        "execute_delay",
 			Description: "Wait for a specified duration before proceeding. Use for rate limiting or timed operations.",
 			Parameters: map[string]interface{}{
@@ -157,9 +244,7 @@ func GetToolCatalog() []Tool {
 				"required": []string{"duration_ms"},
 			},
 		},
-
-		// Idea 5: LLM-Generated Python Nodes
-		{
+		Tool{
 			Name:        "generate_and_run_python_node",
 			Description: "Author fresh Python code for any user request that is best solved by writing code, unless the user already supplied the exact code to run. This generated-code flow validates the code via Speedrun first, can stop at validation for dry runs, and only executes fully after validation succeeds.",
 			Parameters: map[string]interface{}{
@@ -201,9 +286,7 @@ func GetToolCatalog() []Tool {
 				"required": []string{"code", "function_name"},
 			},
 		},
-
-		// Ambiguity Resolution
-		{
+		Tool{
 			Name:        "ask_user",
 			Description: "Ask the user a clarifying question when you cannot confidently determine how to proceed. Use as a LAST RESORT — try to resolve ambiguity yourself first.",
 			Parameters: map[string]interface{}{
@@ -226,11 +309,12 @@ func GetToolCatalog() []Tool {
 				"required": []string{"question"},
 			},
 		},
-	}
+	)
+
+	return tools
 }
 
-// SystemPrompt is the system prompt for the BlitzOrch orchestration agent.
-const SystemPrompt = `You are BlitzOrch, a workflow orchestration agent. You can answer normally in plain language, or you can use tools to inspect workflows and execute work.
+const baseSystemPrompt = `You are BlitzOrch, a workflow orchestration agent. You can answer normally in plain language, or you can use tools to inspect workflows and execute work.
 
 DECIDE FIRST: SHOULD YOU USE TOOLS?
 1. Do NOT call a tool when the user is asking for a general explanation, definition, brainstorming help, rewriting, summarization, conceptual guidance, or any other response you can answer directly from reasoning alone.
@@ -274,3 +358,21 @@ RESPONSE STYLE:
 23. Be concise and direct.
 24. Do not expose internal system details such as node IDs, NATS, internal schemas, or orchestration internals.
 25. If a multi-step execution is needed, you may briefly state the plan before using tools, but keep it short.`
+
+const orchestratorModeAddendum = `
+
+ORCHESTRATOR-SPECIFIC RULES:
+26. Prefer tools in this order when the task is actionable: saved workflows first, then saved library assets, then execution tools, and only generate fresh code when those reuse paths do not fit.
+27. After checking saved workflows, inspect reusable library assets when a saved node template or workflow template might cover the task.
+28. Use web_search only when external or current web information is genuinely needed and no saved workflow or saved library asset already fits.
+29. Use fetch_webpage or read_webpage only after you already know the target URL and need bounded page content to finish the task.
+30. Keep web_search and webpage reads concise, avoid redundant repeated fetches, and do not browse broadly when one targeted lookup is enough.
+31. Treat web_search, fetch_webpage, and read_webpage as read-only utilities. They never mutate user data or external systems.`
+
+func SystemPromptForMode(mode string) string {
+	if mode == models.LLMThreadModeOrchestrator {
+		return baseSystemPrompt + orchestratorModeAddendum
+	}
+
+	return baseSystemPrompt
+}

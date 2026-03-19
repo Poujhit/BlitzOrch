@@ -39,6 +39,12 @@ type Config struct {
 	LLMBaseURL       string `mapstructure:"llm_base_url"`       // Override base URL (required for openai-compatible)
 	LLMMaxTokens     int    `mapstructure:"llm_max_tokens"`     // Max tokens in LLM response
 	LLMMaxIterations int    `mapstructure:"llm_max_iterations"` // ReAct loop guard
+
+	// Read-only orchestrator web utility tools
+	WebSearchProvider string `mapstructure:"web_search_provider"` // "" | "tavily" | "brave"
+	WebSearchAPIKey   string `mapstructure:"web_search_api_key"`
+	WebSearchBaseURL  string `mapstructure:"web_search_base_url"`
+	WebFetchUserAgent string `mapstructure:"web_fetch_user_agent"`
 }
 
 // LoadConfig loads configuration from .env file and environment variables.
@@ -82,6 +88,10 @@ func LoadConfig() (*Config, error) {
 	viper.SetDefault("llm_base_url", "") // Auto-resolved per provider if empty
 	viper.SetDefault("llm_max_tokens", 4096)
 	viper.SetDefault("llm_max_iterations", 10)
+	viper.SetDefault("web_search_provider", "")
+	viper.SetDefault("web_search_api_key", "")
+	viper.SetDefault("web_search_base_url", "")
+	viper.SetDefault("web_fetch_user_agent", "BlitzOrch/1.0 (+https://blitzorch.local)")
 
 	viper.SetEnvPrefix("ORCHESTRATOR")
 	viper.AutomaticEnv()

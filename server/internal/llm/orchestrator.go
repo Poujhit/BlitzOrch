@@ -16,7 +16,6 @@ type Orchestrator struct {
 	provider       Provider
 	dispatcher     *Dispatcher
 	pausedSessions *PausedSessionStore
-	catalog        []Tool
 	maxIters       int
 }
 
@@ -39,7 +38,6 @@ func NewOrchestrator(cfg *config.Config, provider Provider, dispatcher *Dispatch
 		provider:       provider,
 		dispatcher:     dispatcher,
 		pausedSessions: pausedSessions,
-		catalog:        GetToolCatalog(),
 		maxIters:       maxIters,
 	}
 }
@@ -47,16 +45,16 @@ func NewOrchestrator(cfg *config.Config, provider Provider, dispatcher *Dispatch
 // Run executes the ReAct loop for the given user query.
 // Events are emitted to eventCh for SSE streaming.
 // The channel is NOT closed by Run — the caller is responsible for closing it.
-func (o *Orchestrator) Run(ctx context.Context, query string, history []ChatMessage, userID string, threadID string, eventCh chan<- Event) {
+func (o *Orchestrator) Run(ctx context.Context, query string, history []ChatMessage, userID string, threadID string, mode string, eventCh chan<- Event) {
 	// Build initial messages
 	messages := make([]ChatMessage, 0, len(history)+2)
-	messages = append(messages, ChatMessage{Role: "system", Content: SystemPrompt})
+	messages = append(messages, ChatMessage{Role: "system", Content: SystemPromptForMode(mode)})
 	messages = append(messages, history...)
 	messages = append(messages, ChatMessage{Role: "user", Content: query})
-	o.runLoop(ctx, messages, userID, threadID, eventCh)
+	o.runLoop(ctx, messages, userID, threadID, mode, eventCh)
 }
 
-func (o *Orchestrator) Resume(ctx context.Context, session *PausedSession, answer string, userID string, eventCh chan<- Event) {
+func (o *Orchestrator) Resume(ctx context.Context, session *PausedSession, answer string, userID string, mode string, eventCh chan<- Event) {
 	if session == nil {
 		eventCh <- Event{
 			Type:    "error",
@@ -83,11 +81,12 @@ func (o *Orchestrator) Resume(ctx context.Context, session *PausedSession, answe
 		Content: answer,
 	})
 
-	o.runLoop(ctx, messages, userID, session.ThreadID, eventCh)
+	o.runLoop(ctx, messages, userID, session.ThreadID, mode, eventCh)
 }
 
-func (o *Orchestrator) runLoop(ctx context.Context, messages []ChatMessage, userID string, threadID string, eventCh chan<- Event) {
+func (o *Orchestrator) runLoop(ctx context.Context, messages []ChatMessage, userID string, threadID string, mode string, eventCh chan<- Event) {
 	codeGenState := generatedCodeRetryState{}
+	catalog := GetToolCatalog(mode)
 
 	for i := 0; i < o.maxIters; i++ {
 		logging.LogInfo("LLM orchestration loop iteration %d/%d", i+1, o.maxIters)
@@ -109,7 +108,7 @@ func (o *Orchestrator) runLoop(ctx context.Context, messages []ChatMessage, user
 		var streamedThinking string
 
 		// Send to LLM
-		resp, err := o.provider.StreamChatCompletion(ctx, messages, o.catalog, func(delta ChatCompletionDelta) {
+		resp, err := o.provider.StreamChatCompletion(ctx, messages, catalog, func(delta ChatCompletionDelta) {
 			if delta.ThinkingDelta != "" {
 				streamedThinking += delta.ThinkingDelta
 				eventCh <- Event{
