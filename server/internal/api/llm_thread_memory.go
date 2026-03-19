@@ -28,11 +28,14 @@ type persistedThreadMessageMetadata struct {
 }
 
 func buildLLMHistoryFromThread(mode string, messages []models.LLMThreadMessage) []llm.ChatMessage {
-	if mode != models.LLMThreadModeOrchestrator {
+	switch mode {
+	case models.LLMThreadModeOrchestrator:
+		return buildOrchestratorLLMHistoryFromThread(messages)
+	case models.LLMThreadModeComposer:
+		return buildComposerLLMHistoryFromThread(messages)
+	default:
 		return buildRawLLMHistoryFromThread(messages)
 	}
-
-	return buildOrchestratorLLMHistoryFromThread(messages)
 }
 
 func buildRawLLMHistoryFromThread(messages []models.LLMThreadMessage) []llm.ChatMessage {
@@ -43,6 +46,27 @@ func buildRawLLMHistoryFromThread(messages []models.LLMThreadMessage) []llm.Chat
 			continue
 		}
 		if msg.Role != "user" && msg.Role != "assistant" {
+			continue
+		}
+
+		history = append(history, llm.ChatMessage{
+			Role:    msg.Role,
+			Content: content,
+		})
+	}
+
+	return history
+}
+
+func buildComposerLLMHistoryFromThread(messages []models.LLMThreadMessage) []llm.ChatMessage {
+	history := make([]llm.ChatMessage, 0, len(messages))
+	for _, msg := range messages {
+		if msg.Role != "user" && msg.Role != "assistant" {
+			continue
+		}
+
+		content := buildModelContentFromThreadMessage(msg)
+		if content == "" {
 			continue
 		}
 

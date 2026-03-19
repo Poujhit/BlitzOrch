@@ -33,13 +33,18 @@ func NewAnthropicAdapter(cfg *config.Config) (*AnthropicAdapter, error) {
 		baseURL = anthropicDefaultBaseURL
 	}
 
+	requestTimeout := 300 * time.Second
+	if cfg.LLMRequestTimeoutSeconds > 0 {
+		requestTimeout = time.Duration(cfg.LLMRequestTimeoutSeconds) * time.Second
+	}
+
 	return &AnthropicAdapter{
 		apiKey:    cfg.LLMApiKey,
 		baseURL:   baseURL,
 		model:     cfg.LLMModel,
 		maxTokens: cfg.LLMMaxTokens,
 		httpClient: &http.Client{
-			Timeout: 120 * time.Second,
+			Timeout: requestTimeout,
 		},
 	}, nil
 }

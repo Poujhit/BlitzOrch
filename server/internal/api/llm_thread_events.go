@@ -90,6 +90,20 @@ func summarizeToolEvent(call map[string]interface{}, result map[string]interface
 	switch toolName {
 	case "list_workflows":
 		return summarizeNameList("Checked saved workflows", output)
+	case "get_workflow_definition":
+		outputMap, _ := output.(map[string]interface{})
+		name, _ := outputMap["name"].(string)
+		workflowID, _ := outputMap["workflow_id"].(string)
+		switch {
+		case name != "" && workflowID != "":
+			return fmt.Sprintf("Opened saved workflow %q (%s)", clipWithEllipsis(name, 80), workflowID)
+		case name != "":
+			return fmt.Sprintf("Opened saved workflow %q", clipWithEllipsis(name, 80))
+		case workflowID != "":
+			return fmt.Sprintf("Opened saved workflow %s", workflowID)
+		default:
+			return "Opened a saved workflow definition"
+		}
 	case "list_library_assets":
 		return summarizeNameList("Checked saved library assets", output)
 	case "get_library_asset":
@@ -98,6 +112,10 @@ func summarizeToolEvent(call map[string]interface{}, result map[string]interface
 		assetType, _ := outputMap["asset_type"].(string)
 		nodeType, _ := outputMap["node_type"].(string)
 		return strings.TrimSpace(fmt.Sprintf("Opened library asset %q (%s %s)", name, assetType, nodeType))
+	case "list_node_types":
+		return summarizeNodeTypes(output)
+	case "create_workflow_draft":
+		return summarizeWorkflowDraft(output)
 	case "run_workflow":
 		if workflowID, _ := args["workflow_id"].(string); workflowID != "" {
 			return fmt.Sprintf("Ran saved workflow %s", workflowID)
@@ -201,6 +219,47 @@ func summarizeFetchedPage(output interface{}) string {
 		return fmt.Sprintf("Read webpage %s", clipWithEllipsis(urlValue, 140))
 	default:
 		return "Read a webpage"
+	}
+}
+
+func summarizeNodeTypes(output interface{}) string {
+	outputMap, _ := output.(map[string]interface{})
+	items, _ := outputMap["node_types"].([]interface{})
+	types := make([]string, 0, 4)
+	for _, item := range items {
+		itemMap, _ := item.(map[string]interface{})
+		typeName, _ := itemMap["type"].(string)
+		if typeName != "" {
+			types = append(types, typeName)
+		}
+		if len(types) == 4 {
+			break
+		}
+	}
+
+	if len(types) == 0 {
+		return "Checked built-in node types"
+	}
+
+	return fmt.Sprintf("Checked built-in node types: %s", strings.Join(types, ", "))
+}
+
+func summarizeWorkflowDraft(output interface{}) string {
+	outputMap, _ := output.(map[string]interface{})
+	title, _ := outputMap["title"].(string)
+	validationMap, _ := outputMap["validation"].(map[string]interface{})
+	nodeCount := 0
+	if rawCount, ok := validationMap["node_count"].(float64); ok {
+		nodeCount = int(rawCount)
+	}
+
+	switch {
+	case title != "" && nodeCount > 0:
+		return fmt.Sprintf("Drafted workflow %q with %d nodes", clipWithEllipsis(title, 80), nodeCount)
+	case title != "":
+		return fmt.Sprintf("Drafted workflow %q", clipWithEllipsis(title, 80))
+	default:
+		return "Created a workflow draft artifact"
 	}
 }
 

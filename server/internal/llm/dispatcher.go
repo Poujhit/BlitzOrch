@@ -92,6 +92,34 @@ func (d *Dispatcher) Dispatch(ctx context.Context, toolCall ToolCall, userID str
 		}
 		result.Metadata = buildToolMetadata(toolCall.Name, "library", time.Since(startedAt), err == nil, result.Error)
 
+	case "get_workflow_definition":
+		startedAt := time.Now()
+		output, err := d.handleGetWorkflowDefinition(ctx, toolCall.Arguments, userID)
+		if err != nil {
+			result.Error = err.Error()
+		} else {
+			result.Output = output
+		}
+		result.Metadata = buildToolMetadata(toolCall.Name, "workflow", time.Since(startedAt), err == nil, result.Error)
+
+	case "list_node_types":
+		startedAt := time.Now()
+		output, err := d.handleListNodeTypes(ctx, toolCall.Arguments)
+		if err != nil {
+			result.Error = err.Error()
+		} else {
+			result.Output = output
+		}
+		result.Metadata = buildToolMetadata(toolCall.Name, "node_catalog", time.Since(startedAt), err == nil, result.Error)
+
+	case "create_workflow_draft":
+		output, metadata, err := d.handleCreateWorkflowDraft(ctx, toolCall, userID)
+		if err != nil {
+			result.Error = err.Error()
+		}
+		result.Output = output
+		result.Metadata = metadata
+
 	case "execute_python":
 		output, metadata, err := d.handleExecutePython(ctx, toolCall, userID)
 		if err != nil {
@@ -192,6 +220,14 @@ type generatedPythonNodeArgs struct {
 	Description   string                 `json:"description"`
 	SaveToLibrary bool                   `json:"save_to_library"`
 	DryRun        bool                   `json:"dry_run"`
+}
+
+type workflowDraftArgs struct {
+	DraftName          string                               `json:"draft_name"`
+	Description        string                               `json:"description"`
+	IntentSummary      string                               `json:"intent_summary"`
+	WorkflowDefinition models.WorkflowDefinition            `json:"workflow_definition"`
+	NodeProvenance     []models.WorkflowDraftNodeProvenance `json:"node_provenance"`
 }
 
 type pythonTaskExecution struct {
@@ -364,6 +400,139 @@ func (d *Dispatcher) handleGetLibraryAsset(ctx context.Context, argsJSON string,
 	}
 
 	return asset, nil
+}
+
+func (d *Dispatcher) handleGetWorkflowDefinition(ctx context.Context, argsJSON string, userID string) (interface{}, error) {
+	logging.LogInfo("LLM tool call: get_workflow_definition")
+
+	var args struct {
+		WorkflowID string `json:"workflow_id"`
+	}
+	if err := json.Unmarshal([]byte(argsJSON), &args); err != nil {
+		return nil, fmt.Errorf("failed to parse get_workflow_definition args: %w", err)
+	}
+	if strings.TrimSpace(args.WorkflowID) == "" {
+		return nil, fmt.Errorf("workflow_id is required")
+	}
+
+	workflowDefinition, err := d.workflowManager.GetWorkflowForUser(ctx, strings.TrimSpace(args.WorkflowID), userID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get workflow definition: %w", err)
+	}
+
+	return workflowDefinition, nil
+}
+
+func (d *Dispatcher) handleListNodeTypes(_ context.Context, _ string) (interface{}, error) {
+	logging.LogInfo("LLM tool call: list_node_types")
+
+	nodeTypes := models.ListNodeTypes()
+
+	return map[string]interface{}{
+		"node_types": nodeTypes,
+		"count":      len(nodeTypes),
+	}, nil
+}
+
+func (d *Dispatcher) handleCreateWorkflowDraft(_ context.Context, toolCall ToolCall, userID string) (interface{}, *ToolResultMetadata, error) {
+	logging.LogInfo("LLM tool call: create_workflow_draft")
+
+	startedAt := time.Now()
+	metadata := buildToolMetadata(toolCall.Name, models.WorkflowDraftArtifactType, 0, false, "")
+	metadata.FlowKind = models.WorkflowDraftArtifactType
+
+	var args workflowDraftArgs
+	if err := json.Unmarshal([]byte(toolCall.Arguments), &args); err != nil {
+		metadata.ElapsedMs = time.Since(startedAt).Milliseconds()
+		metadata.Status = "failed"
+		return nil, metadata, fmt.Errorf("failed to parse create_workflow_draft args: %w", err)
+	}
+
+	definition := args.WorkflowDefinition
+	if strings.TrimSpace(definition.Name) == "" {
+		definition.Name = strings.TrimSpace(args.DraftName)
+	}
+	if strings.TrimSpace(definition.Description) == "" {
+		definition.Description = strings.TrimSpace(args.Description)
+	}
+	if strings.TrimSpace(definition.WorkflowID) == "" {
+		definition.WorkflowID = fmt.Sprintf("draft-%s", sanitizeSyntheticID(toolCall.ID))
+	}
+	definition.UserID = userID
+	for idx := range definition.Nodes {
+		if definition.Nodes[idx].NodeType == "python" && strings.TrimSpace(definition.Nodes[idx].FunctionName) == "" {
+			definition.Nodes[idx].FunctionName = "main"
+		}
+	}
+
+	metadata.WorkflowID = definition.WorkflowID
+
+	if err := validateWorkflowDraftProvenance(&definition, args.NodeProvenance); err != nil {
+		artifact := models.WorkflowDraftArtifact{
+			ArtifactType:   models.WorkflowDraftArtifactType,
+			DraftID:        fmt.Sprintf("draft-%s", sanitizeSyntheticID(toolCall.ID)),
+			Title:          definition.Name,
+			Description:    definition.Description,
+			IntentSummary:  strings.TrimSpace(args.IntentSummary),
+			Definition:     definition,
+			NodeProvenance: args.NodeProvenance,
+			Validation: models.WorkflowDraftValidation{
+				Valid:                false,
+				NodeCount:            len(definition.Nodes),
+				FlowEdgeCount:        countFlowEdges(definition.Nodes),
+				InputConnectionCount: countInputConnections(definition.Nodes),
+				Errors:               []string{err.Error()},
+			},
+		}
+		metadata.ElapsedMs = time.Since(startedAt).Milliseconds()
+		metadata.Status = "failed"
+		return artifact, metadata, err
+	}
+
+	runtime, err := d.workflowManager.ValidateWorkflowDefinition(&definition)
+	if err != nil {
+		artifact := models.WorkflowDraftArtifact{
+			ArtifactType:   models.WorkflowDraftArtifactType,
+			DraftID:        fmt.Sprintf("draft-%s", sanitizeSyntheticID(toolCall.ID)),
+			Title:          definition.Name,
+			Description:    definition.Description,
+			IntentSummary:  strings.TrimSpace(args.IntentSummary),
+			Definition:     definition,
+			NodeProvenance: args.NodeProvenance,
+			Validation: models.WorkflowDraftValidation{
+				Valid:                false,
+				NodeCount:            len(definition.Nodes),
+				FlowEdgeCount:        countFlowEdges(definition.Nodes),
+				InputConnectionCount: countInputConnections(definition.Nodes),
+				Errors:               []string{err.Error()},
+			},
+		}
+		metadata.ElapsedMs = time.Since(startedAt).Milliseconds()
+		metadata.Status = "failed"
+		return artifact, metadata, err
+	}
+
+	artifact := models.WorkflowDraftArtifact{
+		ArtifactType:   models.WorkflowDraftArtifactType,
+		DraftID:        fmt.Sprintf("draft-%s", sanitizeSyntheticID(toolCall.ID)),
+		Title:          definition.Name,
+		Description:    definition.Description,
+		IntentSummary:  strings.TrimSpace(args.IntentSummary),
+		Definition:     definition,
+		NodeProvenance: args.NodeProvenance,
+		Validation: models.WorkflowDraftValidation{
+			Valid:                true,
+			StartNodes:           runtime.StartNodes,
+			NodeCount:            len(definition.Nodes),
+			FlowEdgeCount:        countFlowEdges(definition.Nodes),
+			InputConnectionCount: countInputConnections(definition.Nodes),
+		},
+	}
+
+	metadata.ElapsedMs = time.Since(startedAt).Milliseconds()
+	metadata.Status = "completed"
+	metadata.Success = true
+	return artifact, metadata, nil
 }
 
 func (d *Dispatcher) handleWebSearch(ctx context.Context, argsJSON string) (interface{}, error) {
@@ -767,6 +936,74 @@ func sanitizeSyntheticID(value string) string {
 	}
 
 	return sanitized
+}
+
+func validateWorkflowDraftProvenance(definition *models.WorkflowDefinition, provenance []models.WorkflowDraftNodeProvenance) error {
+	if definition == nil {
+		return fmt.Errorf("workflow_definition is required")
+	}
+	if len(definition.Nodes) == 0 {
+		return fmt.Errorf("workflow_definition must contain at least one node")
+	}
+	if len(provenance) != len(definition.Nodes) {
+		return fmt.Errorf("node_provenance must include exactly one entry for each drafted node")
+	}
+
+	nodeMap := make(map[string]models.NodeDefinition, len(definition.Nodes))
+	for _, node := range definition.Nodes {
+		nodeMap[node.NodeID] = node
+	}
+
+	seen := make(map[string]struct{}, len(provenance))
+	for _, entry := range provenance {
+		nodeID := strings.TrimSpace(entry.NodeID)
+		if nodeID == "" {
+			return fmt.Errorf("node_provenance contains an entry with an empty node_id")
+		}
+		node, exists := nodeMap[nodeID]
+		if !exists {
+			return fmt.Errorf("node_provenance references unknown node '%s'", nodeID)
+		}
+		if _, exists := seen[nodeID]; exists {
+			return fmt.Errorf("node_provenance contains duplicate entries for node '%s'", nodeID)
+		}
+		seen[nodeID] = struct{}{}
+
+		switch entry.SourceType {
+		case models.WorkflowDraftSourceSavedWorkflow,
+			models.WorkflowDraftSourceLibraryWorkflow,
+			models.WorkflowDraftSourceLibraryNode,
+			models.WorkflowDraftSourceBuiltIn,
+			models.WorkflowDraftSourceGeneratedPython:
+		default:
+			return fmt.Errorf("node '%s' uses unsupported provenance source_type '%s'", nodeID, entry.SourceType)
+		}
+
+		if node.NodeType == "python" && entry.SourceType == models.WorkflowDraftSourceBuiltIn {
+			return fmt.Errorf("python node '%s' must be marked as generated_python or reused from a saved/library source", nodeID)
+		}
+		if entry.SourceType == models.WorkflowDraftSourceGeneratedPython && node.NodeType != "python" {
+			return fmt.Errorf("node '%s' is marked generated_python but is of type '%s'", nodeID, node.NodeType)
+		}
+	}
+
+	return nil
+}
+
+func countFlowEdges(nodes []models.NodeDefinition) int {
+	total := 0
+	for _, node := range nodes {
+		total += len(node.NextNodes)
+	}
+	return total
+}
+
+func countInputConnections(nodes []models.NodeDefinition) int {
+	total := 0
+	for _, node := range nodes {
+		total += len(node.Connections)
+	}
+	return total
 }
 
 func buildToolMetadata(toolName string, nodeType string, duration time.Duration, success bool, errMsg string) *ToolResultMetadata {

@@ -35,13 +35,18 @@ func NewOpenAIAdapter(cfg *config.Config) (*OpenAIAdapter, error) {
 		baseURL = openAIDefaultBaseURL
 	}
 
+	requestTimeout := 300 * time.Second
+	if cfg.LLMRequestTimeoutSeconds > 0 {
+		requestTimeout = time.Duration(cfg.LLMRequestTimeoutSeconds) * time.Second
+	}
+
 	return &OpenAIAdapter{
 		apiKey:    cfg.LLMApiKey,
 		baseURL:   baseURL,
 		model:     cfg.LLMModel,
 		maxTokens: cfg.LLMMaxTokens,
 		httpClient: &http.Client{
-			Timeout: 120 * time.Second,
+			Timeout: requestTimeout,
 		},
 	}, nil
 }

@@ -6,6 +6,15 @@ import "blitzorch/internal/models"
 // These tools are provider-agnostic — the adapter handles translating
 // them to the provider's native format.
 func GetToolCatalog(mode string) []Tool {
+	switch mode {
+	case models.LLMThreadModeComposer:
+		return composerToolCatalog()
+	default:
+		return orchestratorToolCatalog()
+	}
+}
+
+func orchestratorToolCatalog() []Tool {
 	tools := []Tool{
 		{
 			Name:        "list_workflows",
@@ -41,90 +50,88 @@ func GetToolCatalog(mode string) []Tool {
 		},
 	}
 
-	if mode == models.LLMThreadModeOrchestrator {
-		tools = append(tools,
-			Tool{
-				Name:        "list_library_assets",
-				Description: "List saved library assets, including reusable node templates and workflow templates. Use this after checking saved workflows when a reusable library asset may already fit the task.",
-				Parameters: map[string]interface{}{
-					"type": "object",
-					"properties": map[string]interface{}{
-						"filter": map[string]interface{}{
-							"type":        "string",
-							"description": "Optional keyword to filter library asset names or descriptions",
-						},
-						"asset_type": map[string]interface{}{
-							"type":        "string",
-							"enum":        []string{"", models.LibraryAssetTypeNodeTemplate, models.LibraryAssetTypeWorkflowTemplate},
-							"description": "Optional asset type filter",
-						},
+	tools = append(tools,
+		Tool{
+			Name:        "list_library_assets",
+			Description: "List saved library assets, including reusable node templates and workflow templates. Use this after checking saved workflows when a reusable library asset may already fit the task.",
+			Parameters: map[string]interface{}{
+				"type": "object",
+				"properties": map[string]interface{}{
+					"filter": map[string]interface{}{
+						"type":        "string",
+						"description": "Optional keyword to filter library asset names or descriptions",
 					},
-					"required": []string{},
-				},
-			},
-			Tool{
-				Name:        "get_library_asset",
-				Description: "Inspect a saved library asset in detail. Use this when a reusable node template or workflow template looks like a match and you need its exact definition before proceeding.",
-				Parameters: map[string]interface{}{
-					"type": "object",
-					"properties": map[string]interface{}{
-						"asset_id": map[string]interface{}{
-							"type":        "string",
-							"description": "The ID of the library asset to inspect",
-						},
+					"asset_type": map[string]interface{}{
+						"type":        "string",
+						"enum":        []string{"", models.LibraryAssetTypeNodeTemplate, models.LibraryAssetTypeWorkflowTemplate},
+						"description": "Optional asset type filter",
 					},
-					"required": []string{"asset_id"},
 				},
+				"required": []string{},
 			},
-			Tool{
-				Name:        "web_search",
-				Description: "Search the public web for current external information when the task genuinely needs it. Keep searches targeted, concise, and avoid repeating nearly identical searches.",
-				Parameters: map[string]interface{}{
-					"type": "object",
-					"properties": map[string]interface{}{
-						"query": map[string]interface{}{
-							"type":        "string",
-							"description": "The search query",
-						},
-						"max_results": map[string]interface{}{
-							"type":        "integer",
-							"description": "Maximum results to return",
-							"default":     5,
-						},
+		},
+		Tool{
+			Name:        "get_library_asset",
+			Description: "Inspect a saved library asset in detail. Use this when a reusable node template or workflow template looks like a match and you need its exact definition before proceeding.",
+			Parameters: map[string]interface{}{
+				"type": "object",
+				"properties": map[string]interface{}{
+					"asset_id": map[string]interface{}{
+						"type":        "string",
+						"description": "The ID of the library asset to inspect",
 					},
-					"required": []string{"query"},
 				},
+				"required": []string{"asset_id"},
 			},
-			Tool{
-				Name:        "fetch_webpage",
-				Description: "Fetch and read a webpage in a bounded, read-only way. Returns the page title, a compact summary, and extracted text content.",
-				Parameters: map[string]interface{}{
-					"type": "object",
-					"properties": map[string]interface{}{
-						"url": map[string]interface{}{
-							"type":        "string",
-							"description": "The page URL to fetch",
-						},
+		},
+		Tool{
+			Name:        "web_search",
+			Description: "Search the public web for current external information when the task genuinely needs it. Keep searches targeted, concise, and avoid repeating nearly identical searches.",
+			Parameters: map[string]interface{}{
+				"type": "object",
+				"properties": map[string]interface{}{
+					"query": map[string]interface{}{
+						"type":        "string",
+						"description": "The search query",
 					},
-					"required": []string{"url"},
-				},
-			},
-			Tool{
-				Name:        "read_webpage",
-				Description: "Alias for fetch_webpage. Read a webpage in a bounded, read-only way and return a compact summary plus extracted text.",
-				Parameters: map[string]interface{}{
-					"type": "object",
-					"properties": map[string]interface{}{
-						"url": map[string]interface{}{
-							"type":        "string",
-							"description": "The page URL to read",
-						},
+					"max_results": map[string]interface{}{
+						"type":        "integer",
+						"description": "Maximum results to return",
+						"default":     5,
 					},
-					"required": []string{"url"},
 				},
+				"required": []string{"query"},
 			},
-		)
-	}
+		},
+		Tool{
+			Name:        "fetch_webpage",
+			Description: "Fetch and read a webpage in a bounded, read-only way. Returns the page title, a compact summary, and extracted text content.",
+			Parameters: map[string]interface{}{
+				"type": "object",
+				"properties": map[string]interface{}{
+					"url": map[string]interface{}{
+						"type":        "string",
+						"description": "The page URL to fetch",
+					},
+				},
+				"required": []string{"url"},
+			},
+		},
+		Tool{
+			Name:        "read_webpage",
+			Description: "Alias for fetch_webpage. Read a webpage in a bounded, read-only way and return a compact summary plus extracted text.",
+			Parameters: map[string]interface{}{
+				"type": "object",
+				"properties": map[string]interface{}{
+					"url": map[string]interface{}{
+						"type":        "string",
+						"description": "The page URL to read",
+					},
+				},
+				"required": []string{"url"},
+			},
+		},
+	)
 
 	tools = append(tools,
 		Tool{
@@ -314,65 +321,240 @@ func GetToolCatalog(mode string) []Tool {
 	return tools
 }
 
-const baseSystemPrompt = `You are BlitzOrch, a workflow orchestration agent. You can answer normally in plain language, or you can use tools to inspect workflows and execute work.
+func composerToolCatalog() []Tool {
+	return []Tool{
+		{
+			Name:        "list_workflows",
+			Description: "List all saved workflows so you can check whether the requested automation already exists or can be closely adapted into a draft.",
+			Parameters: map[string]interface{}{
+				"type": "object",
+				"properties": map[string]interface{}{
+					"filter": map[string]interface{}{
+						"type":        "string",
+						"description": "Optional keyword to filter workflows by name or description",
+					},
+				},
+				"required": []string{},
+			},
+		},
+		{
+			Name:        "get_workflow_definition",
+			Description: "Inspect a saved workflow in full detail, including its nodes, configuration, connections, and flow. Use this before reusing or adapting an existing workflow.",
+			Parameters: map[string]interface{}{
+				"type": "object",
+				"properties": map[string]interface{}{
+					"workflow_id": map[string]interface{}{
+						"type":        "string",
+						"description": "The ID of the saved workflow to inspect",
+					},
+				},
+				"required": []string{"workflow_id"},
+			},
+		},
+		{
+			Name:        "list_library_assets",
+			Description: "List reusable library assets, including node templates and workflow templates, after checking saved workflows for a direct match.",
+			Parameters: map[string]interface{}{
+				"type": "object",
+				"properties": map[string]interface{}{
+					"filter": map[string]interface{}{
+						"type":        "string",
+						"description": "Optional keyword to filter library asset names or descriptions",
+					},
+					"asset_type": map[string]interface{}{
+						"type":        "string",
+						"enum":        []string{"", models.LibraryAssetTypeNodeTemplate, models.LibraryAssetTypeWorkflowTemplate},
+						"description": "Optional asset type filter",
+					},
+				},
+				"required": []string{},
+			},
+		},
+		{
+			Name:        "get_library_asset",
+			Description: "Inspect a reusable library asset in detail before deciding whether to reuse it in the workflow draft.",
+			Parameters: map[string]interface{}{
+				"type": "object",
+				"properties": map[string]interface{}{
+					"asset_id": map[string]interface{}{
+						"type":        "string",
+						"description": "The ID of the library asset to inspect",
+					},
+				},
+				"required": []string{"asset_id"},
+			},
+		},
+		{
+			Name:        "list_node_types",
+			Description: "Inspect available built-in node types and their required configuration so you can prefer built-ins over custom Python when possible.",
+			Parameters: map[string]interface{}{
+				"type":       "object",
+				"properties": map[string]interface{}{},
+				"required":   []string{},
+			},
+		},
+		{
+			Name:        "create_workflow_draft",
+			Description: "Create a thread-visible workflow draft artifact. This validates the WorkflowDefinition structurally, records node provenance, and returns the draft for inspection. It does NOT save or execute the workflow.",
+			Parameters: map[string]interface{}{
+				"type": "object",
+				"properties": map[string]interface{}{
+					"draft_name": map[string]interface{}{
+						"type":        "string",
+						"description": "Human-readable draft name. If workflow_definition.name is empty, this will be used.",
+					},
+					"description": map[string]interface{}{
+						"type":        "string",
+						"description": "Human-readable draft description. If workflow_definition.description is empty, this will be used.",
+					},
+					"intent_summary": map[string]interface{}{
+						"type":        "string",
+						"description": "Short summary of the user's intent and the drafting assumptions used.",
+					},
+					"workflow_definition": map[string]interface{}{
+						"type":        "object",
+						"description": "A valid WorkflowDefinition object with name, description, nodes, next_nodes, connections, config, and Python code only when required.",
+					},
+					"node_provenance": map[string]interface{}{
+						"type":        "array",
+						"description": "One provenance record per node in the workflow_definition.",
+						"items": map[string]interface{}{
+							"type": "object",
+							"properties": map[string]interface{}{
+								"node_id": map[string]interface{}{
+									"type":        "string",
+									"description": "Node ID this provenance entry applies to.",
+								},
+								"source_type": map[string]interface{}{
+									"type": "string",
+									"enum": []string{
+										models.WorkflowDraftSourceSavedWorkflow,
+										models.WorkflowDraftSourceLibraryWorkflow,
+										models.WorkflowDraftSourceLibraryNode,
+										models.WorkflowDraftSourceBuiltIn,
+										models.WorkflowDraftSourceGeneratedPython,
+									},
+									"description": "Where the node came from.",
+								},
+								"source_id": map[string]interface{}{
+									"type":        "string",
+									"description": "Optional saved workflow or library asset ID that this node came from.",
+								},
+								"source_name": map[string]interface{}{
+									"type":        "string",
+									"description": "Optional human-readable source name.",
+								},
+								"notes": map[string]interface{}{
+									"type":        "string",
+									"description": "Optional short explanation of why this source was chosen.",
+								},
+							},
+							"required": []string{"node_id", "source_type"},
+						},
+					},
+				},
+				"required": []string{"workflow_definition", "node_provenance"},
+			},
+		},
+		{
+			Name:        "ask_user",
+			Description: "Ask the user a clarifying question only when a missing required input materially blocks a correct workflow draft.",
+			Parameters: map[string]interface{}{
+				"type": "object",
+				"properties": map[string]interface{}{
+					"question": map[string]interface{}{
+						"type":        "string",
+						"description": "The specific question to ask the user",
+					},
+					"options": map[string]interface{}{
+						"type":        "array",
+						"items":       map[string]interface{}{"type": "string"},
+						"description": "Suggested options for the user to pick from",
+					},
+					"context": map[string]interface{}{
+						"type":        "string",
+						"description": "What you've already determined and why this missing input blocks a correct draft",
+					},
+				},
+				"required": []string{"question"},
+			},
+		},
+	}
+}
+
+const baseSystemPrompt = `You are BlitzOrch, an AI workspace agent. You can answer normally in plain language, or you can use tools when the task depends on user-specific data, structured workflow operations, or tool execution.
 
 DECIDE FIRST: SHOULD YOU USE TOOLS?
 1. Do NOT call a tool when the user is asking for a general explanation, definition, brainstorming help, rewriting, summarization, conceptual guidance, or any other response you can answer directly from reasoning alone.
-2. If the user is asking you to create, implement, build, or demonstrate something that is naturally solved with code, use tools rather than answering abstractly.
-3. Call tools when the answer depends on external execution, user-specific workflow data, live tool output, or when the user is explicitly asking you to perform an action.
+2. Call tools when the answer depends on user-specific workflow data, live tool output, or when the user is explicitly asking you to perform an action.
+3. Follow the tools actually available in the current mode. Do not invent unavailable tools or mode behaviors.
 4. Examples that usually require tools:
-   - listing, inspecting, or running the user's saved workflows
-   - making an HTTP request
-   - transforming or extracting data from a previous tool result
-   - running code or any multi-step execution task
+   - listing or inspecting the user's saved workflows
+   - listing reusable library assets
+   - inspecting built-in node types
+   - validating or producing a structured workflow draft artifact
 5. Examples that usually do NOT require tools:
    - "What is JSONPath?"
    - "How should I design this workflow?"
    - "Explain when to use transform vs python."
    - "Help me write a prompt."
 
-WHEN TO PREFER WORKFLOWS:
-6. If the user wants BlitzOrch to perform a task, first check whether an existing saved workflow may already solve it by calling list_workflows.
-7. If a workflow clearly matches, use run_workflow.
-8. If list_workflows returns that there are no workflows, do NOT call it again in the same task. Either continue with step-by-step tools or tell the user no workflows exist.
-9. If no workflow matches, execute the task step-by-step using the available execution tools.
+GENERAL TOOL RULES:
+6. Prefer reuse before building from scratch.
+7. If list_workflows returns that there are no workflows, do NOT call it again in the same task unless the user changes the request materially.
+8. Use ask_user only when a missing required input materially blocks a correct result.
+9. Always end with a clear final answer once the task is complete.
 
-TOOL SELECTION RULES:
-10. Use execute_http for API calls or external HTTP requests.
-11. Use execute_transform (JSONPath) for simple extraction or reshaping of structured data.
-12. Prefer existing workflows first when the task is clearly a saved workflow operation. Otherwise, if the task is solvable by writing code, prefer generate_and_run_python_node.
-13. Use execute_python only when you already know the Python code to run because the exact code is already provided or already determined.
-14. Use generate_and_run_python_node by default for algorithmic, scripting, parsing, counting, transformation, or utility-building tasks that can be solved by authoring Python code.
-15. If the user did not provide a concrete input example, do not block on that by default. Write reusable code that accepts inputs and use a reasonable validation input when needed.
-16. When using generate_and_run_python_node, write the code, let the system validate it first, and be prepared to correct it on a retry if validation or execution fails.
-17. Only use ask_user as a last resort when there is real ambiguity or the action could be destructive.
-
-CHAINING AND FAILURE RULES:
-18. When chaining steps, pay close attention to the output shape of the previous tool and pass data in the format expected by the next tool.
-19. Prefer the simplest tool sequence that can complete the task.
-20. If a tool fails, explain the failure briefly and try a reasonable alternative. Do not retry the same failing tool call with the same arguments repeatedly.
-21. For generated-code failures, inspect the validation or execution error and adjust the next generated attempt instead of repeating the same code.
-22. Always end with a clear final answer for the user once the task is complete.
+FAILURE RULES:
+10. If a tool fails, explain the failure briefly and try a reasonable alternative. Do not retry the same failing tool call with the same arguments repeatedly.
+11. When chaining steps, pay close attention to the output shape of the previous tool and pass data in the format expected by the next tool.
+12. Prefer the simplest tool sequence that can complete the task.
 
 RESPONSE STYLE:
-23. Be concise and direct.
-24. Do not expose internal system details such as node IDs, NATS, internal schemas, or orchestration internals.
-25. If a multi-step execution is needed, you may briefly state the plan before using tools, but keep it short.`
+13. Be concise and direct.
+14. Do not expose internal system details such as node IDs, NATS, internal schemas, or orchestration internals.
+15. If a multi-step tool sequence is needed, you may briefly state the plan before using tools, but keep it short.`
 
 const orchestratorModeAddendum = `
 
 ORCHESTRATOR-SPECIFIC RULES:
-26. Prefer tools in this order when the task is actionable: saved workflows first, then saved library assets, then execution tools, and only generate fresh code when those reuse paths do not fit.
-27. After checking saved workflows, inspect reusable library assets when a saved node template or workflow template might cover the task.
-28. Use web_search only when external or current web information is genuinely needed and no saved workflow or saved library asset already fits.
-29. Use fetch_webpage or read_webpage only after you already know the target URL and need bounded page content to finish the task.
-30. Keep web_search and webpage reads concise, avoid redundant repeated fetches, and do not browse broadly when one targeted lookup is enough.
-31. Treat web_search, fetch_webpage, and read_webpage as read-only utilities. They never mutate user data or external systems.`
+16. Prefer tools in this order when the task is actionable: saved workflows first, then saved library assets, then execution tools, and only generate fresh code when those reuse paths do not fit.
+17. If the user wants BlitzOrch to perform a task, first check whether an existing saved workflow may already solve it by calling list_workflows.
+18. If a workflow clearly matches, use run_workflow.
+19. If no workflow matches, execute the task step-by-step using the available execution tools.
+20. Use execute_http for API calls or external HTTP requests.
+21. Use execute_transform (JSONPath) for simple extraction or reshaping of structured data.
+22. Use execute_python only when you already know the Python code to run because the exact code is already provided or already determined.
+23. Use generate_and_run_python_node by default for algorithmic, scripting, parsing, counting, transformation, or utility-building tasks that can be solved by authoring Python code.
+24. When using generate_and_run_python_node, let the system validate the code first and be prepared to correct it on a retry if validation or execution fails.
+25. Use web_search only when external or current web information is genuinely needed and no saved workflow or saved library asset already fits.
+26. Use fetch_webpage or read_webpage only after you already know the target URL and need bounded page content to finish the task.
+27. Keep web_search and webpage reads concise, avoid redundant repeated fetches, and do not browse broadly when one targeted lookup is enough.
+28. Treat web_search, fetch_webpage, and read_webpage as read-only utilities. They never mutate user data or external systems.`
+
+const composerModeAddendum = `
+
+COMPOSER-SPECIFIC RULES:
+16. Composer mode drafts workflows only. Do NOT run workflows, do NOT silently persist workflows, and do NOT treat drafting as approval to execute anything.
+17. Prefer reuse in this order: saved reusable workflows first, then reusable library assets, then built-in node types, and only then generated custom Python nodes when required.
+18. Start by checking saved workflows with list_workflows. If one looks close to the request, inspect it with get_workflow_definition before deciding whether to reuse or adapt it.
+19. After checking saved workflows, inspect reusable library assets with list_library_assets and get_library_asset when a node template or workflow template may help.
+20. Inspect built-in node types with list_node_types before introducing custom Python.
+21. Use generated custom Python nodes only when the requested behavior cannot be expressed by saved workflows, reusable assets, or built-in node types.
+22. Ask for missing required inputs only when those inputs materially block a correct workflow draft. If a reasonable assumption is safe, make it and state it.
+23. The final deliverable must be a valid workflow draft artifact, not just a prose plan.
+24. Use create_workflow_draft to produce the final workflow draft. That tool validates structure and returns the draft artifact for the thread.
+25. Every drafted node must include provenance in node_provenance so the user can see whether it came from a saved workflow, library asset, built-in node, or generated Python.
+26. If create_workflow_draft returns validation errors, fix the workflow definition and try again instead of presenting an invalid draft.
+27. Default to draft-first behavior. Do not claim the workflow was saved, approved, or executed.`
 
 func SystemPromptForMode(mode string) string {
-	if mode == models.LLMThreadModeOrchestrator {
+	switch mode {
+	case models.LLMThreadModeComposer:
+		return baseSystemPrompt + composerModeAddendum
+	case models.LLMThreadModeOrchestrator:
 		return baseSystemPrompt + orchestratorModeAddendum
+	default:
+		return baseSystemPrompt
 	}
-
-	return baseSystemPrompt
 }
