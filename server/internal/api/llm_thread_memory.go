@@ -1,7 +1,6 @@
 package api
 
 import (
-	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -16,16 +15,6 @@ const (
 	orchestratorRecentAssistantMax    = 2800
 	orchestratorRecentToolRecapMax    = 900
 )
-
-type persistedThreadEvent struct {
-	Type    string      `json:"type"`
-	Content interface{} `json:"content"`
-}
-
-type persistedThreadMessageMetadata struct {
-	Events        []persistedThreadEvent `json:"events,omitempty"`
-	MemorySummary string                 `json:"memory_summary,omitempty"`
-}
 
 func buildLLMHistoryFromThread(mode string, messages []models.LLMThreadMessage) []llm.ChatMessage {
 	switch mode {
@@ -147,13 +136,19 @@ func buildOlderThreadMemorySummary(messages []models.LLMThreadMessage) string {
 }
 
 func buildModelContentFromThreadMessage(msg models.LLMThreadMessage) string {
-	meta := decodePersistedThreadMessageMetadata(msg.Metadata)
+	meta := models.DecodePersistedThreadMessageMetadata(msg.Metadata)
 	content := strings.TrimSpace(msg.Content)
 
 	switch msg.Role {
 	case "user":
 		return clipWithEllipsis(content, orchestratorRecentUserMaxChars)
 	case "assistant":
+		if meta.Preview != nil {
+			return clipWithEllipsis(buildWorkflowPreviewModelSummary(meta.Preview), orchestratorRecentAssistantMax)
+		}
+		if meta.Handoff != nil {
+			return clipWithEllipsis(buildComposerHandoffModelSummary(meta.Handoff), orchestratorRecentAssistantMax)
+		}
 		toolRecap := clipWithEllipsis(strings.TrimSpace(meta.MemorySummary), orchestratorRecentToolRecapMax)
 		base := clipWithEllipsis(content, orchestratorRecentAssistantMax)
 		switch {
@@ -170,7 +165,13 @@ func buildModelContentFromThreadMessage(msg models.LLMThreadMessage) string {
 }
 
 func buildCompactThreadMessageSummary(msg models.LLMThreadMessage) string {
-	meta := decodePersistedThreadMessageMetadata(msg.Metadata)
+	meta := models.DecodePersistedThreadMessageMetadata(msg.Metadata)
+	if meta.Preview != nil {
+		return buildWorkflowPreviewModelSummary(meta.Preview)
+	}
+	if meta.Handoff != nil {
+		return buildComposerHandoffModelSummary(meta.Handoff)
+	}
 	if meta.MemorySummary != "" {
 		return meta.MemorySummary
 	}
@@ -178,17 +179,32 @@ func buildCompactThreadMessageSummary(msg models.LLMThreadMessage) string {
 	return clipWithEllipsis(strings.TrimSpace(msg.Content), 240)
 }
 
-func decodePersistedThreadMessageMetadata(raw models.RawJSON) persistedThreadMessageMetadata {
-	if len(raw) == 0 {
-		return persistedThreadMessageMetadata{}
+func buildWorkflowPreviewModelSummary(preview *models.WorkflowPreview) string {
+	if preview == nil {
+		return ""
 	}
 
-	var meta persistedThreadMessageMetadata
-	if err := json.Unmarshal(raw, &meta); err != nil {
-		return persistedThreadMessageMetadata{}
+	name := strings.TrimSpace(preview.WorkflowDefinition.Name)
+	if name == "" {
+		name = preview.WorkflowDefinition.WorkflowID
+	}
+	base := fmt.Sprintf("Workflow preview %q prepared", name)
+	if preview.SavedWorkflowID != "" {
+		return base + " and saved as " + preview.SavedWorkflowID
+	}
+	return base + " and waiting for save confirmation"
+}
+
+func buildComposerHandoffModelSummary(handoff *models.ComposerHandoff) string {
+	if handoff == nil {
+		return ""
 	}
 
-	return meta
+	base := fmt.Sprintf("Composer handoff %q created for goal %q", handoff.Title, handoff.WorkflowGoal)
+	if handoff.DestinationThreadID != "" {
+		return base + " (composer thread " + handoff.DestinationThreadID + ")"
+	}
+	return base
 }
 
 func clipWithEllipsis(text string, maxChars int) string {

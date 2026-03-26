@@ -310,14 +310,14 @@ func (c *llmThreadRunCollector) Persist(ctx context.Context) error {
 
 	var metadata models.RawJSON
 	if len(c.events) > 0 {
-		payload, err := json.Marshal(persistedThreadMessageMetadata{
+		payload, err := models.EncodePersistedThreadMessageMetadata(models.PersistedThreadMessageMetadata{
 			Events:        normalizePersistedThreadEvents(c.events),
 			MemorySummary: buildAssistantMemorySummary(c.content, c.events),
 		})
 		if err != nil {
 			return fmt.Errorf("failed to encode assistant metadata: %w", err)
 		}
-		metadata = models.RawJSON(payload)
+		metadata = payload
 	}
 
 	if _, err := c.manager.AppendLLMThreadMessage(ctx, c.threadID, c.userID, "assistant", content, metadata); err != nil {

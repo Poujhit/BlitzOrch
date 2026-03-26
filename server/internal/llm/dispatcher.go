@@ -46,7 +46,7 @@ func NewDispatcher(
 // Dispatch routes a tool call to the appropriate handler and returns the result.
 // toolName is the function name from the LLM's tool_call.
 // argsJSON is the raw JSON arguments string.
-func (d *Dispatcher) Dispatch(ctx context.Context, toolCall ToolCall, userID string) *ToolResult {
+func (d *Dispatcher) Dispatch(ctx context.Context, toolCall ToolCall, userID string, threadID string) *ToolResult {
 	result := &ToolResult{
 		ToolCallID: toolCall.ID,
 	}
@@ -61,16 +61,6 @@ func (d *Dispatcher) Dispatch(ctx context.Context, toolCall ToolCall, userID str
 			result.Output = output
 		}
 		result.Metadata = buildToolMetadata(toolCall.Name, "catalog", time.Since(startedAt), err == nil, result.Error)
-
-	case "run_workflow":
-		startedAt := time.Now()
-		output, err := d.handleRunWorkflow(ctx, toolCall.Arguments, userID)
-		if err != nil {
-			result.Error = err.Error()
-		} else {
-			result.Output = output
-		}
-		result.Metadata = buildToolMetadata(toolCall.Name, "workflow", time.Since(startedAt), err == nil, result.Error)
 
 	case "list_library_assets":
 		startedAt := time.Now()
@@ -112,8 +102,40 @@ func (d *Dispatcher) Dispatch(ctx context.Context, toolCall ToolCall, userID str
 		}
 		result.Metadata = buildToolMetadata(toolCall.Name, "node_catalog", time.Since(startedAt), err == nil, result.Error)
 
-	case "create_workflow_draft":
-		output, metadata, err := d.handleCreateWorkflowDraft(ctx, toolCall, userID)
+	case "preview_workflow":
+		output, metadata, err := d.handlePreviewWorkflow(ctx, toolCall, userID, threadID)
+		if err != nil {
+			result.Error = err.Error()
+		}
+		result.Output = output
+		result.Metadata = metadata
+
+	case "save_workflow":
+		output, metadata, err := d.handleSaveWorkflow(ctx, toolCall, userID, threadID)
+		if err != nil {
+			result.Error = err.Error()
+		}
+		result.Output = output
+		result.Metadata = metadata
+
+	case "update_workflow":
+		output, metadata, err := d.handleUpdateWorkflow(ctx, toolCall, userID, threadID)
+		if err != nil {
+			result.Error = err.Error()
+		}
+		result.Output = output
+		result.Metadata = metadata
+
+	case "run_workflow":
+		output, metadata, err := d.handleRunWorkflow(ctx, toolCall, userID)
+		if err != nil {
+			result.Error = err.Error()
+		}
+		result.Output = output
+		result.Metadata = metadata
+
+	case "handoff_to_composer":
+		output, metadata, err := d.handleHandoffToComposer(ctx, toolCall, userID, threadID)
 		if err != nil {
 			result.Error = err.Error()
 		}
@@ -213,21 +235,47 @@ type inlineNodeExecutionResult struct {
 }
 
 type generatedPythonNodeArgs struct {
-	Code          string                 `json:"code"`
-	FunctionName  string                 `json:"function_name"`
-	Inputs        map[string]interface{} `json:"inputs"`
-	Dependencies  []string               `json:"dependencies"`
-	Description   string                 `json:"description"`
-	SaveToLibrary bool                   `json:"save_to_library"`
-	DryRun        bool                   `json:"dry_run"`
+	Code         string                 `json:"code"`
+	FunctionName string                 `json:"function_name"`
+	Inputs       map[string]interface{} `json:"inputs"`
+	Dependencies []string               `json:"dependencies"`
+	Description  string                 `json:"description"`
+	DryRun       bool                   `json:"dry_run"`
 }
 
-type workflowDraftArgs struct {
-	DraftName          string                               `json:"draft_name"`
-	Description        string                               `json:"description"`
-	IntentSummary      string                               `json:"intent_summary"`
-	WorkflowDefinition models.WorkflowDefinition            `json:"workflow_definition"`
-	NodeProvenance     []models.WorkflowDraftNodeProvenance `json:"node_provenance"`
+type previewWorkflowArgs struct {
+	IntentSummary      string                    `json:"intent_summary"`
+	InitialContext     map[string]interface{}    `json:"initial_context"`
+	ReuseSourceType    string                    `json:"reuse_source_type"`
+	ReuseSourceID      string                    `json:"reuse_source_id"`
+	ReuseSourceName    string                    `json:"reuse_source_name"`
+	WorkflowDefinition models.WorkflowDefinition `json:"workflow_definition"`
+}
+
+type saveWorkflowArgs struct {
+	WorkflowID         string                    `json:"workflow_id"`
+	WorkflowDefinition models.WorkflowDefinition `json:"workflow_definition"`
+}
+
+type updateWorkflowArgs struct {
+	WorkflowID         string                    `json:"workflow_id"`
+	WorkflowDefinition models.WorkflowDefinition `json:"workflow_definition"`
+}
+
+type runWorkflowArgs struct {
+	WorkflowID     string                 `json:"workflow_id"`
+	InitialContext map[string]interface{} `json:"initial_context"`
+}
+
+type composerHandoffArgs struct {
+	Title                    string                 `json:"title"`
+	IntentSummary            string                 `json:"intent_summary"`
+	WorkflowGoal             string                 `json:"workflow_goal"`
+	Constraints              []string               `json:"constraints"`
+	RelevantOutputs          map[string]interface{} `json:"relevant_outputs"`
+	InitialContext           map[string]interface{} `json:"initial_context"`
+	SuggestedWorkflowOutline string                 `json:"suggested_workflow_outline"`
+	CreateThread             *bool                  `json:"create_thread"`
 }
 
 type pythonTaskExecution struct {
@@ -235,8 +283,6 @@ type pythonTaskExecution struct {
 	workerAvailable bool
 	errMsg          string
 }
-
-// --- Stub handlers (wired in subsequent milestones) ---
 
 func (d *Dispatcher) handleListWorkflows(ctx context.Context, argsJSON string, userID string) (interface{}, error) {
 	logging.LogInfo("LLM tool call: list_workflows")
@@ -271,11 +317,13 @@ func (d *Dispatcher) handleListWorkflows(ctx context.Context, argsJSON string, u
 	}
 
 	var results []workflowSummary
+	filter := strings.ToLower(strings.TrimSpace(args.Filter))
 	for _, wf := range workflows {
-		// apply optional filtering
-		if args.Filter != "" {
-			// very basic contains
-			// In production, we'd want case-insensitive matching, but let's keep it simple
+		if filter != "" {
+			candidate := strings.ToLower(strings.TrimSpace(wf.Name + " " + wf.Description))
+			if !strings.Contains(candidate, filter) {
+				continue
+			}
 		}
 
 		var nodes []nodeSummary
@@ -295,43 +343,10 @@ func (d *Dispatcher) handleListWorkflows(ctx context.Context, argsJSON string, u
 			Nodes:       nodes,
 		})
 	}
+	if len(results) == 0 {
+		return "No saved workflows matched the current task.", nil
+	}
 	return results, nil
-}
-
-func (d *Dispatcher) handleRunWorkflow(ctx context.Context, argsJSON string, userID string) (interface{}, error) {
-	logging.LogInfo("LLM tool call: run_workflow")
-	var args struct {
-		WorkflowID string                 `json:"workflow_id"`
-		Inputs     map[string]interface{} `json:"inputs"`
-	}
-	if err := json.Unmarshal([]byte(argsJSON), &args); err != nil {
-		return nil, fmt.Errorf("failed to parse run_workflow args: %w", err)
-	}
-
-	if args.WorkflowID == "" {
-		return nil, fmt.Errorf("workflow_id is required")
-	}
-
-	// 1. Create and start instance
-	instance, err := d.stateManager.CreateAndStartWorkflowInstance(
-		ctx,
-		args.WorkflowID,
-		userID,
-		args.Inputs,
-		state.WithInvocationMode("sync"), // LLMs usually wait for result
-	)
-	if err != nil {
-		return nil, fmt.Errorf("failed to start workflow: %w", err)
-	}
-
-	// 2. Wait for completion (60 seconds max)
-	res, err := d.stateManager.WaitForWorkflowCompletion(ctx, instance.InstanceID, 60)
-	if err != nil {
-		return nil, fmt.Errorf("workflow execution failed or timed out: %w", err)
-	}
-
-	// 3. Return the result
-	return res, nil
 }
 
 func (d *Dispatcher) handleListLibraryAssets(ctx context.Context, argsJSON string, userID string) (interface{}, error) {
@@ -434,105 +449,205 @@ func (d *Dispatcher) handleListNodeTypes(_ context.Context, _ string) (interface
 	}, nil
 }
 
-func (d *Dispatcher) handleCreateWorkflowDraft(_ context.Context, toolCall ToolCall, userID string) (interface{}, *ToolResultMetadata, error) {
-	logging.LogInfo("LLM tool call: create_workflow_draft")
+func (d *Dispatcher) handlePreviewWorkflow(ctx context.Context, toolCall ToolCall, userID string, threadID string) (interface{}, *ToolResultMetadata, error) {
+	logging.LogInfo("LLM tool call: preview_workflow")
+
+	var args previewWorkflowArgs
+	if err := json.Unmarshal([]byte(toolCall.Arguments), &args); err != nil {
+		return nil, nil, fmt.Errorf("failed to parse preview_workflow args: %w", err)
+	}
+	if strings.TrimSpace(threadID) == "" {
+		return nil, nil, fmt.Errorf("thread context is required to create a workflow preview")
+	}
 
 	startedAt := time.Now()
-	metadata := buildToolMetadata(toolCall.Name, models.WorkflowDraftArtifactType, 0, false, "")
-	metadata.FlowKind = models.WorkflowDraftArtifactType
-
-	var args workflowDraftArgs
-	if err := json.Unmarshal([]byte(toolCall.Arguments), &args); err != nil {
-		metadata.ElapsedMs = time.Since(startedAt).Milliseconds()
-		metadata.Status = "failed"
-		return nil, metadata, fmt.Errorf("failed to parse create_workflow_draft args: %w", err)
+	message, err := d.workflowManager.CreateLLMThreadWorkflowPreview(ctx, threadID, userID, &models.CreateWorkflowPreviewRequest{
+		WorkflowDefinition: args.WorkflowDefinition,
+		IntentSummary:      strings.TrimSpace(args.IntentSummary),
+		InitialContext:     args.InitialContext,
+		ReuseSourceType:    strings.TrimSpace(args.ReuseSourceType),
+		ReuseSourceID:      strings.TrimSpace(args.ReuseSourceID),
+		ReuseSourceName:    strings.TrimSpace(args.ReuseSourceName),
+	})
+	metadata := buildToolMetadata(toolCall.Name, "preview", time.Since(startedAt), err == nil, errorText(err))
+	if metadata != nil {
+		metadata.FlowKind = "workflow_preview"
 	}
-
-	definition := args.WorkflowDefinition
-	if strings.TrimSpace(definition.Name) == "" {
-		definition.Name = strings.TrimSpace(args.DraftName)
-	}
-	if strings.TrimSpace(definition.Description) == "" {
-		definition.Description = strings.TrimSpace(args.Description)
-	}
-	if strings.TrimSpace(definition.WorkflowID) == "" {
-		definition.WorkflowID = fmt.Sprintf("draft-%s", sanitizeSyntheticID(toolCall.ID))
-	}
-	definition.UserID = userID
-	for idx := range definition.Nodes {
-		if definition.Nodes[idx].NodeType == "python" && strings.TrimSpace(definition.Nodes[idx].FunctionName) == "" {
-			definition.Nodes[idx].FunctionName = "main"
-		}
-	}
-
-	metadata.WorkflowID = definition.WorkflowID
-
-	if err := validateWorkflowDraftProvenance(&definition, args.NodeProvenance); err != nil {
-		artifact := models.WorkflowDraftArtifact{
-			ArtifactType:   models.WorkflowDraftArtifactType,
-			DraftID:        fmt.Sprintf("draft-%s", sanitizeSyntheticID(toolCall.ID)),
-			Title:          definition.Name,
-			Description:    definition.Description,
-			IntentSummary:  strings.TrimSpace(args.IntentSummary),
-			Definition:     definition,
-			NodeProvenance: args.NodeProvenance,
-			Validation: models.WorkflowDraftValidation{
-				Valid:                false,
-				NodeCount:            len(definition.Nodes),
-				FlowEdgeCount:        countFlowEdges(definition.Nodes),
-				InputConnectionCount: countInputConnections(definition.Nodes),
-				Errors:               []string{err.Error()},
-			},
-		}
-		metadata.ElapsedMs = time.Since(startedAt).Milliseconds()
-		metadata.Status = "failed"
-		return artifact, metadata, err
-	}
-
-	runtime, err := d.workflowManager.ValidateWorkflowDefinition(&definition)
 	if err != nil {
-		artifact := models.WorkflowDraftArtifact{
-			ArtifactType:   models.WorkflowDraftArtifactType,
-			DraftID:        fmt.Sprintf("draft-%s", sanitizeSyntheticID(toolCall.ID)),
-			Title:          definition.Name,
-			Description:    definition.Description,
-			IntentSummary:  strings.TrimSpace(args.IntentSummary),
-			Definition:     definition,
-			NodeProvenance: args.NodeProvenance,
-			Validation: models.WorkflowDraftValidation{
-				Valid:                false,
-				NodeCount:            len(definition.Nodes),
-				FlowEdgeCount:        countFlowEdges(definition.Nodes),
-				InputConnectionCount: countInputConnections(definition.Nodes),
-				Errors:               []string{err.Error()},
-			},
+		return nil, metadata, err
+	}
+
+	meta := models.DecodePersistedThreadMessageMetadata(message.Metadata)
+	if metadata != nil && meta.Preview != nil {
+		metadata.WorkflowID = meta.Preview.WorkflowDefinition.WorkflowID
+		metadata.ReuseSourceType = meta.Preview.ReuseSourceType
+		metadata.ReuseSourceID = meta.Preview.ReuseSourceID
+		metadata.ReuseSourceName = meta.Preview.ReuseSourceName
+	}
+
+	return buildWorkflowPreviewToolOutput(message), metadata, nil
+}
+
+func (d *Dispatcher) handleSaveWorkflow(ctx context.Context, toolCall ToolCall, userID string, threadID string) (interface{}, *ToolResultMetadata, error) {
+	logging.LogInfo("LLM tool call: save_workflow")
+
+	var args saveWorkflowArgs
+	if err := json.Unmarshal([]byte(toolCall.Arguments), &args); err != nil {
+		return nil, nil, fmt.Errorf("failed to parse save_workflow args: %w", err)
+	}
+
+	definition, err := d.normalizeWorkflowToolDefinition(args.WorkflowID, args.WorkflowDefinition, userID)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	if _, err := d.workflowManager.GetWorkflowForUser(ctx, definition.WorkflowID, userID); err == nil {
+		return nil, nil, fmt.Errorf("workflow '%s' already exists; use update_workflow instead", definition.WorkflowID)
+	} else if !strings.Contains(err.Error(), "not found") {
+		return nil, nil, fmt.Errorf("failed to check existing workflow: %w", err)
+	}
+
+	startedAt := time.Now()
+	_, err = d.workflowManager.CreateWorkflow(ctx, &definition)
+	metadata := buildToolMetadata(toolCall.Name, "workflow", time.Since(startedAt), err == nil, errorText(err))
+	if metadata != nil {
+		metadata.FlowKind = "workflow_save"
+		metadata.WorkflowID = definition.WorkflowID
+	}
+	if err != nil {
+		return nil, metadata, err
+	}
+
+	savedDefinition, fetchErr := d.workflowManager.GetWorkflowForUser(ctx, definition.WorkflowID, userID)
+	if fetchErr != nil {
+		return nil, metadata, fmt.Errorf("workflow saved but could not be reloaded: %w", fetchErr)
+	}
+
+	previewMessage, err := d.workflowManager.MarkLatestLLMThreadWorkflowPreviewSaved(ctx, threadID, userID, savedDefinition)
+	if err != nil {
+		return nil, metadata, err
+	}
+
+	return buildSaveWorkflowToolOutput(savedDefinition, "created", previewMessage), metadata, nil
+}
+
+func (d *Dispatcher) handleUpdateWorkflow(ctx context.Context, toolCall ToolCall, userID string, threadID string) (interface{}, *ToolResultMetadata, error) {
+	logging.LogInfo("LLM tool call: update_workflow")
+
+	var args updateWorkflowArgs
+	if err := json.Unmarshal([]byte(toolCall.Arguments), &args); err != nil {
+		return nil, nil, fmt.Errorf("failed to parse update_workflow args: %w", err)
+	}
+
+	definition, err := d.normalizeWorkflowToolDefinition(args.WorkflowID, args.WorkflowDefinition, userID)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	if _, err := d.workflowManager.GetWorkflowForUser(ctx, definition.WorkflowID, userID); err != nil {
+		if strings.Contains(err.Error(), "not found") {
+			return nil, nil, fmt.Errorf("workflow '%s' does not exist yet; use save_workflow instead", definition.WorkflowID)
 		}
-		metadata.ElapsedMs = time.Since(startedAt).Milliseconds()
-		metadata.Status = "failed"
-		return artifact, metadata, err
+		return nil, nil, fmt.Errorf("failed to check existing workflow: %w", err)
 	}
 
-	artifact := models.WorkflowDraftArtifact{
-		ArtifactType:   models.WorkflowDraftArtifactType,
-		DraftID:        fmt.Sprintf("draft-%s", sanitizeSyntheticID(toolCall.ID)),
-		Title:          definition.Name,
-		Description:    definition.Description,
-		IntentSummary:  strings.TrimSpace(args.IntentSummary),
-		Definition:     definition,
-		NodeProvenance: args.NodeProvenance,
-		Validation: models.WorkflowDraftValidation{
-			Valid:                true,
-			StartNodes:           runtime.StartNodes,
-			NodeCount:            len(definition.Nodes),
-			FlowEdgeCount:        countFlowEdges(definition.Nodes),
-			InputConnectionCount: countInputConnections(definition.Nodes),
-		},
+	startedAt := time.Now()
+	_, err = d.workflowManager.UpdateWorkflow(ctx, &definition)
+	metadata := buildToolMetadata(toolCall.Name, "workflow", time.Since(startedAt), err == nil, errorText(err))
+	if metadata != nil {
+		metadata.FlowKind = "workflow_update"
+		metadata.WorkflowID = definition.WorkflowID
+	}
+	if err != nil {
+		return nil, metadata, err
 	}
 
-	metadata.ElapsedMs = time.Since(startedAt).Milliseconds()
-	metadata.Status = "completed"
-	metadata.Success = true
-	return artifact, metadata, nil
+	savedDefinition, fetchErr := d.workflowManager.GetWorkflowForUser(ctx, definition.WorkflowID, userID)
+	if fetchErr != nil {
+		return nil, metadata, fmt.Errorf("workflow updated but could not be reloaded: %w", fetchErr)
+	}
+
+	previewMessage, err := d.workflowManager.MarkLatestLLMThreadWorkflowPreviewSaved(ctx, threadID, userID, savedDefinition)
+	if err != nil {
+		return nil, metadata, err
+	}
+
+	return buildSaveWorkflowToolOutput(savedDefinition, "updated", previewMessage), metadata, nil
+}
+
+func (d *Dispatcher) handleRunWorkflow(ctx context.Context, toolCall ToolCall, userID string) (interface{}, *ToolResultMetadata, error) {
+	logging.LogInfo("LLM tool call: run_workflow")
+
+	var args runWorkflowArgs
+	if err := json.Unmarshal([]byte(toolCall.Arguments), &args); err != nil {
+		return nil, nil, fmt.Errorf("failed to parse run_workflow args: %w", err)
+	}
+
+	workflowID := strings.TrimSpace(args.WorkflowID)
+	if workflowID == "" {
+		return nil, nil, fmt.Errorf("workflow_id is required")
+	}
+	if d.stateManager == nil {
+		return nil, nil, fmt.Errorf("state manager not available")
+	}
+
+	if _, err := d.workflowManager.GetWorkflowForUser(ctx, workflowID, userID); err != nil {
+		return nil, nil, fmt.Errorf("failed to load workflow '%s': %w", workflowID, err)
+	}
+
+	startedAt := time.Now()
+	runResult, err := d.executeWorkflowNow(ctx, workflowID, args.InitialContext, userID)
+	metadata := buildToolMetadata(toolCall.Name, "workflow", time.Since(startedAt), err == nil, errorText(err))
+	if metadata != nil {
+		metadata.FlowKind = "workflow_run"
+		metadata.WorkflowID = workflowID
+	}
+	if err != nil {
+		return nil, metadata, err
+	}
+	if metadata != nil && runResult != nil {
+		metadata.InstanceID = strings.TrimSpace(runResult.InstanceID)
+	}
+
+	return runResult, metadata, nil
+}
+
+func (d *Dispatcher) handleHandoffToComposer(ctx context.Context, toolCall ToolCall, userID string, threadID string) (interface{}, *ToolResultMetadata, error) {
+	logging.LogInfo("LLM tool call: handoff_to_composer")
+
+	var args composerHandoffArgs
+	if err := json.Unmarshal([]byte(toolCall.Arguments), &args); err != nil {
+		return nil, nil, fmt.Errorf("failed to parse handoff_to_composer args: %w", err)
+	}
+	if strings.TrimSpace(threadID) == "" {
+		return nil, nil, fmt.Errorf("thread context is required to create a composer handoff")
+	}
+
+	createThread := true
+	if args.CreateThread != nil {
+		createThread = *args.CreateThread
+	}
+
+	startedAt := time.Now()
+	message, destinationThread, err := d.workflowManager.CreateComposerHandoff(ctx, threadID, userID, &models.CreateComposerHandoffRequest{
+		Title:                    strings.TrimSpace(args.Title),
+		IntentSummary:            strings.TrimSpace(args.IntentSummary),
+		WorkflowGoal:             strings.TrimSpace(args.WorkflowGoal),
+		Constraints:              args.Constraints,
+		RelevantOutputs:          args.RelevantOutputs,
+		InitialContext:           args.InitialContext,
+		SuggestedWorkflowOutline: strings.TrimSpace(args.SuggestedWorkflowOutline),
+		CreateThread:             createThread,
+	})
+	metadata := buildToolMetadata(toolCall.Name, "handoff", time.Since(startedAt), err == nil, errorText(err))
+	if metadata != nil {
+		metadata.FlowKind = "composer_handoff"
+	}
+	if err != nil {
+		return nil, metadata, err
+	}
+
+	return buildHandoffToolOutput(message, destinationThread), metadata, nil
 }
 
 func (d *Dispatcher) handleWebSearch(ctx context.Context, argsJSON string) (interface{}, error) {
@@ -743,15 +858,13 @@ func (d *Dispatcher) handleGenerateAndRunPython(ctx context.Context, toolCall To
 	startedAt := time.Now()
 
 	cleanDeps := sanitizeDependencies(args.Dependencies)
-	saveResult := buildDeferredSaveResult(args.SaveToLibrary)
 	flowOutput := map[string]interface{}{
-		"tool_kind":       "generated_code_flow",
-		"generated_code":  args.Code,
-		"function_name":   args.FunctionName,
-		"inputs":          args.Inputs,
-		"description":     args.Description,
-		"dry_run":         args.DryRun,
-		"save_to_library": saveResult,
+		"tool_kind":      "generated_code_flow",
+		"generated_code": args.Code,
+		"function_name":  args.FunctionName,
+		"inputs":         args.Inputs,
+		"description":    args.Description,
+		"dry_run":        args.DryRun,
 	}
 	if len(cleanDeps) > 0 {
 		flowOutput["dependencies"] = cleanDeps
@@ -936,74 +1049,6 @@ func sanitizeSyntheticID(value string) string {
 	}
 
 	return sanitized
-}
-
-func validateWorkflowDraftProvenance(definition *models.WorkflowDefinition, provenance []models.WorkflowDraftNodeProvenance) error {
-	if definition == nil {
-		return fmt.Errorf("workflow_definition is required")
-	}
-	if len(definition.Nodes) == 0 {
-		return fmt.Errorf("workflow_definition must contain at least one node")
-	}
-	if len(provenance) != len(definition.Nodes) {
-		return fmt.Errorf("node_provenance must include exactly one entry for each drafted node")
-	}
-
-	nodeMap := make(map[string]models.NodeDefinition, len(definition.Nodes))
-	for _, node := range definition.Nodes {
-		nodeMap[node.NodeID] = node
-	}
-
-	seen := make(map[string]struct{}, len(provenance))
-	for _, entry := range provenance {
-		nodeID := strings.TrimSpace(entry.NodeID)
-		if nodeID == "" {
-			return fmt.Errorf("node_provenance contains an entry with an empty node_id")
-		}
-		node, exists := nodeMap[nodeID]
-		if !exists {
-			return fmt.Errorf("node_provenance references unknown node '%s'", nodeID)
-		}
-		if _, exists := seen[nodeID]; exists {
-			return fmt.Errorf("node_provenance contains duplicate entries for node '%s'", nodeID)
-		}
-		seen[nodeID] = struct{}{}
-
-		switch entry.SourceType {
-		case models.WorkflowDraftSourceSavedWorkflow,
-			models.WorkflowDraftSourceLibraryWorkflow,
-			models.WorkflowDraftSourceLibraryNode,
-			models.WorkflowDraftSourceBuiltIn,
-			models.WorkflowDraftSourceGeneratedPython:
-		default:
-			return fmt.Errorf("node '%s' uses unsupported provenance source_type '%s'", nodeID, entry.SourceType)
-		}
-
-		if node.NodeType == "python" && entry.SourceType == models.WorkflowDraftSourceBuiltIn {
-			return fmt.Errorf("python node '%s' must be marked as generated_python or reused from a saved/library source", nodeID)
-		}
-		if entry.SourceType == models.WorkflowDraftSourceGeneratedPython && node.NodeType != "python" {
-			return fmt.Errorf("node '%s' is marked generated_python but is of type '%s'", nodeID, node.NodeType)
-		}
-	}
-
-	return nil
-}
-
-func countFlowEdges(nodes []models.NodeDefinition) int {
-	total := 0
-	for _, node := range nodes {
-		total += len(node.NextNodes)
-	}
-	return total
-}
-
-func countInputConnections(nodes []models.NodeDefinition) int {
-	total := 0
-	for _, node := range nodes {
-		total += len(node.Connections)
-	}
-	return total
 }
 
 func buildToolMetadata(toolName string, nodeType string, duration time.Duration, success bool, errMsg string) *ToolResultMetadata {
@@ -1303,22 +1348,6 @@ func buildGeneratedCodeExecutionResult(
 	return result
 }
 
-func buildDeferredSaveResult(requested bool) map[string]interface{} {
-	status := "not_requested"
-	message := "Save to Library was not requested."
-	if requested {
-		status = "deferred"
-		message = "Saving generated nodes to the library is deferred in this feature and is not executed."
-	}
-
-	return map[string]interface{}{
-		"requested": requested,
-		"supported": false,
-		"status":    status,
-		"message":   message,
-	}
-}
-
 func buildConditionalToolSuccessOutput(
 	condition string,
 	data map[string]interface{},
@@ -1411,4 +1440,144 @@ func parseConditionalBoolean(output interface{}) bool {
 
 	normalized := strings.ToLower(strings.TrimSpace(fmt.Sprint(output)))
 	return normalized == "true" || normalized == "1" || normalized == "yes" || normalized == "on"
+}
+
+func buildWorkflowPreviewToolOutput(message *models.LLMThreadMessage) map[string]interface{} {
+	response := map[string]interface{}{
+		"status": "created",
+	}
+	if message == nil {
+		return response
+	}
+
+	response["preview_message_id"] = message.ID
+	meta := models.DecodePersistedThreadMessageMetadata(message.Metadata)
+	if meta.Preview == nil {
+		return response
+	}
+
+	response["workflow_id"] = meta.Preview.WorkflowDefinition.WorkflowID
+	response["workflow_name"] = meta.Preview.WorkflowDefinition.Name
+	response["intent_summary"] = meta.Preview.IntentSummary
+	response["saved"] = meta.Preview.SavedAt != nil
+	if meta.Preview.ReuseSourceType != "" {
+		response["reuse_source_type"] = meta.Preview.ReuseSourceType
+	}
+	if meta.Preview.ReuseSourceID != "" {
+		response["reuse_source_id"] = meta.Preview.ReuseSourceID
+	}
+	if meta.Preview.ReuseSourceName != "" {
+		response["reuse_source_name"] = meta.Preview.ReuseSourceName
+	}
+
+	return response
+}
+
+func buildSaveWorkflowToolOutput(
+	definition *models.WorkflowDefinition,
+	action string,
+	previewMessage *models.LLMThreadMessage,
+) map[string]interface{} {
+	response := map[string]interface{}{
+		"status": "saved",
+		"action": action,
+	}
+	if definition != nil {
+		response["workflow_id"] = definition.WorkflowID
+		response["workflow_name"] = definition.Name
+	}
+	if previewMessage != nil {
+		response["preview_message_id"] = previewMessage.ID
+	}
+	return response
+}
+
+func buildHandoffToolOutput(message *models.LLMThreadMessage, destinationThread *models.LLMThread) map[string]interface{} {
+	response := map[string]interface{}{
+		"status": "created",
+	}
+	if message == nil {
+		return response
+	}
+
+	response["handoff_message_id"] = message.ID
+	meta := models.DecodePersistedThreadMessageMetadata(message.Metadata)
+	if meta.Handoff == nil {
+		return response
+	}
+
+	response["title"] = meta.Handoff.Title
+	response["workflow_goal"] = meta.Handoff.WorkflowGoal
+	response["source_thread_id"] = meta.Handoff.SourceThreadID
+	if meta.Handoff.DestinationThreadID != "" {
+		response["destination_thread_id"] = meta.Handoff.DestinationThreadID
+	}
+	if destinationThread != nil {
+		response["destination_thread"] = map[string]interface{}{
+			"id":    destinationThread.ID,
+			"title": destinationThread.Title,
+			"mode":  destinationThread.Mode,
+		}
+	}
+
+	return response
+}
+
+func (d *Dispatcher) executeWorkflowNow(
+	ctx context.Context,
+	workflowID string,
+	initialContext map[string]interface{},
+	userID string,
+) (*models.ExecuteWorkflowResponse, error) {
+	instance, err := d.stateManager.CreateAndStartWorkflowInstance(
+		ctx,
+		workflowID,
+		userID,
+		initialContext,
+		state.WithInvocationMode("sync"),
+		state.WithCallerContext(models.CallerContext{
+			Type:   models.CallerAgent,
+			UserID: userID,
+		}),
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	return d.stateManager.WaitForWorkflowCompletion(ctx, instance.InstanceID, 600)
+}
+
+func errorText(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
+}
+
+func (d *Dispatcher) normalizeWorkflowToolDefinition(
+	workflowID string,
+	definition models.WorkflowDefinition,
+	userID string,
+) (models.WorkflowDefinition, error) {
+	workflowID = strings.TrimSpace(workflowID)
+	if workflowID == "" {
+		return models.WorkflowDefinition{}, fmt.Errorf("workflow_id is required")
+	}
+
+	if strings.TrimSpace(definition.WorkflowID) != "" && strings.TrimSpace(definition.WorkflowID) != workflowID {
+		return models.WorkflowDefinition{}, fmt.Errorf("workflow_id must match workflow_definition.workflow_id when both are provided")
+	}
+
+	definition.WorkflowID = workflowID
+	definition.UserID = userID
+	for idx := range definition.Nodes {
+		if definition.Nodes[idx].NodeType == "python" && strings.TrimSpace(definition.Nodes[idx].FunctionName) == "" {
+			definition.Nodes[idx].FunctionName = "main"
+		}
+	}
+	if _, err := d.workflowManager.ValidateWorkflowDefinition(&definition); err != nil {
+		return models.WorkflowDefinition{}, fmt.Errorf("invalid workflow definition: %w", err)
+	}
+
+	return definition, nil
 }

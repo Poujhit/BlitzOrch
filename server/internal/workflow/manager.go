@@ -71,6 +71,13 @@ func (m *Manager) CreateWorkflow(ctx context.Context, apiDef *models.WorkflowDef
 		if err := tx.Create(workflow).Error; err != nil {
 			return fmt.Errorf("failed to save workflow: %w", err)
 		}
+
+		if len(nodes) > 0 {
+			if err := tx.Create(&nodes).Error; err != nil {
+				return fmt.Errorf("failed to save workflow nodes: %w", err)
+			}
+		}
+
 		return nil
 	})
 	if err != nil {

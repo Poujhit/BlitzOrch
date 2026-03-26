@@ -265,7 +265,7 @@ func (o *Orchestrator) runLoop(ctx context.Context, messages []ChatMessage, user
 			}
 
 			// Dispatch the tool call
-			result := o.dispatcher.Dispatch(ctx, tc, userID)
+			result := o.dispatcher.Dispatch(ctx, tc, userID, threadID)
 			if tc.Name == "generate_and_run_python_node" {
 				annotateGeneratedCodeResult(result, generatedCodeAttempt, generatedCodeMaxAttempts)
 				errorSummary := summarizeGeneratedCodeError(result)

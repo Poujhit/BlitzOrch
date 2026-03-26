@@ -303,7 +303,7 @@ func (sm *Manager) UpdateNodeStatus(ctx context.Context, instanceID, nodeID stri
 	instance.EventLog = append(instance.EventLog, event)
 
 	now := time.Now()
-	var outputMap map[string]interface{}
+	outputMap := normalizeWorkflowEventOutput(output)
 	switch newStatus {
 	case models.NodeStatusRunning:
 		nodeInstance.StartedAt = &now
@@ -317,6 +317,7 @@ func (sm *Manager) UpdateNodeStatus(ctx context.Context, instanceID, nodeID stri
 		}
 	case models.NodeStatusFailed:
 		nodeInstance.CompletedAt = &now
+		nodeInstance.Output = output
 		instance.Status = models.InstanceStatusFailed
 		instance.ErrorMessage = fmt.Sprintf("Node '%s' failed: %s", nodeID, message)
 		instance.CompletedAt = &now
@@ -329,6 +330,7 @@ func (sm *Manager) UpdateNodeStatus(ctx context.Context, instanceID, nodeID stri
 			WorkflowID: instance.WorkflowID,
 			NodeID:     nodeID,
 			Status:     string(newStatus),
+			Output:     outputMap,
 			Error:      message,
 			Timestamp:  now,
 		})
@@ -339,6 +341,7 @@ func (sm *Manager) UpdateNodeStatus(ctx context.Context, instanceID, nodeID stri
 			InstanceID: instanceID,
 			WorkflowID: instance.WorkflowID,
 			Status:     string(models.InstanceStatusFailed),
+			Output:     outputMap,
 			Error:      fmt.Sprintf("Node '%s' failed: %s", nodeID, message),
 			Timestamp:  now,
 		})
@@ -376,6 +379,18 @@ func (sm *Manager) UpdateNodeStatus(ctx context.Context, instanceID, nodeID stri
 		}
 	}
 	return nil
+}
+
+func normalizeWorkflowEventOutput(output interface{}) map[string]interface{} {
+	if output == nil {
+		return nil
+	}
+	if m, ok := output.(map[string]interface{}); ok {
+		return m
+	}
+	return map[string]interface{}{
+		"result": output,
+	}
 }
 
 // checkWorkflowCompletionLocked checks if all nodes are complete (must hold instance lock)

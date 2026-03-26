@@ -3,22 +3,24 @@ package api
 import (
 	"fmt"
 	"strings"
+
+	"blitzorch/internal/models"
 )
 
 const assistantMemorySummaryMaxChars = 1200
 
-func normalizePersistedThreadEvents(raw []map[string]interface{}) []persistedThreadEvent {
+func normalizePersistedThreadEvents(raw []map[string]interface{}) []models.PersistedThreadEvent {
 	if len(raw) == 0 {
 		return nil
 	}
 
-	events := make([]persistedThreadEvent, 0, len(raw))
+	events := make([]models.PersistedThreadEvent, 0, len(raw))
 	for _, event := range raw {
 		eventType, _ := event["type"].(string)
 		if strings.TrimSpace(eventType) == "" {
 			continue
 		}
-		events = append(events, persistedThreadEvent{
+		events = append(events, models.PersistedThreadEvent{
 			Type:    eventType,
 			Content: event["content"],
 		})
@@ -114,13 +116,16 @@ func summarizeToolEvent(call map[string]interface{}, result map[string]interface
 		return strings.TrimSpace(fmt.Sprintf("Opened library asset %q (%s %s)", name, assetType, nodeType))
 	case "list_node_types":
 		return summarizeNodeTypes(output)
-	case "create_workflow_draft":
-		return summarizeWorkflowDraft(output)
+	case "preview_workflow":
+		return summarizeWorkflowPreviewToolOutput(output)
+	case "save_workflow":
+		return summarizeSaveWorkflowToolOutput(output)
+	case "update_workflow":
+		return summarizeSaveWorkflowToolOutput(output)
 	case "run_workflow":
-		if workflowID, _ := args["workflow_id"].(string); workflowID != "" {
-			return fmt.Sprintf("Ran saved workflow %s", workflowID)
-		}
-		return "Ran a saved workflow"
+		return summarizeRunWorkflowToolOutput(output)
+	case "handoff_to_composer":
+		return summarizeComposerHandoffOutput(output)
 	case "web_search":
 		query, _ := args["query"].(string)
 		return summarizeSearchResults(query, output)
@@ -244,23 +249,70 @@ func summarizeNodeTypes(output interface{}) string {
 	return fmt.Sprintf("Checked built-in node types: %s", strings.Join(types, ", "))
 }
 
-func summarizeWorkflowDraft(output interface{}) string {
+func summarizeWorkflowPreviewToolOutput(output interface{}) string {
 	outputMap, _ := output.(map[string]interface{})
-	title, _ := outputMap["title"].(string)
-	validationMap, _ := outputMap["validation"].(map[string]interface{})
-	nodeCount := 0
-	if rawCount, ok := validationMap["node_count"].(float64); ok {
-		nodeCount = int(rawCount)
+	status, _ := outputMap["status"].(string)
+	name, _ := outputMap["workflow_name"].(string)
+	if status != "created" {
+		return "Prepared a workflow preview"
 	}
+	if name != "" {
+		return fmt.Sprintf("Prepared workflow preview %q", clipWithEllipsis(name, 80))
+	}
+	if workflowID, _ := outputMap["workflow_id"].(string); workflowID != "" {
+		return fmt.Sprintf("Prepared workflow preview %s", workflowID)
+	}
+	return "Prepared a workflow preview"
+}
 
-	switch {
-	case title != "" && nodeCount > 0:
-		return fmt.Sprintf("Drafted workflow %q with %d nodes", clipWithEllipsis(title, 80), nodeCount)
-	case title != "":
-		return fmt.Sprintf("Drafted workflow %q", clipWithEllipsis(title, 80))
-	default:
-		return "Created a workflow draft artifact"
+func summarizeSaveWorkflowToolOutput(output interface{}) string {
+	outputMap, _ := output.(map[string]interface{})
+	name, _ := outputMap["workflow_name"].(string)
+	action, _ := outputMap["action"].(string)
+	if name == "" {
+		name, _ = outputMap["workflow_id"].(string)
 	}
+	if action == "" {
+		action = "saved"
+	}
+	if name != "" {
+		verb := action
+		if len(verb) > 0 {
+			verb = strings.ToUpper(verb[:1]) + verb[1:]
+		}
+		return fmt.Sprintf("%s workflow %q", verb, clipWithEllipsis(name, 80))
+	}
+	return "Saved workflow"
+}
+
+func summarizeRunWorkflowToolOutput(output interface{}) string {
+	outputMap, _ := output.(map[string]interface{})
+	workflowID, _ := outputMap["workflow_id"].(string)
+	status, _ := outputMap["status"].(string)
+	instanceID, _ := outputMap["instance_id"].(string)
+	switch {
+	case workflowID != "" && status != "":
+		return fmt.Sprintf("Ran workflow %s (%s)", workflowID, status)
+	case workflowID != "" && instanceID != "":
+		return fmt.Sprintf("Ran workflow %s (run %s)", workflowID, instanceID)
+	case workflowID != "":
+		return fmt.Sprintf("Ran workflow %s", workflowID)
+	default:
+		return "Ran a workflow"
+	}
+}
+
+func summarizeComposerHandoffOutput(output interface{}) string {
+	outputMap, _ := output.(map[string]interface{})
+	status, _ := outputMap["status"].(string)
+	title, _ := outputMap["title"].(string)
+	if status != "created" {
+		return "Prepared a composer handoff"
+	}
+	if title != "" {
+		return fmt.Sprintf("Created composer handoff %q", clipWithEllipsis(title, 80))
+	}
+	return "Created a composer handoff"
 }
 
 func strconvQuote(value string) string {
