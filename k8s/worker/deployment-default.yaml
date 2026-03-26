@@ -8,7 +8,7 @@ metadata:
     component: worker
     tier: default
 spec:
-  replicas: 2
+  replicas: 1
   selector:
     matchLabels:
       app: blitzorch
@@ -26,22 +26,22 @@ spec:
           image: blitzorch-worker
           env:
             - name: NATS_URL
-              value: "nats://nats:4222"
+              value: 'nats://nats:4222'
             - name: NATS_SUBJECT
-              value: "blitzorch.tasks.python.default"
+              value: 'blitzorch.tasks.python.default'
             - name: WORKER_QUEUE
-              value: "python-workers-default"
+              value: 'python-workers-default'
             - name: PACKAGES_DIR
-              value: "/packages"
+              value: '/packages'
             - name: PYTHONPATH
-              value: "/packages"
+              value: '/packages'
           resources:
             requests:
-              cpu: "250m"
-              memory: "256Mi"
+              cpu: '250m'
+              memory: '256Mi'
             limits:
-              cpu: "500m"
-              memory: "512Mi"
+              cpu: '500m'
+              memory: '512Mi'
           volumeMounts:
             - name: packages
               mountPath: /packages
