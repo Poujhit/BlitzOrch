@@ -149,7 +149,7 @@ export function Layout() {
               <div className="text-xs font-semibold uppercase tracking-[0.2em] text-muted-foreground">New thread</div>
               <h2 className="mt-2 text-2xl font-semibold text-foreground">Create a persistent chat thread</h2>
               <p className="mt-1 text-sm text-muted-foreground">
-                Choose a title and fixed mode. Composer drafts reusable workflows from intent; orchestrator focuses on running work.
+                Choose a title and fixed mode. Composer builds workflows; orchestrator solves tasks directly and can hand off solved work to composer when you ask.
               </p>
             </div>
 
@@ -181,7 +181,7 @@ export function Layout() {
                     }`}
                   >
                     <div className="text-sm font-semibold text-foreground">Orchestrator</div>
-                    <div className="mt-1 text-sm leading-relaxed text-muted-foreground">Uses the workflow-aware agent path, resumes with compact saved thread memory, prefers saved workflows/library assets first, and can do read-only web search/page reading when needed.</div>
+                    <div className="mt-1 text-sm leading-relaxed text-muted-foreground">Solves requests with direct tools, reuses prior workflow context on follow-ups, and runs saved workflows directly when you ask.</div>
                   </button>
                   <button
                     type="button"
@@ -193,7 +193,7 @@ export function Layout() {
                     }`}
                   >
                     <div className="text-sm font-semibold text-foreground">Composer</div>
-                    <div className="mt-1 text-sm leading-relaxed text-muted-foreground">Inspects saved workflows, library assets, and built-ins first, then drafts a validated workflow artifact without saving or running it by default.</div>
+                    <div className="mt-1 text-sm leading-relaxed text-muted-foreground">Builds workflows from direct requests or orchestrator handoffs, reuses saved assets first, and shows the exact workflow config in chat before saving.</div>
                   </button>
                 </div>
               </div>

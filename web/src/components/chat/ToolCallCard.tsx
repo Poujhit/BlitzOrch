@@ -1,9 +1,7 @@
 import { useState, memo } from 'react';
-import { Loader2, ChevronDown, ChevronRight, AlertCircle, AlertTriangle, Wrench, Globe, Filter, Clock3, Code2, GitBranch, Search } from 'lucide-react';
+import { Loader2, ChevronDown, ChevronRight, AlertCircle, AlertTriangle, Wrench, Globe, Filter, Clock3, Code2, GitBranch, Search, PlayCircle, Save } from 'lucide-react';
 import type { LLMEvent, ToolResultMetadata } from '@/types/llm';
 import { CodeCard } from './CodeCard';
-import { ComposerDraftCard } from './ComposerDraftCard';
-import { WorkflowResultCard } from './WorkflowResultCard';
 
 interface Props {
   call: LLMEvent;
@@ -11,21 +9,16 @@ interface Props {
   lifecycleEvents?: LLMEvent[];
 }
 
-export const ToolCallCard = memo(function ToolCallCard({ call, result, lifecycleEvents }: Props) {
+export const ToolCallCard = memo(function ToolCallCard({
+  call,
+  result,
+  lifecycleEvents,
+}: Props) {
   const [isOpen, setIsOpen] = useState(false);
   const callContent = call.content as { id?: string; tool?: string; arguments?: Record<string, unknown> };
 
-  // Directly render WorkflowResultCard for run_workflow calls
-  if (callContent?.tool === 'run_workflow') {
-    return <WorkflowResultCard call={call} result={result} />;
-  }
-
   if (callContent?.tool === 'generate_and_run_python_node') {
     return <CodeCard call={call} result={result} lifecycleEvents={lifecycleEvents} />;
-  }
-
-  if (callContent?.tool === 'create_workflow_draft') {
-    return <ComposerDraftCard call={call} result={result} />;
   }
 
   const resultContent = result?.content as { output?: unknown; error?: string; metadata?: ToolResultMetadata } | undefined;
@@ -76,6 +69,12 @@ export const ToolCallCard = memo(function ToolCallCard({ call, result, lifecycle
             <div className="mt-2 flex flex-wrap items-center gap-2 text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">
               <span className="rounded bg-black/5 px-1.5 py-0.5">{metadata.status}</span>
               {metadata.node_id && <span className="rounded bg-black/5 px-1.5 py-0.5">{metadata.node_id}</span>}
+              {metadata.reuse_source_type && (
+                <span className="rounded bg-cyan-500/10 px-1.5 py-0.5 text-cyan-300">
+                  {formatReuseLabel(metadata.reuse_source_type)}
+                  {metadata.reuse_source_name ? ` · ${metadata.reuse_source_name}` : ''}
+                </span>
+              )}
               {elapsedLabel && <span className="rounded bg-black/5 px-1.5 py-0.5">{elapsedLabel}</span>}
             </div>
           )}
@@ -135,7 +134,14 @@ function getToolIcon(toolName: string) {
       return GitBranch;
     case 'list_node_types':
       return Filter;
-    case 'create_workflow_draft':
+    case 'preview_workflow':
+      return GitBranch;
+    case 'run_workflow':
+      return PlayCircle;
+    case 'save_workflow':
+    case 'update_workflow':
+      return Save;
+    case 'handoff_to_composer':
       return GitBranch;
     case 'fetch_webpage':
     case 'read_webpage':
@@ -169,8 +175,16 @@ function getToolLabel(toolName: string) {
       return 'Inspect Workflow';
     case 'list_node_types':
       return 'Built-in Node Types';
-    case 'create_workflow_draft':
-      return 'Workflow Draft';
+    case 'preview_workflow':
+      return 'Workflow Preview';
+    case 'save_workflow':
+      return 'Save Workflow';
+    case 'update_workflow':
+      return 'Update Workflow';
+    case 'run_workflow':
+      return 'Run Workflow';
+    case 'handoff_to_composer':
+      return 'Composer Handoff';
     case 'fetch_webpage':
       return 'Fetch Webpage';
     case 'read_webpage':
@@ -187,8 +201,6 @@ function getToolLabel(toolName: string) {
       return 'Delay';
     case 'list_workflows':
       return 'List Workflows';
-    case 'run_workflow':
-      return 'Run Workflow';
     default:
       return toolName.replaceAll('_', ' ');
   }
@@ -236,6 +248,19 @@ function isWorkerUnavailableError(metadata: ToolResultMetadata | undefined, erro
   return (metadata?.node_type === 'python' || metadata?.node_type === 'conditional') && isWorkerUnavailableMessage(error);
 }
 
+function formatReuseLabel(sourceType: ToolResultMetadata['reuse_source_type']) {
+  switch (sourceType) {
+    case 'saved_workflow':
+      return 'reused workflow';
+    case 'library_node':
+      return 'reused library node template';
+    case 'library_workflow':
+      return 'reused library workflow template';
+    default:
+      return sourceType ?? 'reused asset';
+  }
+}
+
 function isWorkerUnavailableMessage(error?: string) {
   if (!error) {
     return false;
@@ -270,7 +295,78 @@ function renderToolOutput(toolName: string, output: unknown) {
     return renderWebpageOutput(output as Record<string, unknown>);
   }
 
+  if (toolName === 'save_workflow' || toolName === 'update_workflow') {
+    return renderSaveWorkflowOutput(output as Record<string, unknown>);
+  }
+
+  if (toolName === 'run_workflow') {
+    return renderRunWorkflowOutput(output as Record<string, unknown>);
+  }
+
   return null;
+}
+
+function renderSaveWorkflowOutput(output: Record<string, unknown>) {
+  const workflowName = typeof output.workflow_name === 'string' ? output.workflow_name : '';
+  const workflowId = typeof output.workflow_id === 'string' ? output.workflow_id : '';
+  const action = typeof output.action === 'string' ? output.action : 'saved';
+  const headlineAction = action === 'updated' ? 'updated' : 'saved';
+
+  return (
+    <div className="space-y-2 rounded-lg border border-border/40 bg-black/5 p-3">
+      <div className="text-sm font-medium text-foreground">
+        {workflowName || workflowId || 'Workflow'} {headlineAction}
+      </div>
+      <div className="flex flex-wrap gap-2 text-[11px]">
+        <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-emerald-300">
+          {action}
+        </span>
+        {workflowId ? (
+          <span className="rounded-full border border-border/40 bg-background/80 px-2.5 py-1 text-muted-foreground">
+            {workflowId}
+          </span>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function renderRunWorkflowOutput(output: Record<string, unknown>) {
+  const workflowId = typeof output.workflow_id === 'string' ? output.workflow_id : '';
+  const instanceId = typeof output.instance_id === 'string' ? output.instance_id : '';
+  const status = typeof output.status === 'string' ? output.status : '';
+  const nodeOutputs = output.node_outputs && typeof output.node_outputs === 'object' ? output.node_outputs : null;
+
+  return (
+    <div className="space-y-3 rounded-lg border border-border/40 bg-black/5 p-3">
+      <div className="flex flex-wrap gap-2 text-[11px]">
+        {workflowId ? (
+          <span className="rounded-full border border-cyan-500/30 bg-cyan-500/10 px-2.5 py-1 text-cyan-300">
+            {workflowId}
+          </span>
+        ) : null}
+        {instanceId ? (
+          <span className="rounded-full border border-border/40 bg-background/80 px-2.5 py-1 text-muted-foreground">
+            run {instanceId}
+          </span>
+        ) : null}
+        {status ? (
+          <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-emerald-300">
+            {status}
+          </span>
+        ) : null}
+      </div>
+
+      {nodeOutputs ? (
+        <div>
+          <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Node Outputs</div>
+          <pre className="custom-scrollbar max-h-48 overflow-y-auto overflow-x-auto rounded-lg border border-border/40 bg-background/70 p-2 font-mono text-xs text-muted-foreground">
+            {JSON.stringify(nodeOutputs, null, 2)}
+          </pre>
+        </div>
+      ) : null}
+    </div>
+  );
 }
 
 function renderWebSearchOutput(output: Record<string, unknown>) {

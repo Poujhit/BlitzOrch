@@ -17,13 +17,17 @@ import {
 import apiClient from '@/lib/api';
 import type {
   AskUserPayload,
+  ComposerHandoff,
   LLMEvent,
   LLMThreadMode,
   LLMThreadMessage,
+  WorkflowPreview,
   ToolResultMetadata,
 } from '@/types/llm';
 import { AskUserCard } from '@/components/chat/AskUserCard';
+import { ComposerHandoffCard } from '@/components/chat/ComposerHandoffCard';
 import { ToolCallCard } from '@/components/chat/ToolCallCard';
+import { WorkflowPreviewCard } from '@/components/chat/WorkflowPreviewCard';
 import { StepIndicator, type StepIndicatorItem } from '@/components/chat/StepIndicator';
 import { ConversationPane } from '@/components/chat-workspace/ConversationPane';
 import { ContextPane } from '@/components/chat-workspace/ContextPane';
@@ -34,6 +38,8 @@ interface ChatMsg {
   role: 'user' | 'assistant';
   content: string;
   timestamp: Date;
+  preview?: WorkflowPreview | null;
+  handoff?: ComposerHandoff | null;
   startedAtMs?: number;
   elapsedMs?: number;
   events: LLMEvent[];
@@ -53,6 +59,8 @@ function createChatMessage(role: 'user' | 'assistant', content = '', isStreaming
     role,
     content,
     timestamp: new Date(),
+    preview: null,
+    handoff: null,
     startedAtMs: isStreaming ? Date.now() : undefined,
     events: [],
     isStreaming,
@@ -66,6 +74,8 @@ function hydrateThreadMessages(messages: LLMThreadMessage[]): ChatMsg[] {
     role: message.role,
     content: getHydratedMessageContent(message),
     timestamp: new Date(message.created_at),
+    preview: message.metadata?.preview ?? null,
+    handoff: message.metadata?.handoff ?? null,
     events: message.metadata?.events ?? [],
     isStreaming: false,
     thinkingContent: '',
@@ -73,6 +83,10 @@ function hydrateThreadMessages(messages: LLMThreadMessage[]): ChatMsg[] {
 }
 
 function getHydratedMessageContent(message: LLMThreadMessage): string {
+  if (message.metadata?.preview || message.metadata?.handoff) {
+    return '';
+  }
+
   if (message.content) {
     return message.content;
   }
@@ -141,14 +155,14 @@ function getModeAppearance(mode: LLMThreadMode | null | undefined) {
       iconColorClass: 'text-amber-300',
       assistantIconClass: 'border-amber-400/20 bg-amber-500/10',
       assistantIconColorClass: 'text-amber-300',
-      emptyTitle: 'What workflow should I draft?',
-      emptyDescription: 'Composer inspects saved workflows, reusable library assets, and built-in node types before drafting a valid workflow definition for you.',
+      emptyTitle: 'What workflow should I build?',
+      emptyDescription: 'Composer reuses saved workflows, library assets, and built-in node types first, then assembles the workflow and shows the exact config in chat before saving.',
       suggestions: [
-        'Draft a workflow that reuses my Slack alert template for failed ETL jobs',
-        'Build a webhook intake workflow using saved assets where possible',
-        'Design a draft workflow to sync a CSV to Airtable and only use Python if needed',
+        'Build a workflow that reuses my Slack alert template for failed ETL jobs',
+        'Create a webhook intake workflow using saved assets where possible',
+        'Compose a CSV to Airtable workflow and only use Python if needed',
       ],
-      inputPlaceholder: 'Describe the workflow you want drafted...',
+      inputPlaceholder: 'Describe the workflow you want to build...',
     };
   }
 
@@ -161,11 +175,11 @@ function getModeAppearance(mode: LLMThreadMode | null | undefined) {
     assistantIconClass: 'border-primary/20 bg-primary/10',
     assistantIconColorClass: 'text-primary',
     emptyTitle: 'What would you like to do?',
-    emptyDescription: 'This orchestrator thread will persist its messages, tool steps, and assistant responses across refreshes.',
+    emptyDescription: 'This orchestrator thread solves tasks directly, reuses prior workflow context on follow-ups, and can hand off solved work to composer when you ask to turn it into a workflow.',
     suggestions: [
       'List all my workflows',
       'Fetch the top Hacker News posts',
-      'Run my data pipeline workflow',
+      'Run my saved data pipeline workflow',
     ],
     inputPlaceholder: 'Message BlitzOrch...',
   };
@@ -240,17 +254,24 @@ export default function ChatPage() {
     }
   }, [input]);
 
-  const syncThread = useCallback(
-    async (targetThreadId: string) => {
-      const latest = await apiClient.getLLMThread(targetThreadId);
-      queryClient.setQueryData(['llmThread', targetThreadId], latest);
+  const applyThreadDetailUpdate = useCallback(
+    async (detail: Awaited<ReturnType<typeof apiClient.getLLMThread>>) => {
+      queryClient.setQueryData(['llmThread', detail.id], detail);
       await queryClient.invalidateQueries(['llmThreads']);
 
-      if (threadId === targetThreadId) {
-        setMessages(hydrateThreadMessages(latest.messages ?? []));
+      if (threadId === detail.id) {
+        setMessages(hydrateThreadMessages(detail.messages ?? []));
       }
     },
     [queryClient, threadId]
+  );
+
+  const syncThread = useCallback(
+    async (targetThreadId: string) => {
+      const latest = await apiClient.getLLMThread(targetThreadId);
+      applyThreadDetailUpdate(latest);
+    },
+    [applyThreadDetailUpdate]
   );
 
   const updateThreadMutation = useMutation(
@@ -610,6 +631,7 @@ export default function ChatPage() {
       <div className="hidden lg:flex w-80 shrink-0 flex-col h-full border-l border-border/30 bg-card/10">
         <ContextPane
           selectedThread={selectedThread}
+          threadDetail={threadDetail}
           onRenameThread={handleRenameThread}
           onArchiveToggle={handleArchiveToggle}
           onDeleteThread={handleDeleteThread}
@@ -972,6 +994,8 @@ const MessageBubble = memo(function MessageBubble({
   const askUserPrompt = getAskUserPrompt(message.events);
   const askUserState = askUserPrompt?.session_id ? askUserStates[askUserPrompt.session_id] : undefined;
   const modeAppearance = getModeAppearance(mode);
+  const preview = message.preview ?? null;
+  const handoff = message.handoff ?? null;
 
   return (
     <div className="group flex items-start gap-4">
@@ -987,7 +1011,19 @@ const MessageBubble = memo(function MessageBubble({
 
         {message.thinkingContent && <ThinkingBlock content={message.thinkingContent} isStreaming={message.isStreaming} />}
 
-        {toolEvents.length > 0 && <ToolCallsSection events={toolEvents} />}
+        {toolEvents.length > 0 && (
+          <ToolCallsSection
+            events={toolEvents}
+          />
+        )}
+
+        {preview && (
+          <WorkflowPreviewCard preview={preview} />
+        )}
+
+        {handoff && (
+          <ComposerHandoffCard handoff={handoff} />
+        )}
 
         {askUserPrompt && (
           <AskUserCard
@@ -1079,7 +1115,11 @@ function ThinkingBlock({ content, isStreaming }: { content: string; isStreaming:
   );
 }
 
-const ToolCallsSection = memo(function ToolCallsSection({ events }: { events: LLMEvent[] }) {
+const ToolCallsSection = memo(function ToolCallsSection({
+  events,
+}: {
+  events: LLMEvent[];
+}) {
   const pairs: { call: LLMEvent; result?: LLMEvent; lifecycleEvents: LLMEvent[] }[] = [];
   const resultMap = new Map<string, LLMEvent>();
   const codeGenEventMap = new Map<string, LLMEvent[]>();
@@ -1133,7 +1173,12 @@ const ToolCallsSection = memo(function ToolCallsSection({ events }: { events: LL
         </div>
       )}
       {pairs.map((pair, idx) => (
-        <ToolCallCard key={idx} call={pair.call} result={pair.result} lifecycleEvents={pair.lifecycleEvents} />
+        <ToolCallCard
+          key={idx}
+          call={pair.call}
+          result={pair.result}
+          lifecycleEvents={pair.lifecycleEvents}
+        />
       ))}
     </div>
   );
@@ -1149,8 +1194,16 @@ function getStepLabel(toolName?: string) {
       return 'Asset';
     case 'list_node_types':
       return 'Built-ins';
-    case 'create_workflow_draft':
-      return 'Draft';
+    case 'preview_workflow':
+      return 'Preview';
+    case 'save_workflow':
+      return 'Save';
+    case 'update_workflow':
+      return 'Update';
+    case 'run_workflow':
+      return 'Run';
+    case 'handoff_to_composer':
+      return 'Handoff';
     case 'web_search':
       return 'Search';
     case 'fetch_webpage':
@@ -1168,10 +1221,8 @@ function getStepLabel(toolName?: string) {
       return 'Codegen';
     case 'execute_delay':
       return 'Delay';
-    case 'run_workflow':
-      return 'Workflow';
     case 'list_workflows':
-      return 'Discovery';
+      return 'Workflows';
     default:
       return toolName ? toolName.replace('execute_', '').split('_').join(' ') : 'Tool';
   }

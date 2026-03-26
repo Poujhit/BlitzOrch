@@ -1,4 +1,4 @@
-import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, FlaskConical, Loader2, RotateCcw, Save, XCircle } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, FlaskConical, Loader2, RotateCcw, XCircle } from 'lucide-react';
 import { memo, useMemo, useState, type ReactNode } from 'react';
 import type { LLMEvent, ToolResultMetadata } from '@/types/llm';
 
@@ -32,10 +32,13 @@ type GeneratedCodeOutput = {
   dry_run?: boolean;
   validation?: Record<string, unknown>;
   execution?: Record<string, unknown>;
-  save_to_library?: unknown;
 };
 
-export const CodeCard = memo(function CodeCard({ call, result, lifecycleEvents = [] }: Props) {
+export const CodeCard = memo(function CodeCard({
+  call,
+  result,
+  lifecycleEvents = [],
+}: Props) {
   const [isOpen, setIsOpen] = useState(true);
   const callContent = call.content as ToolCallContent;
   const resultContent = result?.content as ToolResultContent | undefined;
@@ -47,7 +50,6 @@ export const CodeCard = memo(function CodeCard({ call, result, lifecycleEvents =
   const code = String(output.generated_code ?? args.code ?? '');
   const validation = toRecord(output.validation);
   const execution = toRecord(output.execution);
-  const saveState = toRecord(output.save_to_library);
   const isDone = !!result;
   const errorText = resultContent?.error;
 
@@ -68,7 +70,6 @@ export const CodeCard = memo(function CodeCard({ call, result, lifecycleEvents =
   const executionSuccess = execution?.success === true;
   const executionAttempted = execution?.attempted === true;
   const executionSkipped = execution?.skipped === true || execution?.attempted === false;
-
   return (
     <div className="my-1 overflow-hidden rounded-2xl border border-sky-500/20 bg-card/70 shadow-sm">
       <button
@@ -207,22 +208,6 @@ export const CodeCard = memo(function CodeCard({ call, result, lifecycleEvents =
               </div>
             </Section>
           ) : null}
-
-          <Section label="Save To Library">
-            <div className="flex flex-wrap items-center gap-3 rounded-xl border border-amber-500/20 bg-amber-500/5 p-3">
-              <button
-                type="button"
-                disabled
-                className="inline-flex cursor-not-allowed items-center gap-2 rounded-lg border border-amber-500/20 bg-amber-500/10 px-3 py-2 text-xs font-medium text-amber-200 opacity-70"
-              >
-                <Save className="h-3.5 w-3.5" />
-                Save to Library (Deferred)
-              </button>
-              <div className="text-xs text-muted-foreground">
-                {String(saveState?.message ?? 'Save to Library is deferred in this feature.')}
-              </div>
-            </div>
-          </Section>
         </div>
       )}
     </div>
