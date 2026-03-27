@@ -61,38 +61,38 @@ export function NodeEditorPanel({
   };
 
   return (
-    <div className="absolute top-0 right-0 w-[500px] lg:w-[600px] xl:w-[700px] h-full bg-[#161616]/95 backdrop-blur-3xl shadow-2xl border-l border-white/10 flex flex-col z-50 animate-in slide-in-from-right duration-300">
+    <div className="absolute top-0 right-0 w-[500px] lg:w-[600px] xl:w-[700px] h-full bg-surface-container border-l border-outline flex flex-col z-50 animate-in slide-in-from-right duration-300">
       {/* Header with node type indicator */}
-      <div className="flex items-center justify-between p-5 lg:p-6 border-b border-white/5 bg-[#1c1c1f]/50">
+      <div className="flex items-center justify-between p-5 lg:p-6 border-b border-outline bg-surface-container">
         <div className="flex items-center gap-2">
           <div
-            className="w-2 h-6 rounded-full"
+            className="w-2 h-6"
             style={{ backgroundColor: typeColor }}
           />
           <div>
-            <h3 className="font-semibold text-white/90">{nodeData.node_id || 'Untitled Node'}</h3>
-            <span className="text-[10px] text-white/40 uppercase tracking-widest">{typeInfo?.name || nodeData.node_type}</span>
+            <h3 className="font-semibold text-on-surface">{nodeData.node_id || 'Untitled Node'}</h3>
+            <span className="label-sm text-on-surface-variant">{typeInfo?.name || nodeData.node_type}</span>
           </div>
         </div>
         <button
           onClick={onClose}
-          className="p-1.5 hover:bg-white/10 rounded-full text-white/40 hover:text-white transition-colors"
+          className="p-1.5 hover:bg-surface-container-high text-on-surface-variant hover:text-on-surface transition-colors border border-transparent"
         >
           <X className="h-4 w-4" />
         </button>
       </div>
 
       {/* Tab Navigation */}
-      <div className="flex border-b border-white/5 bg-white/5 px-2 pt-2">
+      <div className="flex border-b border-outline bg-surface-container-high px-2 pt-2">
         {visibleTabs.map(({ id, name, icon: Icon }) => (
           <button
             key={id}
             onClick={() => setActiveTab(id)}
             className={cn(
-              'flex-1 flex items-center justify-center gap-2 px-4 py-3 text-xs lg:text-sm font-semibold tracking-wide transition-all rounded-t-xl',
+              'flex-1 flex items-center justify-center gap-2 px-4 py-3 text-xs lg:text-sm font-semibold tracking-wide transition-all',
               activeTab === id
-                ? 'text-white bg-[#1c1c1f] shadow-[inset_0_1px_1px_rgba(255,255,255,0.05)]'
-                : 'text-white/40 hover:text-white/80 hover:bg-white/5'
+                ? 'text-on-surface bg-surface-container border-t border-x border-outline border-b-0 -mb-[1px]'
+                : 'text-on-surface-variant hover:text-on-surface hover:bg-surface-container'
             )}
             style={activeTab === id ? { borderTop: `2px solid ${typeColor}` } : { borderTop: '2px solid transparent' }}
           >
@@ -108,44 +108,44 @@ export function NodeEditorPanel({
         {activeTab === 'settings' && (
           <div className="space-y-4">
             <div>
-              <label className="block text-xs font-medium text-muted-foreground mb-1.5">Node ID</label>
+              <label className="block text-xs font-medium text-on-surface-variant mb-1.5">Node ID</label>
               <input
                 type="text"
                 value={nodeData.node_id}
                 onChange={(e) => onUpdateField('node_id', e.target.value)}
-                className="w-full px-3 py-2 bg-input border border-border rounded-lg text-sm text-foreground focus:ring-2 focus:ring-primary/50 focus:border-primary transition-colors"
+                className="w-full px-3 py-2 bg-surface-container border border-outline-variant text-sm text-on-surface focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary transition-colors"
               />
             </div>
 
             {/* Function Name - only for Python nodes */}
             {nodeData.node_type?.toLowerCase() === 'python' && (
               <div>
-                <label className="block text-xs font-medium text-muted-foreground mb-1.5">Function Name</label>
+                <label className="block text-xs font-medium text-on-surface-variant mb-1.5">Function Name</label>
                 <input
                   type="text"
                   value={nodeData.function_name || ''}
                   onChange={(e) => onUpdateField('function_name', e.target.value)}
-                  className="w-full px-3 py-2 bg-input border border-border rounded-lg text-sm text-foreground focus:ring-2 focus:ring-primary/50 focus:border-primary transition-colors"
+                  className="w-full px-3 py-2 bg-surface-container border border-outline-variant text-sm text-on-surface focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary transition-colors"
                 />
               </div>
             )}
 
             {/* Dynamic Config Fields */}
             {typeInfo?.config_spec && Object.keys(typeInfo.config_spec).length > 0 && (
-              <div className="pt-2 border-t border-border mt-2 space-y-3">
-                <h4 className="text-xs font-semibold text-foreground uppercase tracking-wider">Configuration</h4>
+              <div className="pt-2 border-t border-outline mt-2 space-y-3">
+                <h4 className="text-xs font-semibold text-on-surface uppercase tracking-wider">Configuration</h4>
                 {nodeData.node_type?.toLowerCase() === 'http' && (
-                  <p className="text-[10px] text-emerald-400/90 bg-emerald-500/10 px-3 py-2 rounded-lg border border-emerald-500/20 leading-relaxed">
-                    💡 Use <code className="bg-white/10 px-1 rounded font-mono">$key</code> or <code className="bg-white/10 px-1 rounded font-mono">$node.key</code> in body, headers, and params to reference upstream node outputs.
+                  <p className="text-[10px] text-primary bg-primary/10 px-3 py-2 border border-primary leading-relaxed">
+                    💡 Use <code className="bg-surface-container-high px-1 text-on-surface font-mono">$key</code> or <code className="bg-surface-container-high px-1 text-on-surface font-mono">$node.key</code> in body, headers, and params to reference upstream node outputs.
                   </p>
                 )}
                 {Object.entries(typeInfo.config_spec).map(([key, spec]) => (
                   <div key={key}>
-                    <label className="block text-xs font-medium text-muted-foreground mb-1.5">
-                      {spec.label || spec.title || key}  {spec.required && <span className="text-red-400">*</span>}
+                    <label className="block text-xs font-medium text-on-surface-variant mb-1.5">
+                      {spec.label || spec.title || key}  {spec.required && <span className="text-error">*</span>}
                     </label>
                     {spec.description && spec.type !== 'boolean' && (
-                      <p className="text-[10px] text-muted-foreground mb-1.5">{spec.description}</p>
+                      <p className="text-[10px] text-on-surface-variant mb-1.5">{spec.description}</p>
                     )}
 
                     {/* String input */}
@@ -155,7 +155,7 @@ export function NodeEditorPanel({
                         value={nodeData.config?.[key] ?? spec.default ?? ''}
                         onChange={(e) => handleConfigUpdate(key, e.target.value)}
                         placeholder={spec.description}
-                        className="w-full px-3 py-2 bg-input border border-border rounded-lg text-sm text-foreground focus:ring-2 focus:ring-primary/50 focus:border-primary transition-colors"
+                        className="w-full px-3 py-2 bg-surface-container border border-outline-variant text-sm text-on-surface focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary transition-colors"
                       />
                     )}
 
@@ -165,7 +165,7 @@ export function NodeEditorPanel({
                         type="number"
                         value={nodeData.config?.[key] ?? spec.default ?? 0}
                         onChange={(e) => handleConfigUpdate(key, Number(e.target.value))}
-                        className="w-full px-3 py-2 bg-input border border-border rounded-lg text-sm text-foreground focus:ring-2 focus:ring-primary/50 focus:border-primary transition-colors"
+                        className="w-full px-3 py-2 bg-surface-container border border-outline-variant text-sm text-on-surface focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary transition-colors"
                       />
                     )}
 
@@ -176,9 +176,9 @@ export function NodeEditorPanel({
                           type="checkbox"
                           checked={nodeData.config?.[key] ?? spec.default ?? false}
                           onChange={(e) => handleConfigUpdate(key, e.target.checked)}
-                          className="rounded bg-input border-border text-primary focus:ring-primary"
+                          className="bg-surface-container border-outline-variant text-primary focus:ring-primary"
                         />
-                        <span className="text-sm font-medium text-foreground">{spec.description}</span>
+                        <span className="text-sm font-medium text-on-surface">{spec.description}</span>
                       </div>
                     )}
 
@@ -187,7 +187,7 @@ export function NodeEditorPanel({
                       <select
                         value={nodeData.config?.[key] ?? spec.default ?? ''}
                         onChange={(e) => handleConfigUpdate(key, e.target.value)}
-                        className="w-full px-3 py-2 bg-input border border-border rounded-lg text-sm text-foreground focus:ring-2 focus:ring-primary/50 focus:border-primary transition-colors"
+                        className="w-full px-3 py-2 bg-surface-container border border-outline-variant text-sm text-on-surface focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary transition-colors"
                       >
                         {!nodeData.config?.[key] && !spec.default && (
                           <option value="" disabled>Select {spec.label || key}</option>
@@ -200,7 +200,7 @@ export function NodeEditorPanel({
 
                     {/* JSON editor */}
                     {spec.type === 'json' && (
-                      <div className="border border-border rounded-lg overflow-hidden">
+                      <div className="border border-outline overflow-hidden">
                         <Editor
                           height="100px"
                           defaultLanguage="json"
@@ -243,13 +243,13 @@ export function NodeEditorPanel({
             {onOpenFullScreen && (
               <button
                 onClick={onOpenFullScreen}
-                className="w-full flex items-center justify-center gap-2 py-3 bg-gradient-to-r from-primary/80 to-primary/60 hover:from-primary hover:to-primary/80 text-white rounded-xl shadow-lg border border-white/10 transition-all font-semibold"
+                className="w-full flex items-center justify-center gap-2 py-3 bg-primary hover:bg-primary-dim text-on-primary border border-primary font-semibold label-md transition-all"
               >
-                <Code className="w-5 h-5 text-cyan-200" />
+                <Code className="w-5 h-5 text-on-primary" />
                 Open Full Screen Editor
               </button>
             )}
-            <div className="flex-1 border border-white/10 rounded-xl overflow-hidden shadow-inner bg-[#1e1e1e]">
+            <div className="flex-1 border border-outline overflow-hidden bg-surface-container">
               <Editor
                 height="100%"
                 defaultLanguage="python"
@@ -270,7 +270,7 @@ export function NodeEditorPanel({
                 }}
               />
             </div>
-            <p className="mt-1 text-[10px] text-muted-foreground">
+            <p className="mt-1 text-[10px] text-on-surface-variant">
               Tip: Use <code>inputs.get('key')</code> to access input data.
               {typeInfo && Object.keys(typeInfo.config_spec || {}).length > 0 && (
                 <span> Use <code>config.get('key')</code> to access configuration.</span>
@@ -285,17 +285,17 @@ export function NodeEditorPanel({
             {/* Static Inputs Section */}
             <div className="space-y-2">
               <div className="flex items-center justify-between">
-                <label className="block text-xs font-medium text-foreground">
+                <label className="block text-xs font-medium text-on-surface">
                   Static Inputs
                 </label>
-                <span className="text-[10px] text-muted-foreground bg-muted px-1.5 py-0.5 rounded">
+                <span className="text-[10px] text-on-surface-variant bg-surface-container-high px-1.5 py-0.5 border border-outline-variant">
                   Hardcoded values
                 </span>
               </div>
-              <p className="text-[10px] text-muted-foreground mb-2">
+              <p className="text-[10px] text-on-surface-variant mb-2">
                 Define constant input values that will be available to this node. Connections will override static inputs with the same key.
               </p>
-              <div className="border border-border rounded-lg overflow-hidden">
+              <div className="border border-outline overflow-hidden">
                 <Editor
                   height="150px"
                   defaultLanguage="json"
@@ -327,26 +327,26 @@ export function NodeEditorPanel({
                       <div
                         key={key}
                         className={cn(
-                          "flex items-center justify-between p-2 rounded-lg border",
+                          "flex items-center justify-between p-2 border",
                           isOverridden
-                            ? "bg-muted/30 border-dashed border-muted-foreground/30"
-                            : "bg-primary/5 border-primary/20"
+                            ? "bg-surface-container-high border-dashed border-outline-variant"
+                            : "bg-primary/10 border-primary"
                         )}
                       >
                         <div className="flex items-center gap-2">
                           <span className={cn(
                             "text-sm font-mono",
-                            isOverridden ? "text-muted-foreground line-through" : "text-foreground"
+                            isOverridden ? "text-on-surface-variant line-through" : "text-on-surface"
                           )}>
                             {key}
                           </span>
                           {isOverridden && (
-                            <span className="text-[10px] text-amber-500 bg-amber-500/10 px-1.5 py-0.5 rounded">
+                            <span className="text-[10px] text-on-surface-variant border border-outline px-1.5 py-0.5 mt-0.5">
                               overridden by connection
                             </span>
                           )}
                         </div>
-                        <span className="text-xs text-muted-foreground font-mono truncate max-w-[120px]">
+                        <span className="text-xs text-on-surface-variant font-mono truncate max-w-[120px]">
                           {typeof value === 'object' ? JSON.stringify(value) : String(value)}
                         </span>
                       </div>
@@ -357,24 +357,24 @@ export function NodeEditorPanel({
             </div>
 
             {/* Connected Inputs Section */}
-            <div className="space-y-2 pt-4 border-t border-border">
+            <div className="space-y-2 pt-4 border-t border-outline">
               <div className="flex items-center justify-between">
-                <label className="block text-xs font-medium text-foreground">
+                <label className="block text-xs font-medium text-on-surface">
                   Connected Inputs
                 </label>
-                <span className="text-[10px] text-muted-foreground bg-muted px-1.5 py-0.5 rounded">
+                <span className="text-[10px] text-on-surface-variant bg-surface-container-high px-1.5 py-0.5 border border-outline-variant">
                   From other nodes
                 </span>
               </div>
-              <p className="text-[10px] text-muted-foreground">
+              <p className="text-[10px] text-on-surface-variant">
                 Inputs received from connected upstream nodes. These take precedence over static inputs.
               </p>
 
               {/* Input Schema if available */}
               {typeInfo?.input_schema && (
-                <div className="p-3 bg-muted/30 rounded-lg border border-border mb-4">
-                  <h5 className="text-xs font-semibold text-foreground mb-2">Expected Inputs</h5>
-                  <pre className="text-[10px] font-mono text-muted-foreground whitespace-pre-wrap">
+                <div className="p-3 bg-surface-container-high border border-outline mb-4">
+                  <h5 className="text-xs font-semibold text-on-surface mb-2">Expected Inputs</h5>
+                  <pre className="text-[10px] font-mono text-on-surface-variant whitespace-pre-wrap">
                     {JSON.stringify(typeInfo.input_schema, null, 2)}
                   </pre>
                 </div>
@@ -385,20 +385,20 @@ export function NodeEditorPanel({
                   {Object.entries(nodeData.connections).map(([key, sourceId]) => (
                     <div
                       key={key}
-                      className="flex items-center justify-between p-2.5 bg-info/10 rounded-lg border border-info/20"
+                      className="flex items-center justify-between p-2.5 bg-primary/10 border border-primary"
                     >
                       <div className="flex items-center gap-2">
-                        <ArrowDownToLine className="h-3.5 w-3.5 text-info" />
-                        <span className="text-sm font-mono text-foreground">{key}</span>
+                        <ArrowDownToLine className="h-3.5 w-3.5 text-primary" />
+                        <span className="text-sm font-mono text-on-surface">{key}</span>
                       </div>
-                      <span className="text-xs text-muted-foreground">
-                        from <code className="bg-muted px-1 py-0.5 rounded">{sourceId}</code>
+                      <span className="text-xs text-on-surface-variant">
+                        from <code className="bg-surface-container-high border border-outline px-1 py-0.5">{sourceId}</code>
                       </span>
                     </div>
                   ))}
                 </div>
               ) : (
-                <div className="text-center py-6 text-muted-foreground border border-dashed border-border rounded-lg">
+                <div className="text-center py-6 text-on-surface-variant border border-dashed border-outline-variant">
                   <ArrowDownToLine className="h-6 w-6 mx-auto mb-2 opacity-50" />
                   <p className="text-xs">No connections</p>
                   <p className="text-[10px] mt-1 opacity-75">Connect another node's output to this node</p>
@@ -407,22 +407,22 @@ export function NodeEditorPanel({
             </div>
 
             {/* Test Inputs for Schema Discovery */}
-            <div className="space-y-2 pt-4 border-t border-border">
+            <div className="space-y-2 pt-4 border-t border-outline">
               <div className="flex items-center justify-between">
-                <label className="block text-xs font-medium text-muted-foreground">
+                <label className="block text-xs font-medium text-on-surface-variant">
                   Test Inputs (for Schema Discovery)
                 </label>
-                <Zap className="h-3.5 w-3.5 text-amber-500" />
+                <Zap className="h-3.5 w-3.5 text-primary" />
               </div>
-              <p className="text-[10px] text-muted-foreground mb-2">
+              <p className="text-[10px] text-on-surface-variant mb-2">
                 Provide sample input values to test your node and discover output schema.
                 {nodeData.connections && Object.keys(nodeData.connections).length > 0 && (
                   <span className="block mt-1">
-                    Connected inputs: <code className="bg-muted px-1 rounded">{Object.keys(nodeData.connections).join(', ')}</code>
+                    Connected inputs: <code className="bg-surface-container-high px-1 border border-outline">{Object.keys(nodeData.connections).join(', ')}</code>
                   </span>
                 )}
               </p>
-              <div className="border border-border rounded-lg overflow-hidden">
+              <div className="border border-outline overflow-hidden">
                 <Editor
                   height="120px"
                   defaultLanguage="json"
@@ -452,7 +452,7 @@ export function NodeEditorPanel({
         {/* Outputs Tab */}
         {activeTab === 'outputs' && (
           <div className="space-y-4">
-            <p className="text-xs text-muted-foreground">
+            <p className="text-xs text-on-surface-variant">
               Outputs are inferred from what your function returns.
             </p>
 
@@ -463,10 +463,9 @@ export function NodeEditorPanel({
                 disabled={isSpeedrunning}
                 className={cn(
                   'w-full flex items-center justify-center gap-2 px-4 py-3',
-                  'bg-gradient-to-r from-amber-500 to-orange-500 text-white',
-                  'rounded-lg font-medium shadow-lg hover:shadow-xl',
-                  'disabled:opacity-50 disabled:cursor-not-allowed',
-                  'transition-all duration-200'
+                  'bg-primary hover:bg-primary-dim text-on-primary border border-primary',
+                  'label-md transition-all font-semibold',
+                  'disabled:opacity-50 disabled:cursor-not-allowed'
                 )}
               >
                 <Zap className={cn('h-4 w-4', isSpeedrunning && 'animate-pulse')} />
@@ -476,11 +475,11 @@ export function NodeEditorPanel({
 
             {/* Output Schema if available */}
             {(nodeData.output_schema || typeInfo?.output_schema) && (
-              <div className="p-3 bg-muted/30 rounded-lg border border-border mt-3">
-                <h5 className="text-xs font-semibold text-foreground mb-2">
+              <div className="p-3 bg-surface-container-high border border-outline mt-3">
+                <h5 className="text-xs font-semibold text-on-surface mb-2">
                   {nodeData.output_schema ? 'Inferred Output Schema' : 'Default Output Schema'}
                 </h5>
-                <pre className="text-[10px] font-mono text-muted-foreground whitespace-pre-wrap">
+                <pre className="text-[10px] font-mono text-on-surface-variant whitespace-pre-wrap">
                   {JSON.stringify(nodeData.output_schema || typeInfo?.output_schema, null, 2)}
                 </pre>
               </div>
@@ -488,21 +487,21 @@ export function NodeEditorPanel({
 
             {nodeData.next_nodes && nodeData.next_nodes.length > 0 ? (
               <div className="space-y-2 mt-4">
-                <label className="block text-xs font-medium text-muted-foreground">Connected Outputs</label>
+                <label className="block text-xs font-medium text-on-surface-variant">Connected Outputs</label>
                 {nodeData.next_nodes.map((targetId) => (
                   <div
                     key={targetId}
-                    className="flex items-center justify-between p-2.5 bg-muted/50 rounded-lg border border-border"
+                    className="flex items-center justify-between p-2.5 bg-surface-container-high border border-outline"
                   >
                     <div className="flex items-center gap-2">
-                      <ArrowUpFromLine className="h-3.5 w-3.5 text-muted-foreground" />
-                      <span className="text-sm text-foreground">→ {targetId}</span>
+                      <ArrowUpFromLine className="h-3.5 w-3.5 text-on-surface-variant" />
+                      <span className="text-sm text-on-surface">→ {targetId}</span>
                     </div>
                   </div>
                 ))}
               </div>
             ) : (
-              <div className="text-center py-8 text-muted-foreground">
+              <div className="text-center py-8 text-on-surface-variant">
                 <ArrowUpFromLine className="h-8 w-8 mx-auto mb-2 opacity-50" />
                 <p className="text-sm">No outputs connected</p>
                 <p className="text-xs mt-1">Connect this node to another node's input</p>
@@ -513,13 +512,13 @@ export function NodeEditorPanel({
       </div>
 
       {/* Footer */}
-      <div className="p-5 lg:p-6 border-t border-white/5 bg-[#1c1c1f]/50 backdrop-blur-md">
+      <div className="p-5 lg:p-6 border-t border-outline bg-surface-container">
         <div className="flex gap-3">
           {onSaveToLibrary && (
             <button
               onClick={onSaveToLibrary}
               disabled={isSavingToLibrary}
-              className="flex-1 py-3.5 bg-white/5 text-white/80 rounded-xl hover:bg-white/10 transition-colors font-semibold border border-white/10 text-sm lg:text-base disabled:opacity-50 disabled:cursor-not-allowed"
+              className="flex-1 py-3.5 bg-surface-container-high text-on-surface hover:bg-surface-container-highest transition-colors font-semibold border border-outline text-sm lg:text-base disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {isSavingToLibrary ? 'Saving...' : 'Save to Library'}
             </button>
@@ -529,7 +528,7 @@ export function NodeEditorPanel({
               onClose();
               toast.success('Node updated');
             }}
-            className="flex-1 py-3.5 bg-gradient-to-r from-primary to-accent text-white rounded-xl hover:opacity-90 transition-opacity font-semibold shadow-lg shadow-primary/20 text-sm lg:text-base tracking-wide flex items-center justify-center gap-2"
+            className="flex-1 py-3.5 bg-primary hover:bg-primary-dim text-on-primary border border-primary transition-colors font-semibold text-sm lg:text-base tracking-wide flex items-center justify-center gap-2"
           >
             <span className="opacity-80">✓</span> Save Changes
           </button>

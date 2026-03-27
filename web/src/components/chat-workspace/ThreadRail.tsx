@@ -24,13 +24,13 @@ export function ThreadRail({
   const { user, logout } = useAuth();
 
   return (
-    <div className="flex flex-col h-full bg-gradient-to-b from-card/40 to-background/50">
-      <div className="px-5 py-5 border-b border-border/20">
+    <div className="flex flex-col h-full bg-surface-container">
+      <div className="px-5 py-5 border-b border-outline">
         <div className="flex items-center gap-3 mb-6">
-          <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-primary to-accent flex items-center justify-center shadow-lg shadow-primary/20">
-            <SparklesIcon className="w-4 h-4 text-white" />
+          <div className="w-8 h-8 bg-primary flex items-center justify-center border border-outline">
+            <SparklesIcon className="w-4 h-4 text-on-primary" />
           </div>
-          <h1 className="text-xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-foreground to-foreground/70 tracking-tight">
+          <h1 className="text-xl font-bold tracking-tight text-on-surface uppercase font-mono">
             BlitzOrch AI
           </h1>
         </div>
@@ -38,7 +38,7 @@ export function ThreadRail({
         <button
           type="button"
           onClick={onCreateOpen}
-          className="w-full flex items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground transition-all hover:bg-primary/90 hover:shadow-lg hover:shadow-primary/25"
+          className="w-full flex items-center justify-center gap-2 bg-primary px-4 py-2.5 label-md text-on-primary transition-all hover:bg-primary-dim border border-outline"
         >
           <Plus className="h-4 w-4" />
           New Thread
@@ -71,7 +71,7 @@ export function ThreadRail({
       </div>
 
       {/* Navigation Links to old surfaces */}
-      <div className="p-3 border-t border-border/20 bg-card/30 space-y-1">
+      <div className="p-3 border-t border-outline bg-surface-container space-y-px">
         <NavItem to="/chat" icon={MessageSquare} label="Chat" />
         <NavItem to="/library" icon={BookOpen} label="Library" />
         <NavItem to="/dashboard" icon={Activity} label="System Hub" />
@@ -81,8 +81,8 @@ export function ThreadRail({
       </div>
 
       {/* User Section */}
-      <div className="p-4 border-t border-border/20 bg-background/40">
-        <div className="flex items-center gap-3 p-2 rounded-xl hover:bg-surface/50 transition-colors group">
+      <div className="p-4 border-t border-outline bg-surface-container">
+        <div className="flex items-center gap-3 p-2 hover:bg-secondary/20 transition-colors group border border-transparent hover:border-outline-variant">
           <div className="h-9 w-9 rounded-full bg-gradient-to-br from-card to-secondary flex items-center justify-center border border-white/10 shrink-0">
             <User className="h-4 w-4 text-foreground/80" />
           </div>
@@ -107,7 +107,7 @@ function NavItem({ to, icon: Icon, label }: { to: string; icon: React.ElementTyp
   return (
     <Link
       to={to}
-      className="flex items-center gap-3 px-3 py-2 text-sm font-medium text-muted-foreground rounded-lg hover:bg-secondary/50 hover:text-foreground transition-colors group"
+      className="flex items-center gap-3 px-3 py-2 label-sm text-on-surface-variant hover:bg-secondary/20 hover:text-on-surface transition-colors group border border-transparent hover:border-outline-variant"
     >
       <Icon className="h-4 w-4 transition-transform group-hover:scale-110" />
       <span>{label}</span>
@@ -138,7 +138,7 @@ function ThreadListSection({
           {emptyLabel}
         </div>
       ) : (
-        <div className="space-y-1">
+        <div className="space-y-px">
           {threads.map((thread) => {
             const isSelected = thread.id === selectedThreadId;
             return (
@@ -146,25 +146,25 @@ function ThreadListSection({
                 key={thread.id}
                 type="button"
                 onClick={() => onSelect(thread.id)}
-                className={`w-full flex flex-col items-start px-3 py-2.5 rounded-xl transition-all duration-200 ${
+                className={`w-full flex flex-col items-start px-3 py-2.5 border-b border-outline-variant transition-all duration-200 ${
                   isSelected
-                    ? 'bg-primary/10 text-primary shadow-[inset_0_1px_1px_rgba(255,255,255,0.05)]'
-                    : 'text-muted-foreground hover:bg-secondary/40 hover:text-foreground'
+                    ? 'bg-primary/10 text-primary border-l-2 border-l-primary'
+                    : 'text-on-surface-variant hover:bg-secondary/20 hover:text-on-surface border-l-2 border-l-transparent'
                 }`}
               >
                 <div className="flex w-full items-center justify-between gap-2.5">
-                  <span className={`truncate text-sm ${isSelected ? 'font-semibold text-foreground' : 'font-medium'}`}>
+                  <span className={`truncate text-sm ${isSelected ? 'font-semibold text-on-surface' : 'font-medium'}`}>
                     {thread.title}
                   </span>
                   <div
-                    className={`h-2 w-2 shrink-0 rounded-full ${
+                    className={`h-2 w-2 shrink-0 ${
                       thread.status === 'active' 
-                        ? (isSelected ? 'bg-primary shadow-[0_0_8px_rgba(34,211,238,0.6)]' : 'bg-emerald-400/60') 
-                        : 'bg-muted-foreground/30'
+                        ? (isSelected ? 'bg-primary' : 'bg-primary/60') 
+                        : 'bg-outline'
                     }`}
                   />
                 </div>
-                <div className="mt-1 flex items-center gap-1.5 text-[10px] opacity-70">
+                <div className="mt-1 flex items-center gap-1.5 label-sm opacity-70">
                   <MessageSquare className="h-3 w-3" />
                   <span className="uppercase tracking-wider">{thread.mode}</span>
                   <span className="mx-1">•</span>

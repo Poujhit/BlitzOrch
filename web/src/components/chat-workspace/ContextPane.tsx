@@ -26,16 +26,16 @@ export function ContextPane({
   );
 
   return (
-    <div className="flex h-full flex-col bg-card/10">
-      <div className="border-b border-border/20 bg-background/40 p-5 backdrop-blur-md">
+    <div className="flex h-full flex-col bg-surface-container">
+      <div className="border-b border-outline bg-surface-container-high p-5">
         {selectedThread ? (
           <>
             <div className="mb-4 flex items-start justify-between gap-4">
               <div>
                 <div className="mb-1.5 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.2em] text-primary">
                   <span>Thread Context</span>
-                  <span className={`rounded px-1.5 py-0.5 text-[9px] shadow-sm ${
-                    selectedThread.mode === 'orchestrator' ? 'bg-indigo-500/20 text-indigo-400' : 'bg-amber-500/20 text-amber-400'
+                  <span className={`px-1.5 py-0.5 text-[9px] border ${
+                    selectedThread.mode === 'orchestrator' ? 'border-primary/50 text-primary bg-primary/10' : 'border-secondary/50 text-secondary bg-secondary/10'
                   }`}>
                     {selectedThread.mode}
                   </span>
@@ -47,15 +47,15 @@ export function ContextPane({
             </div>
 
             <div className="flex flex-wrap gap-2 text-xs">
-              <span className={`rounded-md border px-2 py-1 ${
-                selectedThread.status === 'active' ? 'border-emerald-500/20 bg-emerald-500/10 text-emerald-500' : 'border-border/50 bg-muted text-muted-foreground'
+              <span className={`border px-2 py-1 uppercase font-mono text-[10px] tracking-wider ${
+                selectedThread.status === 'active' ? 'border-primary bg-primary/10 text-primary' : 'border-outline bg-surface-container text-on-surface-variant'
               }`}>
                 {selectedThread.status === 'active' ? 'Active' : 'Archived'}
               </span>
-              <span className="flex items-center gap-1 rounded-md border border-border/40 bg-card/50 px-2 py-1 text-muted-foreground">
+              <span className="flex items-center gap-1 border border-outline bg-surface-container px-2 py-1 text-on-surface-variant uppercase font-mono text-[10px] tracking-wider">
                 <span className="opacity-70">Updated</span> {new Date(selectedThread.updated_at).toLocaleDateString()}
               </span>
-              <span className="rounded-md border border-cyan-500/20 bg-cyan-500/5 px-2 py-1 text-cyan-300">
+              <span className="border border-outline bg-surface-container px-2 py-1 text-on-surface-variant uppercase font-mono text-[10px] tracking-wider">
                 {previewCount} workflow previews
               </span>
             </div>
@@ -81,7 +81,7 @@ export function ContextPane({
 
       <div className="custom-scrollbar flex-1 space-y-4 overflow-y-auto p-4">
         {selectedThread ? (
-          <div className="rounded-xl border border-border/30 bg-card/20 p-4">
+          <div className="border border-outline bg-surface-container p-4">
             <div className="text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
               Mode Behavior
             </div>
@@ -103,10 +103,10 @@ export function ContextPane({
       </div>
 
       {selectedThread ? (
-        <div className="relative z-10 space-y-2 border-t border-border/20 bg-card/30 p-4 shadow-[0_-10px_30px_-15px_rgba(0,0,0,0.3)]">
+        <div className="relative z-10 space-y-2 border-t border-outline bg-surface-container-highest p-4">
           <button
             onClick={onRenameThread}
-            className="group flex w-full items-center justify-between rounded-lg px-3 py-2 text-sm text-foreground transition-colors hover:bg-secondary/60"
+            className="group flex w-full items-center justify-between px-3 py-2 label-md transition-colors hover:bg-secondary/20 hover:text-on-surface border border-transparent hover:border-outline-variant"
           >
             <span className="flex items-center gap-2.5">
               <Edit2 className="h-4 w-4 text-muted-foreground transition-colors group-hover:text-foreground" />
@@ -115,7 +115,7 @@ export function ContextPane({
           </button>
           <button
             onClick={onArchiveToggle}
-            className="group flex w-full items-center justify-between rounded-lg px-3 py-2 text-sm text-foreground transition-colors hover:bg-secondary/60"
+            className="group flex w-full items-center justify-between px-3 py-2 label-md transition-colors hover:bg-secondary/20 hover:text-on-surface border border-transparent hover:border-outline-variant"
           >
             <span className="flex items-center gap-2.5">
               {selectedThread.status === 'active' ? (
@@ -128,7 +128,7 @@ export function ContextPane({
           </button>
           <button
             onClick={onDeleteThread}
-            className="group flex w-full items-center justify-between rounded-lg px-3 py-2 text-sm text-destructive/80 transition-colors hover:bg-destructive/10 hover:text-destructive"
+            className="group flex w-full items-center justify-between px-3 py-2 label-md text-error transition-colors hover:bg-error-container/20 hover:text-error border border-transparent hover:border-error"
           >
             <span className="flex items-center gap-2.5">
               <Trash2 className="h-4 w-4" />

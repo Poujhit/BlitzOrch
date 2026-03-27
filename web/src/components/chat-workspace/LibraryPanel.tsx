@@ -195,10 +195,10 @@ function buildUpdatePayload(form: AssetFormState): UpdateLibraryAssetRequest {
 
 function AssetTypeBadge({ assetType }: { assetType: LibraryAssetType }) {
   return (
-    <span className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-[10px] font-semibold uppercase tracking-[0.16em] ${
+    <span className={`inline-flex items-center gap-1 px-2 py-1 text-[10px] font-semibold uppercase tracking-[0.16em] border ${
       assetType === 'node_template'
-        ? 'bg-sky-500/10 text-sky-400'
-        : 'bg-emerald-500/10 text-emerald-400'
+        ? 'border-outline bg-surface-container text-on-surface'
+        : 'border-outline bg-surface-container text-on-surface'
     }`}>
       {assetType === 'node_template' ? <Box className="h-3 w-3" /> : <GitBranch className="h-3 w-3" />}
       {assetType === 'node_template' ? 'Node' : 'Workflow'}
@@ -374,7 +374,7 @@ export function LibraryPanel() {
           <button
             type="button"
             onClick={() => refreshLibraryQueries()}
-            className="rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-secondary/60 hover:text-foreground"
+            className="p-1.5 text-on-surface-variant transition-colors hover:bg-secondary/20 hover:text-on-surface border border-transparent hover:border-outline-variant"
             aria-label="Refresh library"
           >
             <RefreshCcw className={`h-3.5 w-3.5 ${listQuery.isFetching || detailQuery.isFetching ? 'animate-spin' : ''}`} />
@@ -387,10 +387,10 @@ export function LibraryPanel() {
               key={value}
               type="button"
               onClick={() => setAssetTypeFilter(value)}
-              className={`rounded-lg border px-2 py-1.5 text-[11px] font-medium transition-colors ${
+              className={`border px-2 py-1.5 text-[11px] font-medium uppercase font-mono tracking-wider transition-colors ${
                 assetTypeFilter === value
-                  ? 'border-primary/40 bg-primary/10 text-foreground'
-                  : 'border-border/40 bg-card/40 text-muted-foreground hover:text-foreground'
+                  ? 'border-primary bg-primary text-on-primary'
+                  : 'border-outline bg-surface-container text-on-surface-variant hover:border-outline-variant hover:text-on-surface'
               }`}
             >
               {value === 'all' ? 'All' : value === 'node_template' ? 'Nodes' : 'Workflows'}
@@ -404,10 +404,10 @@ export function LibraryPanel() {
               key={value}
               type="button"
               onClick={() => setStatusFilter(value)}
-              className={`rounded-lg border px-2 py-1.5 text-[11px] font-medium capitalize transition-colors ${
+              className={`border px-2 py-1.5 text-[11px] font-medium uppercase font-mono tracking-wider transition-colors ${
                 statusFilter === value
-                  ? 'border-primary/40 bg-primary/10 text-foreground'
-                  : 'border-border/40 bg-card/40 text-muted-foreground hover:text-foreground'
+                  ? 'border-primary bg-primary text-on-primary'
+                  : 'border-outline bg-surface-container text-on-surface-variant hover:border-outline-variant hover:text-on-surface'
               }`}
             >
               {value}
@@ -419,7 +419,7 @@ export function LibraryPanel() {
           <button
             type="button"
             onClick={() => beginCreate('node_template')}
-            className="inline-flex items-center justify-center gap-1 rounded-lg border border-border/40 bg-card/50 px-2 py-2 text-[11px] font-medium text-foreground transition-colors hover:bg-card"
+            className="inline-flex items-center justify-center gap-1 border border-outline bg-surface-container px-2 py-2 text-[11px] font-medium uppercase font-mono tracking-wider text-on-surface transition-colors hover:bg-surface-container-high hover:border-outline-variant"
           >
             <Plus className="h-3.5 w-3.5" />
             Node Template
@@ -427,7 +427,7 @@ export function LibraryPanel() {
           <button
             type="button"
             onClick={() => beginCreate('workflow_template')}
-            className="inline-flex items-center justify-center gap-1 rounded-lg border border-border/40 bg-card/50 px-2 py-2 text-[11px] font-medium text-foreground transition-colors hover:bg-card"
+            className="inline-flex items-center justify-center gap-1 border border-outline bg-surface-container px-2 py-2 text-[11px] font-medium uppercase font-mono tracking-wider text-on-surface transition-colors hover:bg-surface-container-high hover:border-outline-variant"
           >
             <Plus className="h-3.5 w-3.5" />
             Workflow Template
@@ -435,10 +435,10 @@ export function LibraryPanel() {
         </div>
       </div>
 
-      <div className="space-y-2">
+      <div className="space-y-px">
         {assets.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-border/40 bg-card/20 p-4 text-center">
-            <p className="text-xs text-muted-foreground/70 italic">
+          <div className="border border-dashed border-outline bg-surface-container p-4 text-center">
+            <p className="text-xs text-on-surface-variant/70 italic">
               No {statusFilter} library assets for this filter yet
             </p>
           </div>
@@ -451,10 +451,10 @@ export function LibraryPanel() {
                 setSelectedAssetId(asset.id);
                 setFormState(null);
               }}
-              className={`w-full rounded-xl border p-3 text-left transition-colors ${
+              className={`w-full border p-3 text-left transition-colors ${
                 asset.id === selectedAssetId && formState?.mode !== 'create'
-                  ? 'border-primary/40 bg-primary/10'
-                  : 'border-border/40 bg-card/40 hover:bg-card/70'
+                  ? 'border-primary bg-primary/10'
+                  : 'border-outline-variant bg-surface-container hover:bg-surface-container-high'
               }`}
             >
               <div className="flex items-start justify-between gap-3">
@@ -480,9 +480,9 @@ export function LibraryPanel() {
         )}
       </div>
 
-      <div className="rounded-xl border border-border/40 bg-card/30 p-3 space-y-3">
+      <div className="border border-outline bg-surface-container p-3 space-y-3">
         {!formState ? (
-          <div className="text-center text-xs text-muted-foreground/70 italic py-6">
+          <div className="text-center text-xs text-on-surface-variant/70 italic py-6">
             Select a library asset to inspect it
           </div>
         ) : (
@@ -508,13 +508,13 @@ export function LibraryPanel() {
                 value={formState.name}
                 onChange={(event) => setField('name', event.target.value)}
                 placeholder="Template name"
-                className="w-full rounded-lg border border-border/40 bg-background/60 px-3 py-2 text-sm text-foreground outline-none focus:border-primary/40"
+                className="w-full border border-outline-variant bg-surface-container px-3 py-2 text-sm text-on-surface outline-none focus:border-primary"
               />
               <textarea
                 value={formState.description}
                 onChange={(event) => setField('description', event.target.value)}
                 placeholder="Description"
-                className="min-h-[72px] w-full rounded-lg border border-border/40 bg-background/60 px-3 py-2 text-xs text-foreground outline-none focus:border-primary/40"
+                className="min-h-[72px] w-full border border-outline-variant bg-surface-container px-3 py-2 text-xs text-on-surface outline-none focus:border-primary"
               />
             </div>
 
@@ -525,56 +525,56 @@ export function LibraryPanel() {
                     value={formState.nodeType}
                     onChange={(event) => setField('nodeType', event.target.value)}
                     placeholder="Node type"
-                    className="w-full rounded-lg border border-border/40 bg-background/60 px-3 py-2 text-xs text-foreground outline-none focus:border-primary/40"
+                    className="w-full border border-outline-variant bg-surface-container px-3 py-2 text-xs text-on-surface outline-none focus:border-primary"
                   />
                   <input
                     value={formState.resourceTier}
                     onChange={(event) => setField('resourceTier', event.target.value)}
                     placeholder="Resource tier"
-                    className="w-full rounded-lg border border-border/40 bg-background/60 px-3 py-2 text-xs text-foreground outline-none focus:border-primary/40"
+                    className="w-full border border-outline-variant bg-surface-container px-3 py-2 text-xs text-on-surface outline-none focus:border-primary"
                   />
                 </div>
                 <input
                   value={formState.functionName}
                   onChange={(event) => setField('functionName', event.target.value)}
                   placeholder="Function name"
-                  className="w-full rounded-lg border border-border/40 bg-background/60 px-3 py-2 text-xs text-foreground outline-none focus:border-primary/40"
+                  className="w-full border border-outline-variant bg-surface-container px-3 py-2 text-xs text-on-surface outline-none focus:border-primary"
                 />
                 <textarea
                   value={formState.dependenciesText}
                   onChange={(event) => setField('dependenciesText', event.target.value)}
                   placeholder="Dependencies, one per line"
-                  className="min-h-[72px] w-full rounded-lg border border-border/40 bg-background/60 px-3 py-2 text-xs text-foreground outline-none focus:border-primary/40"
+                  className="min-h-[72px] w-full border border-outline-variant bg-surface-container px-3 py-2 text-xs text-on-surface outline-none focus:border-primary"
                 />
                 <textarea
                   value={formState.pythonCode}
                   onChange={(event) => setField('pythonCode', event.target.value)}
                   placeholder="Python code"
-                  className="min-h-[140px] w-full rounded-lg border border-border/40 bg-background/60 px-3 py-2 font-mono text-[11px] text-foreground outline-none focus:border-primary/40"
+                  className="min-h-[140px] w-full border border-outline-variant bg-surface-container px-3 py-2 font-mono text-[11px] text-on-surface outline-none focus:border-primary"
                 />
                 <textarea
                   value={formState.configText}
                   onChange={(event) => setField('configText', event.target.value)}
                   placeholder="Config JSON"
-                  className="min-h-[110px] w-full rounded-lg border border-border/40 bg-background/60 px-3 py-2 font-mono text-[11px] text-foreground outline-none focus:border-primary/40"
+                  className="min-h-[110px] w-full border border-outline-variant bg-surface-container px-3 py-2 font-mono text-[11px] text-on-surface outline-none focus:border-primary"
                 />
                 <textarea
                   value={formState.inputSchemaText}
                   onChange={(event) => setField('inputSchemaText', event.target.value)}
                   placeholder="Input schema JSON"
-                  className="min-h-[110px] w-full rounded-lg border border-border/40 bg-background/60 px-3 py-2 font-mono text-[11px] text-foreground outline-none focus:border-primary/40"
+                  className="min-h-[110px] w-full border border-outline-variant bg-surface-container px-3 py-2 font-mono text-[11px] text-on-surface outline-none focus:border-primary"
                 />
                 <textarea
                   value={formState.outputSchemaText}
                   onChange={(event) => setField('outputSchemaText', event.target.value)}
                   placeholder="Output schema JSON"
-                  className="min-h-[110px] w-full rounded-lg border border-border/40 bg-background/60 px-3 py-2 font-mono text-[11px] text-foreground outline-none focus:border-primary/40"
+                  className="min-h-[110px] w-full border border-outline-variant bg-surface-container px-3 py-2 font-mono text-[11px] text-on-surface outline-none focus:border-primary"
                 />
                 <textarea
                   value={formState.nodeMetadataText}
                   onChange={(event) => setField('nodeMetadataText', event.target.value)}
                   placeholder="Metadata JSON"
-                  className="min-h-[90px] w-full rounded-lg border border-border/40 bg-background/60 px-3 py-2 font-mono text-[11px] text-foreground outline-none focus:border-primary/40"
+                  className="min-h-[90px] w-full border border-outline-variant bg-surface-container px-3 py-2 font-mono text-[11px] text-on-surface outline-none focus:border-primary"
                 />
               </div>
             ) : (
@@ -583,13 +583,13 @@ export function LibraryPanel() {
                   value={formState.workflowDefinitionText}
                   onChange={(event) => setField('workflowDefinitionText', event.target.value)}
                   placeholder="Workflow definition JSON"
-                  className="min-h-[220px] w-full rounded-lg border border-border/40 bg-background/60 px-3 py-2 font-mono text-[11px] text-foreground outline-none focus:border-primary/40"
+                  className="min-h-[220px] w-full border border-outline-variant bg-surface-container px-3 py-2 font-mono text-[11px] text-on-surface outline-none focus:border-primary"
                 />
                 <textarea
                   value={formState.workflowMetadataText}
                   onChange={(event) => setField('workflowMetadataText', event.target.value)}
                   placeholder="Workflow metadata JSON"
-                  className="min-h-[90px] w-full rounded-lg border border-border/40 bg-background/60 px-3 py-2 font-mono text-[11px] text-foreground outline-none focus:border-primary/40"
+                  className="min-h-[90px] w-full border border-outline-variant bg-surface-container px-3 py-2 font-mono text-[11px] text-on-surface outline-none focus:border-primary"
                 />
               </div>
             )}
@@ -599,7 +599,7 @@ export function LibraryPanel() {
                 type="button"
                 onClick={handleSave}
                 disabled={createMutation.isLoading || updateMutation.isLoading}
-                className="flex-1 inline-flex items-center justify-center gap-2 rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-60"
+                className="flex-1 inline-flex items-center justify-center gap-2 border border-primary bg-primary px-3 py-2 text-xs font-semibold text-on-primary transition-colors hover:bg-primary-dim disabled:opacity-60 uppercase font-mono tracking-wider"
               >
                 <Save className="h-3.5 w-3.5" />
                 {formState.mode === 'create' ? 'Create' : 'Save'}
@@ -609,7 +609,7 @@ export function LibraryPanel() {
                   type="button"
                   onClick={handleStatusToggle}
                   disabled={archiveMutation.isLoading || updateMutation.isLoading}
-                  className="inline-flex items-center justify-center gap-2 rounded-lg border border-border/40 px-3 py-2 text-xs font-semibold text-foreground transition-colors hover:bg-secondary/60 disabled:opacity-60"
+                  className="inline-flex items-center justify-center gap-2 border border-outline bg-surface-container px-3 py-2 text-xs font-semibold text-on-surface transition-colors hover:bg-secondary/20 hover:border-outline-variant disabled:opacity-60 uppercase font-mono tracking-wider"
                 >
                   {formState.status === 'active' ? <Archive className="h-3.5 w-3.5" /> : <RefreshCcw className="h-3.5 w-3.5" />}
                   {formState.status === 'active' ? 'Archive' : 'Restore'}
@@ -618,7 +618,7 @@ export function LibraryPanel() {
             </div>
 
             {selectedAsset && formState.mode === 'edit' ? (
-              <div className="rounded-lg border border-border/30 bg-background/40 px-3 py-2 text-[11px] text-muted-foreground">
+              <div className="border border-outline bg-surface-container px-3 py-2 text-[11px] text-on-surface-variant font-mono">
                 <div>ID: {selectedAsset.id}</div>
                 <div>Updated: {new Date(selectedAsset.updated_at).toLocaleString()}</div>
               </div>

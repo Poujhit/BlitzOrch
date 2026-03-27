@@ -24,56 +24,56 @@ export const WorkflowPreviewCard = memo(function WorkflowPreviewCard({ preview }
   );
 
   return (
-    <div className="my-2 overflow-hidden rounded-2xl border border-amber-500/20 bg-card/80 shadow-sm">
+    <div className="my-2 border border-outline bg-surface-container">
       <button
         onClick={() => setIsOpen((value) => !value)}
-        className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-amber-500/5"
+        className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-surface-container-high"
       >
         {isOpen ? (
-          <ChevronDown className="h-4 w-4 text-muted-foreground" />
+          <ChevronDown className="h-4 w-4 text-on-surface-variant" />
         ) : (
-          <ChevronRight className="h-4 w-4 text-muted-foreground" />
+          <ChevronRight className="h-4 w-4 text-on-surface-variant" />
         )}
-        <div className="rounded-lg bg-amber-500/10 p-1.5">
-          {isSaved ? <CheckCircle2 className="h-4 w-4 text-amber-200" /> : <Save className="h-4 w-4 text-amber-300" />}
+        <div className="border border-primary bg-primary/10 p-1.5 flex items-center justify-center">
+          {isSaved ? <CheckCircle2 className="h-4 w-4 text-primary" /> : <Save className="h-4 w-4 text-primary" />}
         </div>
         <div className="min-w-0 flex-1">
-          <div className="truncate text-sm font-semibold text-foreground">{definition.name}</div>
-          <div className="text-[11px] uppercase tracking-[0.18em] text-muted-foreground">Workflow Preview</div>
+          <div className="truncate text-sm font-semibold text-on-surface">{definition.name}</div>
+          <div className="label-sm text-on-surface-variant">Workflow Preview</div>
         </div>
         <StatusBadge isSaved={isSaved} />
       </button>
 
       {isOpen && (
-        <div className="space-y-4 border-t border-amber-500/10 px-4 pb-4 pt-4">
+        <div className="space-y-4 border-t border-outline px-4 pb-4 pt-4">
           {preview.intent_summary && (
-            <div className="rounded-xl border border-border/30 bg-black/5 p-3 text-sm text-muted-foreground">
+            <div className="border border-outline bg-surface-container-high p-3 text-sm text-on-surface-variant">
               {preview.intent_summary}
             </div>
           )}
 
           <div className="grid gap-3 md:grid-cols-2">
             {summaryItems.map((item) => (
-              <div key={item.label} className="rounded-xl border border-border/30 bg-black/5 p-3">
-                <div className="text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">{item.label}</div>
-                <div className="mt-1 text-sm text-foreground">{item.value}</div>
+              <div key={item.label} className="border border-outline bg-surface-container-high p-3">
+                <div className="label-sm text-on-surface-variant">{item.label}</div>
+                <div className="mt-1 text-sm text-on-surface">{item.value}</div>
               </div>
             ))}
           </div>
 
           {definition.description && (
-            <div className="rounded-xl border border-border/30 bg-black/5 p-3 text-sm text-muted-foreground">
+            <div className="border border-outline bg-surface-container-high p-3 text-sm text-on-surface-variant">
               {definition.description}
             </div>
           )}
 
           {preview.reuse_source_type && (
             <div className="flex flex-wrap gap-2 text-[11px]">
-              <span className="rounded-full border border-cyan-500/20 bg-cyan-500/10 px-2.5 py-1 text-cyan-300">
+              <span className="border border-primary bg-primary/10 px-2.5 py-1 text-primary label-sm">
                 {formatReuseLabel(preview.reuse_source_type)}
               </span>
               {preview.reuse_source_name && (
-                <span className="rounded-full border border-border/40 bg-black/5 px-2.5 py-1 text-muted-foreground">
+                <span className="border border-outline bg-surface-container px-2.5 py-1 text-on-surface-variant label-sm">
                   {preview.reuse_source_name}
                 </span>
               )}
@@ -86,7 +86,7 @@ export const WorkflowPreviewCard = memo(function WorkflowPreviewCard({ preview }
 
           {definition && (
             <div className="space-y-3">
-              <div className="text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">Workflow Nodes</div>
+              <div className="label-sm text-on-surface-variant">Workflow Nodes</div>
               <div className="space-y-3">
                 {definition.nodes.map((node) => (
                   <NodeCard key={node.node_id} node={node} />
@@ -96,8 +96,8 @@ export const WorkflowPreviewCard = memo(function WorkflowPreviewCard({ preview }
           )}
 
           {isSaved && (
-            <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-3 text-sm text-emerald-200">
-              Saved as <code className="rounded bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[0.92em] text-emerald-100">{preview.saved_workflow_id}</code>
+            <div className="border border-primary bg-primary/10 p-3 text-sm text-primary">
+              Saved as <code className="border border-primary bg-primary/20 px-1.5 py-0.5 font-mono text-[0.92em] text-primary">{preview.saved_workflow_id}</code>
             </div>
           )}
         </div>
@@ -109,7 +109,7 @@ export const WorkflowPreviewCard = memo(function WorkflowPreviewCard({ preview }
 function StatusBadge({ isSaved }: { isSaved: boolean }) {
   if (isSaved) {
     return (
-      <div className="ml-auto flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-2.5 py-1 text-[11px] font-medium text-emerald-300">
+      <div className="ml-auto flex items-center gap-1.5 border border-primary bg-primary/10 px-2.5 py-1 label-sm text-primary">
         <CheckCircle2 className="h-3.5 w-3.5" />
         saved
       </div>
@@ -117,7 +117,7 @@ function StatusBadge({ isSaved }: { isSaved: boolean }) {
   }
 
   return (
-    <div className="ml-auto rounded-full bg-amber-500/10 px-2.5 py-1 text-[11px] font-medium text-amber-200">
+    <div className="ml-auto border border-outline bg-surface-container px-2.5 py-1 label-sm text-on-surface">
       preview
     </div>
   );
@@ -125,13 +125,13 @@ function StatusBadge({ isSaved }: { isSaved: boolean }) {
 
 function NodeCard({ node }: { node: NodeDefinition }) {
   return (
-    <div className="rounded-xl border border-border/30 bg-black/5 p-3">
+    <div className="border border-outline bg-surface-container p-3">
       <div className="flex items-center justify-between gap-3">
         <div>
-          <div className="text-sm font-semibold text-foreground">{node.node_id}</div>
-          <div className="text-[11px] uppercase tracking-[0.18em] text-muted-foreground">{node.node_type}</div>
+          <div className="text-sm font-semibold text-on-surface">{node.node_id}</div>
+          <div className="label-sm text-on-surface-variant">{node.node_type}</div>
         </div>
-        <div className="text-[11px] text-muted-foreground">
+        <div className="text-[11px] text-on-surface-variant">
           {node.next_nodes?.length ?? 0} next
         </div>
       </div>
@@ -142,8 +142,8 @@ function NodeCard({ node }: { node: NodeDefinition }) {
       )}
       {node.python_code && (
         <div className="mt-3">
-          <div className="mb-1 text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">Python Code</div>
-          <pre className="custom-scrollbar max-h-64 overflow-auto rounded-xl border border-border/40 bg-black/40 p-3 font-mono text-xs leading-relaxed text-foreground">
+          <div className="mb-1 label-sm text-on-surface-variant">Python Code</div>
+          <pre className="custom-scrollbar max-h-64 overflow-auto border border-outline bg-surface-container-high p-3 font-mono text-xs leading-relaxed text-on-surface">
             <code>{node.python_code}</code>
           </pre>
         </div>
@@ -155,8 +155,8 @@ function NodeCard({ node }: { node: NodeDefinition }) {
 function JsonSection({ label, value, compact = false }: { label: string; value: unknown; compact?: boolean }) {
   return (
     <div>
-      <div className="mb-1 text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">{label}</div>
-      <pre className={`custom-scrollbar overflow-auto rounded-xl border border-border/40 bg-black/40 p-3 font-mono text-xs leading-relaxed text-foreground ${compact ? 'max-h-40' : 'max-h-72'}`}>
+      <div className="mb-1 label-sm text-on-surface-variant">{label}</div>
+      <pre className={`custom-scrollbar overflow-auto border border-outline bg-surface-container-high p-3 font-mono text-xs leading-relaxed text-on-surface ${compact ? 'max-h-40' : 'max-h-72'}`}>
         {JSON.stringify(value, null, 2)}
       </pre>
     </div>

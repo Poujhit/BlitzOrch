@@ -12,6 +12,7 @@ import {
   Edit2,
   Check,
   Plus,
+  AlertTriangle,
 } from 'lucide-react';
 
 import apiClient from '@/lib/api';
@@ -641,29 +642,19 @@ export default function ChatPage() {
   );
 }
 
-function ChatEmptyState({
-  title,
-  description,
-  actionLabel,
-  onAction,
-}: {
-  title: string;
-  description: string;
-  actionLabel?: string;
-  onAction?: () => void;
-}) {
+function ChatEmptyState({ title, description, actionLabel, onAction }: { title: string; description: string; actionLabel?: string; onAction?: () => void; }) {
   return (
     <div className="flex flex-1 flex-col items-center justify-center px-6 text-center">
-      <div className="mb-4 rounded-2xl border border-primary/10 bg-primary/10 p-4 shadow-[0_18px_45px_-32px_rgba(34,211,238,0.55)]">
+      <div className="mb-6 border border-primary bg-surface-container-high p-4">
         <Bot className="h-10 w-10 text-primary" />
       </div>
-      <h2 className="text-2xl font-semibold text-foreground">{title}</h2>
-      <p className="mt-2 max-w-xl text-sm leading-relaxed text-muted-foreground">{description}</p>
+      <h2 className="text-3xl font-bold tracking-tight text-on-surface uppercase font-mono">{title}</h2>
+      <p className="mt-4 max-w-2xl text-base leading-relaxed text-on-surface-variant font-mono">{description}</p>
       {actionLabel && onAction && (
         <button
           type="button"
           onClick={onAction}
-          className="mt-6 inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+          className="mt-8 inline-flex items-center gap-2 border border-primary bg-primary px-6 py-3 text-base font-bold uppercase tracking-widest text-on-primary transition-colors hover:bg-primary-dim"
         >
           <Plus className="h-4 w-4" />
           {actionLabel}
@@ -695,7 +686,7 @@ function renderInlineMarkdown(text: string) {
       parts.push(
         <code
           key={`code-${match.index}`}
-          className="rounded bg-black/10 px-1.5 py-0.5 font-mono text-[0.92em] text-foreground"
+          className="bg-surface-container-high px-1.5 py-0.5 font-mono text-[0.92em] text-primary border border-outline-variant"
         >
           {token.slice(1, -1)}
         </code>
@@ -773,7 +764,7 @@ function renderMarkdownBlock(text: string, keyPrefix: string) {
       blocks.push(
         <ul
           key={`${keyPrefix}-list-${index}`}
-          className="list-disc space-y-1 pl-5 text-sm leading-relaxed text-foreground marker:text-muted-foreground"
+          className="list-disc space-y-2 pl-5 text-base leading-[1.7] text-on-surface marker:text-on-surface-variant my-3"
         >
           {items.map((item, itemIndex) => (
             <li key={`${keyPrefix}-list-item-${itemIndex}`}>{renderInlineMarkdown(item)}</li>
@@ -810,7 +801,7 @@ function renderMarkdownBlock(text: string, keyPrefix: string) {
     blocks.push(
       <div
         key={`${keyPrefix}-paragraph-${index}`}
-        className="whitespace-pre-wrap text-sm leading-relaxed text-foreground"
+        className="whitespace-pre-wrap break-words text-base leading-[1.7] text-on-surface my-3"
       >
         {paragraphLines.map((paragraphLine, paragraphIndex) => (
           <React.Fragment key={`${keyPrefix}-paragraph-line-${paragraphIndex}`}>
@@ -824,13 +815,13 @@ function renderMarkdownBlock(text: string, keyPrefix: string) {
 
   if (blocks.length === 0) {
     return (
-      <div className="whitespace-pre-wrap text-sm leading-relaxed text-foreground">
+      <div className="whitespace-pre-wrap break-words text-base leading-[1.7] text-on-surface my-3">
         {renderInlineMarkdown(text)}
       </div>
     );
   }
 
-  return <div className="space-y-3">{blocks}</div>;
+  return <div className="space-y-4">{blocks}</div>;
 }
 
 function renderMarkdownTable(lines: string[], key: string) {
@@ -839,12 +830,12 @@ function renderMarkdownTable(lines: string[], key: string) {
   const rows = rowLines.map(parseMarkdownTableRow);
 
   return (
-    <div key={key} className="overflow-x-auto rounded-xl border border-border/40 bg-black/5">
-      <table className="min-w-full border-collapse text-sm text-foreground">
-        <thead className="bg-black/10">
+    <div key={key} className="overflow-x-auto border border-outline-variant bg-surface-container my-4">
+      <table className="min-w-full border-collapse text-base text-on-surface">
+        <thead className="bg-surface-container-high border-b border-outline">
           <tr>
             {headers.map((header, index) => (
-              <th key={`${key}-header-${index}`} className="border-b border-border/40 px-3 py-2 text-left font-semibold">
+              <th key={`${key}-header-${index}`} className="border-b border-outline-variant px-4 py-3 text-left font-semibold">
                 {renderInlineMarkdown(header)}
               </th>
             ))}
@@ -852,9 +843,9 @@ function renderMarkdownTable(lines: string[], key: string) {
         </thead>
         <tbody>
           {rows.map((row, rowIndex) => (
-            <tr key={`${key}-row-${rowIndex}`} className="border-t border-border/30">
+            <tr key={`${key}-row-${rowIndex}`} className="border-t border-outline-variant hover:bg-surface-container-high/50 transition-colors">
               {row.map((cell, cellIndex) => (
-                <td key={`${key}-cell-${rowIndex}-${cellIndex}`} className="px-3 py-2 align-top text-muted-foreground">
+                <td key={`${key}-cell-${rowIndex}-${cellIndex}`} className="px-4 py-3 align-top text-on-surface-variant">
                   {renderInlineMarkdown(cell)}
                 </td>
               ))}
@@ -877,15 +868,15 @@ function parseMarkdownTableRow(line: string) {
 function getHeadingClassName(level: number) {
   switch (level) {
     case 1:
-      return 'text-2xl font-semibold tracking-tight text-foreground';
+      return 'text-3xl font-bold tracking-tight text-on-surface mt-8 mb-4';
     case 2:
-      return 'text-xl font-semibold tracking-tight text-foreground';
+      return 'text-2xl font-bold tracking-tight text-on-surface mt-6 mb-3 border-b border-outline-variant pb-2';
     case 3:
-      return 'text-lg font-semibold text-foreground';
+      return 'text-xl font-bold text-on-surface mt-5 mb-2';
     case 4:
-      return 'text-base font-semibold text-foreground';
+      return 'text-lg font-bold text-on-surface mt-4 mb-2';
     default:
-      return 'text-sm font-semibold uppercase tracking-[0.16em] text-foreground';
+      return 'text-base font-bold uppercase tracking-wider text-on-surface mt-4 mb-2';
   }
 }
 
@@ -904,13 +895,13 @@ function renderAssistantContent(content: string) {
     }
 
     segments.push(
-      <div key={`code-${match.index}`} className="overflow-x-auto rounded-xl border border-border/50 bg-black/40">
+      <div key={`code-${match.index}`} className="overflow-x-auto border border-outline bg-surface-container my-4">
         {language && (
-          <div className="border-b border-border/40 px-3 py-2 text-[11px] uppercase tracking-wider text-muted-foreground">
-            {language}
+          <div className="border-b border-outline-variant bg-surface-container-high px-4 py-2 flex items-center justify-between">
+            <span className="text-[11px] font-mono text-primary uppercase tracking-wider">{language}</span>
           </div>
         )}
-        <pre className="whitespace-pre-wrap p-3 font-mono text-xs leading-relaxed text-foreground">
+        <pre className="whitespace-pre-wrap p-4 font-mono text-sm leading-[1.6] text-on-surface custom-scrollbar">
           <code>{code}</code>
         </pre>
       </div>
@@ -929,7 +920,7 @@ function renderAssistantContent(content: string) {
     return <div>{renderMarkdownBlock(content, 'content')}</div>;
   }
 
-  return <div className="space-y-3">{segments}</div>;
+  return <div className="space-y-4">{segments}</div>;
 }
 
 function getAskUserPrompt(events: LLMEvent[]): AskUserPayload | null {
@@ -966,17 +957,17 @@ const MessageBubble = memo(function MessageBubble({
 
   if (message.role === 'user') {
     return (
-      <div className="group flex flex-col items-end gap-1">
-        <div className="flex items-center gap-2">
+      <div className="group flex flex-col items-end gap-1 w-full">
+        <div className="flex w-full items-center justify-end gap-2">
           <button
             onClick={() => onEdit(message.content)}
-            className="rounded-md p-1.5 text-muted-foreground opacity-0 transition-opacity hover:bg-muted hover:text-foreground group-hover:opacity-100"
+            className="shrink-0 rounded-md p-1.5 text-muted-foreground opacity-0 transition-opacity hover:bg-muted hover:text-foreground group-hover:opacity-100"
             title="Edit message"
           >
             <Edit2 className="h-3.5 w-3.5" />
           </button>
-          <div className="max-w-[75%] rounded-2xl rounded-br-md bg-secondary px-4 py-3 text-secondary-foreground shadow-sm">
-            <p className="whitespace-pre-wrap text-sm">{message.content}</p>
+          <div className="max-w-[85%] border border-outline-variant bg-surface-container-highest px-5 py-4 text-on-surface">
+            <p className="whitespace-pre-wrap break-all text-base leading-[1.6]">{message.content}</p>
           </div>
         </div>
       </div>
@@ -999,10 +990,10 @@ const MessageBubble = memo(function MessageBubble({
 
   return (
     <div className="group flex items-start gap-4">
-      <div className={`mt-1 flex-shrink-0 rounded-xl border p-2 shadow-sm ${modeAppearance.assistantIconClass}`}>
-        <Bot className={`h-4 w-4 ${modeAppearance.assistantIconColorClass}`} />
+      <div className={`mt-1 flex-shrink-0 border p-2.5 ${modeAppearance.assistantIconClass}`}>
+        <Bot className={`h-5 w-5 ${modeAppearance.assistantIconColorClass}`} />
       </div>
-      <div className="min-w-0 flex-1 space-y-3 pt-1">
+      <div className="min-w-0 flex-1 space-y-4 pt-1">
         {message.elapsedMs != null && !message.isStreaming && (
           <div className="text-[11px] uppercase tracking-[0.16em] text-muted-foreground">
             Total time: {formatPromptElapsed(message.elapsedMs)}
@@ -1037,17 +1028,24 @@ const MessageBubble = memo(function MessageBubble({
 
         {message.content && (
           <div className="relative">
-            <div className="text-sm leading-relaxed text-foreground">{renderAssistantContent(message.content)}</div>
+            {message.content.includes('LLM request failed') ? (
+              <div className="flex items-start gap-3 border border-error bg-error-container/10 p-4 text-sm leading-[1.6] text-error overflow-hidden">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                <div className="whitespace-pre-wrap break-all min-w-0">{message.content.replace(/^⚠\s*/, '')}</div>
+              </div>
+            ) : (
+              <div className="text-base leading-[1.7] text-on-surface">{renderAssistantContent(message.content)}</div>
+            )}
           </div>
         )}
 
         {message.content && !message.isStreaming && (
-          <div className="flex items-center gap-2 pt-1 opacity-0 transition-opacity group-hover:opacity-100">
+          <div className="flex items-center gap-2 pt-2">
             <button
               onClick={handleCopy}
-              className="flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              className="flex items-center gap-1.5 border border-outline-variant bg-surface-container-high px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider text-on-surface-variant transition-colors hover:border-primary hover:text-primary active:scale-95"
             >
-              {copied ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
+              {copied ? <Check className="h-3.5 w-3.5 text-primary" /> : <Copy className="h-3.5 w-3.5" />}
               {copied ? 'Copied!' : 'Copy'}
             </button>
           </div>
@@ -1090,7 +1088,7 @@ function ThinkingBlock({ content, isStreaming }: { content: string; isStreaming:
   }, [content, isOpen, isStreaming]);
 
   return (
-    <div className="mb-2 overflow-hidden rounded-xl border border-border/40 bg-muted/30">
+    <div className="mb-4 overflow-hidden border border-outline-variant bg-surface-container">
       <button onClick={() => setIsOpen(!isOpen)} className="flex w-full items-center gap-2 px-3 py-2 text-xs transition-colors hover:bg-muted/50">
         {isOpen ? (
           <ChevronDown className="h-4 w-4 text-muted-foreground" />
@@ -1106,7 +1104,7 @@ function ThinkingBlock({ content, isStreaming }: { content: string; isStreaming:
       {isOpen && (
         <div
           ref={contentRef}
-          className="custom-scrollbar max-h-64 overflow-y-auto rounded-b-xl border-t border-border/40 bg-background/30 px-4 py-3 font-mono text-xs leading-relaxed text-muted-foreground"
+          className="custom-scrollbar max-h-64 overflow-y-auto border-t border-outline-variant bg-background px-5 py-4 font-mono text-sm leading-[1.6] text-on-surface-variant"
         >
           {content}
         </div>
@@ -1165,7 +1163,7 @@ const ToolCallsSection = memo(function ToolCallsSection({
   });
 
   return (
-    <div className={groupedSteps ? 'space-y-3 rounded-2xl border border-border/30 bg-card/40 p-3' : 'space-y-1.5'}>
+    <div className={groupedSteps ? 'space-y-3 border border-outline-variant bg-surface-container p-4' : 'space-y-2'}>
       {groupedSteps && (
         <div className="space-y-2">
           <div className="text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">Step Flow</div>

@@ -32,26 +32,26 @@ export function FullScreenNodeEditor({
   const [activeSidebarTab, setActiveSidebarTab] = useState<'config' | 'inputs' | 'outputs'>('config');
 
   return (
-    <div className="fixed inset-0 z-[100] bg-[#0f0f12]/95 backdrop-blur-3xl flex animate-in zoom-in-95 fade-in duration-300">
+    <div className="fixed inset-0 z-[100] bg-background/95 flex animate-in zoom-in-95 fade-in duration-300">
 
       {/* LEFT SIDEBAR: Context & Settings */}
-      <aside className="w-[380px] shrink-0 bg-[#161616] flex flex-col h-full border-r border-white/10 relative z-10 shadow-2xl">
+      <aside className="w-[380px] shrink-0 bg-surface-container flex flex-col h-full border-r border-outline relative z-10">
         {/* Sidebar Header */}
-        <div className="h-16 border-b border-white/5 flex items-center px-6 gap-3 shrink-0">
-          <div className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: typeColor, boxShadow: `0 0 10px ${typeColor}` }} />
+        <div className="h-16 border-b border-outline flex items-center px-6 gap-3 shrink-0">
+          <div className="w-2 h-6" style={{ backgroundColor: typeColor }} />
           <div className="flex-1 min-w-0">
-            <h1 className="text-sm font-semibold text-white/90 truncate">{nodeData.function_name || nodeData.node_id || 'Untitled Node'}</h1>
-            <p className="text-[10px] text-white/40 uppercase tracking-widest truncate">{typeInfo?.name || nodeData.node_type}</p>
+            <h1 className="text-sm font-semibold text-on-surface truncate">{nodeData.function_name || nodeData.node_id || 'Untitled Node'}</h1>
+            <p className="text-[10px] text-on-surface-variant uppercase tracking-widest truncate">{typeInfo?.name || nodeData.node_type}</p>
           </div>
         </div>
 
         {/* Sidebar Tabs */}
-        <div className="flex border-b border-white/5 px-2 pt-2 bg-[#1c1c1f]/30">
+        <div className="flex border-b border-outline px-2 pt-2 bg-surface-container-high">
           <button
             onClick={() => setActiveSidebarTab('config')}
             className={cn(
-              "flex-1 py-3 text-[11px] font-semibold tracking-wider uppercase transition-all rounded-t-lg",
-              activeSidebarTab === 'config' ? "text-white bg-white/5 shadow-inner" : "text-white/40 hover:text-white/80"
+              "flex-1 py-3 text-[11px] font-semibold tracking-wider uppercase transition-all",
+              activeSidebarTab === 'config' ? "text-on-surface bg-surface-container border-t border-x border-outline border-b-0 -mb-[1px]" : "text-on-surface-variant hover:text-on-surface hover:bg-surface-container"
             )}
           >
             Settings
@@ -59,8 +59,8 @@ export function FullScreenNodeEditor({
           <button
             onClick={() => setActiveSidebarTab('inputs')}
             className={cn(
-              "flex-1 py-3 text-[11px] font-semibold tracking-wider uppercase transition-all rounded-t-lg",
-              activeSidebarTab === 'inputs' ? "text-white bg-white/5 shadow-inner" : "text-white/40 hover:text-white/80"
+              "flex-1 py-3 text-[11px] font-semibold tracking-wider uppercase transition-all",
+              activeSidebarTab === 'inputs' ? "text-on-surface bg-surface-container border-t border-x border-outline border-b-0 -mb-[1px]" : "text-on-surface-variant hover:text-on-surface hover:bg-surface-container"
             )}
           >
             Inputs
@@ -68,8 +68,8 @@ export function FullScreenNodeEditor({
           <button
             onClick={() => setActiveSidebarTab('outputs')}
             className={cn(
-              "flex-1 py-3 text-[11px] font-semibold tracking-wider uppercase transition-all rounded-t-lg",
-              activeSidebarTab === 'outputs' ? "text-white bg-white/5 shadow-inner" : "text-white/40 hover:text-white/80"
+              "flex-1 py-3 text-[11px] font-semibold tracking-wider uppercase transition-all",
+              activeSidebarTab === 'outputs' ? "text-on-surface bg-surface-container border-t border-x border-outline border-b-0 -mb-[1px]" : "text-on-surface-variant hover:text-on-surface hover:bg-surface-container"
             )}
           >
             Outputs
@@ -83,24 +83,24 @@ export function FullScreenNodeEditor({
           {activeSidebarTab === 'config' && (
             <div className="space-y-6">
               <div>
-                <label className="block text-xs font-medium text-white/60 mb-2">Function Name</label>
+                <label className="block text-xs font-medium text-on-surface mb-2">Function Name</label>
                 <input
                   type="text"
                   value={nodeData.function_name || ''}
                   onChange={(e) => onUpdateField('function_name', e.target.value)}
-                  className="w-full px-3 py-2.5 bg-[#0f0f12] border border-white/10 rounded-lg text-sm text-white focus:ring-2 focus:ring-primary/50 focus:border-primary transition-all outline-none"
+                  className="w-full px-3 py-2.5 bg-background border border-outline-variant text-sm text-on-surface focus:ring-1 focus:ring-primary focus:border-primary transition-all outline-none"
                   placeholder="e.g. process_data"
                 />
-                <p className="mt-1.5 text-[10px] text-white/40">This name must match the main function defined in your code.</p>
+                <p className="mt-1.5 text-[10px] text-on-surface-variant">This name must match the main function defined in your code.</p>
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-white/60 mb-2">Node ID</label>
+                <label className="block text-xs font-medium text-on-surface mb-2">Node ID</label>
                 <input
                   type="text"
                   value={nodeData.node_id}
                   onChange={(e) => onUpdateField('node_id', e.target.value)}
-                  className="w-full px-3 py-2.5 bg-[#0f0f12] border border-white/10 rounded-lg text-sm text-white focus:ring-2 focus:ring-primary/50 focus:border-primary transition-all outline-none"
+                  className="w-full px-3 py-2.5 bg-background border border-outline-variant text-sm text-on-surface focus:ring-1 focus:ring-primary focus:border-primary transition-all outline-none"
                   placeholder="unique_node_id"
                 />
               </div>
@@ -111,9 +111,9 @@ export function FullScreenNodeEditor({
           {activeSidebarTab === 'inputs' && (
             <div className="space-y-6 animate-in fade-in duration-200">
               <div className="space-y-2">
-                <label className="block text-xs font-medium text-white/80">Static Inputs</label>
-                <p className="text-[10px] text-white/40">JSON object with static parameters</p>
-                <div className="border border-white/10 rounded-xl overflow-hidden shadow-inner bg-[#0f0f12]">
+                <label className="block text-xs font-medium text-on-surface">Static Inputs</label>
+                <p className="text-[10px] text-on-surface-variant">JSON object with static parameters</p>
+                <div className="border border-outline overflow-hidden bg-background">
                   <Editor
                     height="180px"
                     defaultLanguage="json"
@@ -130,10 +130,10 @@ export function FullScreenNodeEditor({
                 </div>
               </div>
 
-              <div className="space-y-2 pt-4 border-t border-white/10">
-                <label className="block text-xs font-medium text-amber-400">Test Context (Schema Discovery)</label>
-                <p className="text-[10px] text-white/40">Provide mock inputs to run the code securely</p>
-                <div className="border border-amber-500/20 rounded-xl overflow-hidden shadow-inner bg-amber-500/5">
+              <div className="space-y-2 pt-4 border-t border-outline">
+                <label className="block text-xs font-medium text-primary">Test Context (Schema Discovery)</label>
+                <p className="text-[10px] text-on-surface-variant">Provide mock inputs to run the code securely</p>
+                <div className="border border-primary overflow-hidden bg-primary/10">
                   <Editor
                     height="180px"
                     defaultLanguage="json"
@@ -151,13 +151,13 @@ export function FullScreenNodeEditor({
               </div>
 
               {nodeData.connections && Object.keys(nodeData.connections).length > 0 && (
-                <div className="pt-4 border-t border-white/10">
-                  <label className="block text-xs font-medium text-white/80 mb-3">Incoming Connections</label>
+                <div className="pt-4 border-t border-outline">
+                  <label className="block text-xs font-medium text-on-surface mb-3">Incoming Connections</label>
                   <div className="space-y-2">
                     {Object.entries(nodeData.connections).map(([key, sourceId]) => (
-                      <div key={key} className="flex flex-col p-3 bg-white/5 rounded-xl border border-white/10 shadow-sm">
+                      <div key={key} className="flex flex-col p-3 bg-surface-container-high border border-outline-variant">
                         <code className="text-xs text-primary mb-1">inputs.get('{key}')</code>
-                        <span className="text-[10px] text-white/40">Bound to output from: <span className="text-white/70 font-medium">{sourceId}</span></span>
+                        <span className="text-[10px] text-on-surface-variant">Bound to output from: <span className="text-on-surface font-medium">{sourceId}</span></span>
                       </div>
                     ))}
                   </div>
@@ -170,18 +170,18 @@ export function FullScreenNodeEditor({
           {activeSidebarTab === 'outputs' && (
             <div className="space-y-6 animate-in fade-in duration-200">
               <div>
-                <h5 className="text-xs font-medium text-white/80 mb-2">Discovered Output Schema</h5>
+                <h5 className="text-xs font-medium text-on-surface mb-2">Discovered Output Schema</h5>
                 {(nodeData.output_schema || typeInfo?.output_schema) ? (
-                  <div className="p-4 bg-[#0f0f12] rounded-xl border border-white/10 shadow-inner">
-                    <pre className="text-[11px] font-mono text-white/60 whitespace-pre-wrap leading-relaxed">
+                  <div className="p-4 bg-background border border-outline">
+                    <pre className="text-[11px] font-mono text-on-surface-variant whitespace-pre-wrap leading-relaxed">
                       {JSON.stringify(nodeData.output_schema || typeInfo?.output_schema, null, 2)}
                     </pre>
                   </div>
                 ) : (
-                  <div className="flex flex-col items-center justify-center py-12 px-4 border border-dashed border-white/10 rounded-xl bg-white/5 text-center">
-                    <AlertTriangle className="h-8 w-8 text-amber-500/50 mb-3" />
-                    <p className="text-sm font-medium text-white/60">No schema discovered.</p>
-                    <p className="text-[11px] text-white/40 mt-1 max-w-[200px]">Run "Discover Schema" below to auto-detect the output structure.</p>
+                  <div className="flex flex-col items-center justify-center py-12 px-4 border border-dashed border-outline-variant bg-surface-container-high text-center">
+                    <AlertTriangle className="h-8 w-8 text-primary/50 mb-3" />
+                    <p className="text-sm font-medium text-on-surface">No schema discovered.</p>
+                    <p className="text-[11px] text-on-surface-variant mt-1 max-w-[200px]">Run "Discover Schema" below to auto-detect the output structure.</p>
                   </div>
                 )}
               </div>
@@ -191,10 +191,10 @@ export function FullScreenNodeEditor({
       </aside>
 
       {/* RIGHT MAIN AREA: Monaco Editor Workspace */}
-      <main className="flex-1 relative bg-[#1e1e1e] flex flex-col">
+      <main className="flex-1 relative bg-surface-container flex flex-col">
         {/* Subtle Workspace Header */}
-        <div className="absolute top-0 inset-x-0 h-14 bg-gradient-to-b from-[#1e1e1e] to-transparent z-10 pointer-events-none flex justify-end px-6 items-center">
-          <div className="flex items-center gap-2 text-[10px] text-white/20 uppercase tracking-widest font-semibold px-4 py-1.5 rounded-full border border-white/5 bg-white/5 backdrop-blur-md">
+        <div className="absolute top-0 inset-x-0 h-14 bg-gradient-to-b from-surface-container to-transparent z-10 pointer-events-none flex justify-end px-6 items-center">
+          <div className="flex items-center gap-2 text-[10px] text-on-surface-variant uppercase tracking-widest font-semibold px-4 py-1.5 border border-outline bg-surface-container-high font-mono">
             <Terminal className="w-3 h-3" /> Python 3.11 Runtime
           </div>
         </div>
@@ -226,27 +226,27 @@ export function FullScreenNodeEditor({
         </div>
 
         {/* Floating Action Dock (Bottom Center) */}
-        <div className="absolute bottom-8 left-1/2 -translate-x-1/2 flex items-center gap-3 p-2 bg-[#161616]/90 backdrop-blur-xl border border-white/10 shadow-2xl rounded-2xl z-20">
+        <div className="absolute bottom-8 left-1/2 -translate-x-1/2 flex items-center gap-3 p-2 bg-surface-container border border-outline z-20">
 
           <button
             onClick={onClose}
-            className="p-3 text-white/40 hover:text-white hover:bg-white/10 rounded-xl transition-all"
+            className="p-3 text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-all border border-transparent"
             title="Discard and Close"
           >
             <X className="w-5 h-5" />
           </button>
 
-          <div className="w-px h-8 bg-white/10 mx-1" />
+          <div className="w-px h-8 bg-outline mx-1" />
 
           {onSpeedrun && (
             <button
               onClick={onSpeedrun}
               disabled={isSpeedrunning}
               className={cn(
-                "flex items-center gap-2 px-5 py-3 rounded-xl text-sm font-semibold transition-all group",
+                "flex items-center gap-2 px-5 py-3 text-sm font-semibold transition-all group",
                 isSpeedrunning
-                  ? "bg-amber-500/10 text-amber-500 border border-amber-500/20"
-                  : "bg-white/5 hover:bg-white/10 text-amber-400 border border-transparent hover:border-white/10"
+                  ? "bg-primary/20 text-primary border border-primary/50"
+                  : "bg-surface-container-high text-primary hover:bg-surface-container-highest border border-outline-variant hover:border-outline"
               )}
             >
               <Zap className={cn("w-4 h-4", isSpeedrunning ? "animate-pulse" : "group-hover:scale-110 transition-transform")} />
@@ -259,10 +259,10 @@ export function FullScreenNodeEditor({
               onClick={onSaveToLibrary}
               disabled={isSavingToLibrary}
               className={cn(
-                "flex items-center gap-2 px-5 py-3 rounded-xl text-sm font-semibold transition-all",
+                "flex items-center gap-2 px-5 py-3 text-sm font-semibold transition-all",
                 isSavingToLibrary
-                  ? "bg-white/5 text-white/40 border border-white/10"
-                  : "bg-white/5 hover:bg-white/10 text-white/80 border border-white/10"
+                  ? "bg-surface-container-high text-on-surface-variant border border-outline-variant opacity-50"
+                  : "bg-surface-container-high text-on-surface hover:bg-surface-container-highest border border-outline"
               )}
             >
               {isSavingToLibrary ? "Saving..." : "Save to Library"}
@@ -274,7 +274,7 @@ export function FullScreenNodeEditor({
               onClose();
               toast.success('Code saved locally');
             }}
-            className="flex items-center gap-2 px-6 py-3 bg-gradient-to-r from-primary to-accent text-white rounded-xl text-sm font-semibold hover:opacity-90 transition-all shadow-[0_0_20px_rgba(var(--primary-rgb),0.3)] hover:shadow-[0_0_30px_rgba(var(--primary-rgb),0.5)] hover:scale-[1.02]"
+            className="flex items-center gap-2 px-6 py-3 bg-primary hover:bg-primary-dim text-on-primary border border-primary text-sm font-semibold transition-all label-md"
           >
             <Check className="w-5 h-5" /> Save Changes
           </button>

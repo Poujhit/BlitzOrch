@@ -36,10 +36,10 @@ export const ToolCallCard = memo(function ToolCallCard({
   const customOutput = !hasError ? renderToolOutput(toolName, resultContent?.output) : null;
 
   return (
-    <div className="rounded-xl border border-border/30 bg-card/50 overflow-hidden my-1 shadow-sm">
+    <div className="border border-outline bg-surface-container my-1">
       <button
         onClick={() => setIsOpen(!isOpen)}
-        className="w-full flex items-center gap-2 px-3 py-2 text-xs hover:bg-secondary/30 transition-colors"
+        className="w-full flex items-center gap-2 px-4 py-3 text-sm hover:bg-surface-container-high transition-colors"
       >
         {isOpen ? (
           <ChevronDown className="w-3.5 h-3.5 text-muted-foreground" />
@@ -48,59 +48,61 @@ export const ToolCallCard = memo(function ToolCallCard({
         )}
         <ToolIcon className="w-3.5 h-3.5 text-primary" />
         <span className="font-medium text-foreground">{toolLabel}</span>
-        <span className="font-mono text-[10px] text-muted-foreground">{toolName}</span>
+        <span className="font-mono text-[10px] text-on-surface-variant">{toolName}</span>
         {elapsedLabel && (
-          <span className="text-[10px] text-muted-foreground">{elapsedLabel}</span>
+          <span className="text-[10px] text-on-surface-variant">{elapsedLabel}</span>
         )}
-        {!isDone && <Loader2 className="w-3 h-3 animate-spin text-muted-foreground ml-auto" />}
+        {!isDone && <Loader2 className="w-3 h-3 animate-spin text-on-surface-variant ml-auto" />}
         {isDone && !hasError && (
-          <span className="ml-auto text-[10px] font-medium text-emerald-400 bg-emerald-500/10 px-1.5 py-0.5 rounded">{statusLabel}</span>
+          <span className="ml-auto label-sm text-primary border border-primary px-1.5 py-0.5">{statusLabel}</span>
         )}
         {hasError && (
-          <span className={`ml-auto flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded ${statusTone.className}`}>
+          <span className={`ml-auto flex items-center gap-1 label-sm px-1.5 py-0.5 border ${statusTone.className}`}>
             {statusTone.icon === 'warning' ? <AlertTriangle className="w-2.5 h-2.5" /> : <AlertCircle className="w-2.5 h-2.5" />} {statusLabel}
           </span>
         )}
       </button>
 
       {isOpen && (
-        <div className="px-3 pb-3 space-y-2 border-t border-border/20">
+        <div className="px-4 pb-4 space-y-3 border-t border-outline">
           {metadata && (
-            <div className="mt-2 flex flex-wrap items-center gap-2 text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">
-              <span className="rounded bg-black/5 px-1.5 py-0.5">{metadata.status}</span>
-              {metadata.node_id && <span className="rounded bg-black/5 px-1.5 py-0.5">{metadata.node_id}</span>}
+            <div className="mt-2 flex flex-wrap items-center gap-2 label-sm text-on-surface-variant font-mono text-[11px] uppercase tracking-wider">
+              <span className={`border px-2 py-1 ${metadata.status === 'completed' ? 'border-primary/50 bg-primary/10 text-primary' : 'border-outline bg-surface-container-high'}`}>
+                {metadata.status}
+              </span>
+              {metadata.node_id && <span className="border border-outline bg-surface-container-high px-2 py-1">{metadata.node_id}</span>}
               {metadata.reuse_source_type && (
-                <span className="rounded bg-cyan-500/10 px-1.5 py-0.5 text-cyan-300">
+                <span className="border border-primary bg-primary/10 px-2 py-1 text-primary">
                   {formatReuseLabel(metadata.reuse_source_type)}
                   {metadata.reuse_source_name ? ` · ${metadata.reuse_source_name}` : ''}
                 </span>
               )}
-              {elapsedLabel && <span className="rounded bg-black/5 px-1.5 py-0.5">{elapsedLabel}</span>}
+              {elapsedLabel && <span className="border border-outline bg-surface-container-high px-2 py-1">{elapsedLabel}</span>}
             </div>
           )}
 
           {/* Arguments */}
-          <div className="mt-2">
-            <span className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">Arguments</span>
-            <pre className="custom-scrollbar mt-1 text-xs bg-black/5 rounded-lg p-2 overflow-x-auto text-muted-foreground font-mono max-h-32 overflow-y-auto border border-border/40">
+          <div className="mt-4">
+            <span className="label-sm text-primary mb-2 block tracking-widest">ARGUMENTS</span>
+            <pre className="custom-scrollbar text-sm leading-[1.6] bg-background p-4 overflow-x-auto text-on-surface font-mono max-h-40 overflow-y-auto border border-outline">
               {JSON.stringify(callContent?.arguments, null, 2)}
             </pre>
           </div>
 
           {/* Result */}
           {resultContent && (
-            <div>
-              <span className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">
-                {hasError ? 'Error' : 'Output'}
+            <div className="mt-4">
+              <span className={`label-sm mb-2 block tracking-widest ${hasError ? 'text-error' : 'text-primary'}`}>
+                {hasError ? 'ERROR' : 'OUTPUT'}
               </span>
               {hasError ? (
-                <pre className="custom-scrollbar mt-1 max-h-48 overflow-y-auto overflow-x-auto rounded-lg border border-red-500/20 bg-red-500/5 p-2 font-mono text-xs text-red-400">
+                <pre className="custom-scrollbar max-h-60 overflow-y-auto overflow-x-auto border border-error bg-error-container/20 p-4 font-mono text-sm leading-[1.6] text-error">
                   {resultContent.error}
                 </pre>
               ) : customOutput ? (
                 <div className="mt-1">{customOutput}</div>
               ) : (
-                <pre className="custom-scrollbar mt-1 max-h-48 overflow-y-auto overflow-x-auto rounded-lg border border-border/40 bg-black/5 p-2 font-mono text-xs text-muted-foreground">
+                <pre className="custom-scrollbar max-h-60 overflow-y-auto overflow-x-auto border border-outline bg-background p-4 font-mono text-sm leading-[1.6] text-on-surface">
                   {JSON.stringify(resultContent.output, null, 2)}
                 </pre>
               )}
@@ -108,9 +110,9 @@ export const ToolCallCard = memo(function ToolCallCard({
           )}
 
           {hasPartialOutput && (
-            <div>
-              <span className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">Partial Output</span>
-              <pre className="custom-scrollbar mt-1 text-xs bg-black/5 rounded-lg p-2 overflow-x-auto text-muted-foreground font-mono max-h-48 overflow-y-auto border border-border/40">
+            <div className="mt-4">
+              <span className="label-sm text-primary mb-2 block tracking-widest">PARTIAL OUTPUT</span>
+              <pre className="custom-scrollbar text-sm leading-[1.6] bg-background p-4 overflow-x-auto text-on-surface font-mono max-h-60 overflow-y-auto border border-outline">
                 {JSON.stringify(resultContent.output, null, 2)}
               </pre>
             </div>
@@ -229,13 +231,13 @@ function getStatusLabel(metadata: ToolResultMetadata | undefined, error: string 
 function getStatusTone(error?: string) {
   if (isWorkerUnavailableMessage(error)) {
     return {
-      className: 'text-amber-500 bg-amber-500/10',
+      className: 'text-error border-error bg-error-container/10',
       icon: 'warning' as const,
     };
   }
 
   return {
-    className: 'text-red-400 bg-red-500/10',
+    className: 'text-error border-error bg-error-container/10',
     icon: 'error' as const,
   };
 }
@@ -313,16 +315,16 @@ function renderSaveWorkflowOutput(output: Record<string, unknown>) {
   const headlineAction = action === 'updated' ? 'updated' : 'saved';
 
   return (
-    <div className="space-y-2 rounded-lg border border-border/40 bg-black/5 p-3">
-      <div className="text-sm font-medium text-foreground">
+    <div className="space-y-2 border border-outline bg-surface-container-high p-3">
+      <div className="text-sm font-medium text-on-surface">
         {workflowName || workflowId || 'Workflow'} {headlineAction}
       </div>
       <div className="flex flex-wrap gap-2 text-[11px]">
-        <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-emerald-300">
+        <span className="border border-primary bg-primary/10 px-2.5 py-1 text-primary label-sm">
           {action}
         </span>
         {workflowId ? (
-          <span className="rounded-full border border-border/40 bg-background/80 px-2.5 py-1 text-muted-foreground">
+          <span className="border border-outline bg-surface-container px-2.5 py-1 text-on-surface-variant label-sm">
             {workflowId}
           </span>
         ) : null}
@@ -338,20 +340,20 @@ function renderRunWorkflowOutput(output: Record<string, unknown>) {
   const nodeOutputs = output.node_outputs && typeof output.node_outputs === 'object' ? output.node_outputs : null;
 
   return (
-    <div className="space-y-3 rounded-lg border border-border/40 bg-black/5 p-3">
+    <div className="space-y-3 border border-outline bg-surface-container-high p-3">
       <div className="flex flex-wrap gap-2 text-[11px]">
         {workflowId ? (
-          <span className="rounded-full border border-cyan-500/30 bg-cyan-500/10 px-2.5 py-1 text-cyan-300">
+          <span className="border border-primary bg-primary/10 px-2.5 py-1 text-primary label-sm">
             {workflowId}
           </span>
         ) : null}
         {instanceId ? (
-          <span className="rounded-full border border-border/40 bg-background/80 px-2.5 py-1 text-muted-foreground">
+          <span className="border border-outline bg-surface-container px-2.5 py-1 text-on-surface-variant label-sm">
             run {instanceId}
           </span>
         ) : null}
         {status ? (
-          <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-emerald-300">
+          <span className="border border-primary bg-primary/10 px-2.5 py-1 text-primary label-sm">
             {status}
           </span>
         ) : null}
@@ -359,8 +361,8 @@ function renderRunWorkflowOutput(output: Record<string, unknown>) {
 
       {nodeOutputs ? (
         <div>
-          <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Node Outputs</div>
-          <pre className="custom-scrollbar max-h-48 overflow-y-auto overflow-x-auto rounded-lg border border-border/40 bg-background/70 p-2 font-mono text-xs text-muted-foreground">
+          <div className="mb-1 label-sm text-on-surface-variant">Node Outputs</div>
+          <pre className="custom-scrollbar max-h-48 overflow-y-auto overflow-x-auto border border-outline bg-surface-container p-2 font-mono text-xs text-on-surface-variant">
             {JSON.stringify(nodeOutputs, null, 2)}
           </pre>
         </div>
@@ -375,10 +377,10 @@ function renderWebSearchOutput(output: Record<string, unknown>) {
   const results = Array.isArray(output.results) ? output.results : [];
 
   return (
-    <div className="space-y-2 rounded-lg border border-border/40 bg-black/5 p-3">
-      <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
-        {query ? <span className="font-medium text-foreground">Query: {query}</span> : null}
-        {provider ? <span className="rounded bg-background/80 px-1.5 py-0.5 uppercase">{provider}</span> : null}
+    <div className="space-y-2 border border-outline bg-surface-container-high p-3">
+      <div className="flex flex-wrap items-center gap-2 text-[11px] text-on-surface-variant">
+        {query ? <span className="font-medium text-on-surface">Query: {query}</span> : null}
+        {provider ? <span className="border border-outline bg-surface-container px-1.5 py-0.5 label-sm">{provider}</span> : null}
       </div>
       {results.length > 0 ? (
         <div className="space-y-2">
@@ -388,22 +390,22 @@ function renderWebSearchOutput(output: Record<string, unknown>) {
             const href = typeof result.url === 'string' ? result.url : '';
             const snippet = typeof result.snippet === 'string' ? result.snippet : '';
             return (
-              <div key={`${href}-${index}`} className="rounded-lg border border-border/30 bg-background/60 p-2">
+              <div key={`${href}-${index}`} className="border border-outline bg-surface-container p-2">
                 {href ? (
                   <a href={href} target="_blank" rel="noreferrer" className="text-sm font-medium text-primary hover:underline break-words">
                     {title}
                   </a>
                 ) : (
-                  <div className="text-sm font-medium text-foreground">{title}</div>
+                  <div className="text-sm font-medium text-on-surface">{title}</div>
                 )}
-                {href ? <div className="mt-1 break-all font-mono text-[11px] text-muted-foreground">{href}</div> : null}
-                {snippet ? <p className="mt-2 text-xs leading-relaxed text-muted-foreground">{snippet}</p> : null}
+                {href ? <div className="mt-1 break-all font-mono text-[11px] text-on-surface-variant">{href}</div> : null}
+                {snippet ? <p className="mt-2 text-xs leading-relaxed text-on-surface-variant">{snippet}</p> : null}
               </div>
             );
           })}
         </div>
       ) : (
-        <div className="text-xs text-muted-foreground">No search results returned.</div>
+        <div className="text-xs text-on-surface-variant">No search results returned.</div>
       )}
     </div>
   );
@@ -417,20 +419,20 @@ function renderWebpageOutput(output: Record<string, unknown>) {
   const truncated = Boolean(output.truncated);
 
   return (
-    <div className="space-y-2 rounded-lg border border-border/40 bg-black/5 p-3">
-      {title ? <div className="text-sm font-medium text-foreground">{title}</div> : null}
+    <div className="space-y-2 border border-outline bg-surface-container-high p-3">
+      {title ? <div className="text-sm font-medium text-on-surface">{title}</div> : null}
       {href ? (
         <a href={href} target="_blank" rel="noreferrer" className="block break-all font-mono text-[11px] text-primary hover:underline">
           {href}
         </a>
       ) : null}
-      {summary ? <p className="text-xs leading-relaxed text-muted-foreground">{summary}</p> : null}
+      {summary ? <p className="text-xs leading-relaxed text-on-surface-variant">{summary}</p> : null}
       {content ? (
-        <div className="rounded-lg border border-border/30 bg-background/70 p-2">
-          <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+        <div className="border border-outline bg-surface-container p-2">
+          <div className="label-sm text-on-surface-variant">
             Extracted Content{truncated ? ' (trimmed)' : ''}
           </div>
-          <pre className="custom-scrollbar mt-2 max-h-40 overflow-y-auto whitespace-pre-wrap font-mono text-xs leading-relaxed text-muted-foreground">
+          <pre className="custom-scrollbar mt-2 max-h-40 overflow-y-auto whitespace-pre-wrap font-mono text-xs leading-relaxed text-on-surface-variant">
             {content}
           </pre>
         </div>

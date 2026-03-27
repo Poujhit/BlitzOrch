@@ -280,7 +280,6 @@ export default function WorkflowCanvas({
   liveNodeStatuses,
   executionLog,
   executionStartTime,
-  currentInstanceId,
   workflowMeta,
   setWorkflowMeta,
   onBack,
@@ -696,7 +695,7 @@ export default function WorkflowCanvas({
 
 
   return (
-    <div className="relative w-full h-full bg-[#161616] flex flex-col" ref={reactFlowWrapper}>
+    <div className="relative w-full h-full bg-background flex flex-col" ref={reactFlowWrapper}>
       {/* Canvas area — takes remaining space above the bottom pane */}
       <div className="flex-1 relative min-h-0">
         <ReactFlow
@@ -720,7 +719,7 @@ export default function WorkflowCanvas({
           nodeTypes={reactFlowNodeTypes}
           fitView
           proOptions={{ hideAttribution: true }}
-          className="bg-[#161616]"
+          className="bg-background"
           defaultEdgeOptions={{
             type: 'smoothstep',
             animated: true,
@@ -729,9 +728,9 @@ export default function WorkflowCanvas({
           }}
         >
           <Background variant={BackgroundVariant.Dots} gap={24} size={1} color="#2A2C35" />
-          <Controls className="!bg-card !border-border !shadow-lg" />
+          <Controls className="!bg-surface-container-highest !border-outline !shadow-none !rounded-none" />
           <MiniMap
-            className="!bg-card !border-border"
+            className="!bg-surface-container-highest !border-outline !shadow-none !rounded-none"
             nodeColor={(node) => {
               const status = (node.data as TaskNodeData)?.status;
               if (status === 'completed') return 'hsl(var(--success))';
@@ -749,11 +748,11 @@ export default function WorkflowCanvas({
 
           {/* Top Floating Action Bar (Left) */}
           <Panel position="top-left" className="flex items-center gap-4 m-6">
-            <div className="flex bg-[#1c1c1f] rounded-2xl p-1.5 shadow-lg border border-white/5 gap-1 items-center">
+            <div className="flex bg-surface-container p-1.5 border border-outline gap-1 items-center">
               {onBack && (
                 <button
                   onClick={onBack}
-                  className="p-2.5 text-white/60 hover:text-white hover:bg-white/10 rounded-xl transition-all"
+                  className="p-2.5 text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-all"
                   title="Dashboard"
                 >
                   <Home className="w-5 h-5" />
@@ -764,16 +763,16 @@ export default function WorkflowCanvas({
 
             {/* Optional Meta Editor Inline */}
             {setWorkflowMeta && workflowMeta && (
-              <div className="flex bg-[#1c1c1f] rounded-2xl p-1.5 shadow-lg border border-white/5 gap-3 items-center px-4">
+              <div className="flex bg-surface-container p-1.5 border border-outline gap-3 items-center px-4">
                 <input
                   type="text"
                   value={workflowMeta.name}
                   onChange={(e) => setWorkflowMeta({ ...workflowMeta, name: e.target.value })}
-                  className="bg-transparent border-none text-white/90 font-medium w-32 focus:ring-0 outline-none placeholder:text-white/30 text-sm"
+                  className="bg-transparent border-none text-on-surface font-medium w-32 focus:ring-0 outline-none placeholder:text-on-surface-variant text-sm"
                   placeholder="Workflow name"
                 />
-                <div className="w-px h-6 bg-white/10" />
-                <button onClick={handleSave} disabled={isLoading} className="text-white/60 hover:text-white text-sm font-medium transition-colors cursor-pointer disabled:opacity-50">
+                <div className="w-px h-6 bg-outline-variant" />
+                <button onClick={handleSave} disabled={isLoading} className="text-on-surface-variant hover:text-on-surface text-sm font-medium transition-colors cursor-pointer disabled:opacity-50">
                   Save
                 </button>
               </div>
@@ -790,10 +789,10 @@ export default function WorkflowCanvas({
               onClick={() => workflow?.workflow_id && onRun?.(workflow.workflow_id)}
               disabled={isLoading || isExecuting}
               className={cn(
-                "flex items-center gap-2 px-6 py-3 rounded-2xl font-bold text-sm transition-all shadow-lg",
+                "flex items-center gap-2 px-6 py-3 font-semibold label-md transition-all",
                 isLoading || isExecuting
-                  ? "bg-white/5 text-white/40 cursor-not-allowed border border-white/5"
-                  : "bg-gradient-to-r from-cyan-500 to-blue-500 hover:from-cyan-400 hover:to-blue-400 text-white shadow-[0_0_20px_rgba(6,182,212,0.3)] hover:shadow-[0_0_30px_rgba(6,182,212,0.5)] hover:scale-[1.02] border border-cyan-400/20"
+                  ? "bg-surface-container-highest text-on-surface-variant cursor-not-allowed border border-outline opacity-50"
+                  : "bg-primary hover:bg-primary-dim text-on-primary border border-primary"
               )}
               title="Run Workflow"
             >
@@ -809,25 +808,25 @@ export default function WorkflowCanvas({
       </div>
 
       {/* ── Bottom Execution Pane (VS Code-style) ── */}
-      <div className="w-full bg-[#1c1c1f] border-t border-white/10 flex flex-col" style={{ height: '220px' }}>
+      <div className="w-full bg-surface-container border-t border-outline flex flex-col" style={{ height: '220px' }}>
         {/* Pane header */}
-        <div className="flex items-center justify-between px-5 py-2 border-b border-white/5 shrink-0">
-          <span className="text-xs font-semibold text-white/90 uppercase tracking-widest flex items-center gap-2">
+        <div className="flex items-center justify-between px-5 py-2 border-b border-outline shrink-0">
+          <span className="text-xs font-semibold text-on-surface uppercase tracking-widest flex items-center gap-2">
             <span className={cn(
-              "w-2.5 h-2.5 rounded-full",
-              isExecuting ? "bg-blue-400 animate-pulse" :
-                lastExecutionResult?.status === 'COMPLETED' ? "bg-emerald-400" :
-                  lastExecutionResult?.status === 'FAILED' ? "bg-red-400" : "bg-cyan-400 animate-pulse"
+              "w-2.5 h-2.5",
+              isExecuting ? "bg-primary animate-pulse" :
+                lastExecutionResult?.status === 'COMPLETED' ? "bg-primary" :
+                  lastExecutionResult?.status === 'FAILED' ? "bg-error" : "bg-primary-dim animate-pulse"
             )} />
             {isExecuting ? 'Live Execution' : 'Execution Output'}
           </span>
           <div className="flex items-center gap-3">
             {isExecuting && (
-              <span className="text-xs font-mono text-blue-400 tabular-nums">
+              <span className="text-xs font-mono text-primary tabular-nums">
                 {Math.floor(elapsedTime / 60)}:{String(elapsedTime % 60).padStart(2, '0')}
               </span>
             )}
-            <span className="text-[10px] text-white/20 uppercase tracking-widest">v2.1.0-alpha</span>
+            <span className="text-[10px] text-on-surface-variant uppercase tracking-widest">v2.1.0-alpha</span>
           </div>
         </div>
 
@@ -837,10 +836,10 @@ export default function WorkflowCanvas({
             <>
               {/* Progress indicator */}
               <div className="flex items-center justify-between mb-2">
-                <span className="text-xs text-white/50 font-mono">
+                <span className="text-xs text-on-surface-variant font-mono">
                   {Object.values(liveNodeStatuses || {}).filter(s => s.status === 'completed').length}/{nodes.length} nodes completed
                 </span>
-                <span className="text-xs text-blue-400 font-mono font-semibold">RUNNING</span>
+                <span className="text-xs text-primary font-mono font-semibold">RUNNING</span>
               </div>
               {/* Per-node live feed with outputs */}
               {executionLog.map((entry, i) => {
@@ -850,16 +849,16 @@ export default function WorkflowCanvas({
                   <div key={i} className="mb-1">
                     <p className={cn(
                       "text-xs font-mono leading-relaxed",
-                      entry.status === 'COMPLETED' ? "text-emerald-400/90" :
-                        entry.status === 'FAILED' ? "text-red-400/90" :
-                          entry.status === 'RUNNING' ? "text-blue-400/90" : "text-white/40"
+                      entry.status === 'COMPLETED' ? "text-primary" :
+                        entry.status === 'FAILED' ? "text-error" :
+                          entry.status === 'RUNNING' ? "text-primary" : "text-on-surface-variant"
                     )}>
-                      <span className="text-white/30">[{new Date(entry.timestamp).toLocaleTimeString()}]</span>{' '}
-                      <span className="text-white/70">{entry.nodeId}</span> → {entry.status}
-                      {entry.message && <span className="text-red-400/60"> ({entry.message})</span>}
+                      <span className="text-on-surface-variant">[{new Date(entry.timestamp).toLocaleTimeString()}]</span>{' '}
+                      <span className="text-on-surface">{entry.nodeId}</span> → {entry.status}
+                      {entry.message && <span className="text-error"> ({entry.message})</span>}
                     </p>
                     {entry.status === 'COMPLETED' && hasOutput && (
-                      <pre className="text-[11px] text-white/50 font-mono bg-black/30 px-3 py-1.5 rounded border border-white/5 max-h-24 overflow-y-auto custom-scrollbar overflow-x-hidden whitespace-pre-wrap break-words mt-1 ml-4">
+                      <pre className="text-[11px] text-on-surface-variant font-mono bg-surface-container-high px-3 py-1.5 border border-outline max-h-24 overflow-y-auto custom-scrollbar overflow-x-hidden whitespace-pre-wrap break-words mt-1 ml-4">
                         {JSON.stringify(nodeStatus!.output, null, 2).slice(0, 500)}
                       </pre>
                     )}
@@ -872,30 +871,30 @@ export default function WorkflowCanvas({
               <div className="flex items-center gap-4 mb-2">
                 <p className={cn(
                   "text-xs font-mono font-semibold",
-                  lastExecutionResult.status === 'COMPLETED' ? "text-emerald-400" :
-                    lastExecutionResult.status === 'FAILED' ? "text-red-400" : "text-blue-400"
+                  lastExecutionResult.status === 'COMPLETED' ? "text-primary" :
+                    lastExecutionResult.status === 'FAILED' ? "text-error" : "text-primary"
                 )}>
                   [{lastExecutionResult.status}] Execution finished
                 </p>
-                <span className="text-xs text-white/40 font-mono">
+                <span className="text-xs text-on-surface-variant font-mono">
                   {lastExecutionResult.execution_time_ms < 1000
                     ? `${lastExecutionResult.execution_time_ms}ms`
                     : `${(lastExecutionResult.execution_time_ms / 1000).toFixed(2)}s`}
                 </span>
-                <span className="text-xs text-white/40 font-mono">
+                <span className="text-xs text-on-surface-variant font-mono">
                   {Object.keys(lastExecutionResult.node_statuses || {}).length} nodes
                 </span>
               </div>
               {lastExecutionResult.error_message && (
-                <p className="text-xs text-red-400/90 font-mono leading-relaxed whitespace-pre-wrap">
+                <p className="text-xs text-error font-mono leading-relaxed whitespace-pre-wrap">
                   [Error] {lastExecutionResult.error_message}
                 </p>
               )}
 
               {/* Per-node outputs — show every node that produced output */}
               {!lastExecutionResult.error_message && liveNodeStatuses && Object.keys(liveNodeStatuses).length > 0 && (
-                <div className="flex flex-col gap-2 border-t border-white/5 pt-2 mt-1">
-                  <span className="text-[11px] text-white/40 font-mono uppercase tracking-wider">Node Outputs</span>
+                <div className="flex flex-col gap-2 border-t border-outline pt-2 mt-1">
+                  <span className="text-[11px] text-on-surface-variant font-mono uppercase tracking-wider">Node Outputs</span>
                   <div className="flex flex-wrap gap-3">
                     {Object.entries(liveNodeStatuses)
                       .filter(([, s]) => s.status === 'completed' && s.output && Object.keys(s.output).length > 0)
@@ -905,12 +904,12 @@ export default function WorkflowCanvas({
                         return (
                           <div key={nodeId} className={cn(
                             "flex flex-col gap-1 group flex-1 min-w-[220px] max-w-[400px]",
-                            isFinal && "ring-1 ring-cyan-500/30 rounded-lg p-2 bg-cyan-500/5"
+                            isFinal && "border border-primary p-2 bg-primary/10"
                           )}>
                             <div className="flex items-center justify-between">
                               <span className={cn(
                                 "text-[11px] font-mono truncate font-semibold",
-                                isFinal ? "text-cyan-400" : "text-white/60"
+                                isFinal ? "text-primary" : "text-on-surface-variant"
                               )}>
                                 {isFinal ? '★ ' : ''}{nodeId}
                               </span>
@@ -919,13 +918,13 @@ export default function WorkflowCanvas({
                                   navigator.clipboard.writeText(outputStr);
                                   toast.success(`Copied ${nodeId} output`);
                                 }}
-                                className="p-1 hover:bg-white/10 rounded transition-colors opacity-0 group-hover:opacity-100"
+                                className="p-1 hover:bg-surface-container-high border border-transparent transition-colors opacity-0 group-hover:opacity-100"
                                 title="Copy"
                               >
-                                <Copy className="w-3.5 h-3.5 text-white/40" />
+                                <Copy className="w-3.5 h-3.5 text-on-surface-variant" />
                               </button>
                             </div>
-                            <pre className="text-[11px] text-white/70 font-mono bg-black/30 p-2 rounded border border-white/5 max-h-28 overflow-y-auto custom-scrollbar overflow-x-hidden whitespace-pre-wrap break-words">
+                            <pre className="text-[11px] text-on-surface font-mono bg-surface-container-high p-2 border border-outline max-h-28 overflow-y-auto custom-scrollbar overflow-x-hidden whitespace-pre-wrap break-words">
                               {outputStr}
                             </pre>
                           </div>
@@ -937,10 +936,10 @@ export default function WorkflowCanvas({
 
               {/* Fallback: show finalNodeOutput if liveNodeStatuses were cleared */}
               {!lastExecutionResult.error_message && (!liveNodeStatuses || Object.keys(liveNodeStatuses).length === 0) && finalNodeOutput && (
-                <div className="flex flex-col gap-1 border-t border-white/5 pt-2 mt-1 relative group">
+                <div className="flex flex-col gap-1 border-t border-outline pt-2 mt-1 relative group">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs text-white/50 font-mono flex items-center">
-                      [Output] {finalNodeId && <span className="text-cyan-400/70 truncate ml-2">from {finalNodeId}</span>}
+                    <span className="text-xs text-on-surface-variant font-mono flex items-center">
+                      [Output] {finalNodeId && <span className="text-primary truncate ml-2">from {finalNodeId}</span>}
                     </span>
                     <button
                       onClick={() => {
@@ -951,20 +950,20 @@ export default function WorkflowCanvas({
                           setTimeout(() => setCopiedRawText(false), 2000);
                         }
                       }}
-                      className="p-1 hover:bg-white/10 rounded transition-colors"
+                      className="p-1 hover:bg-surface-container-high border border-transparent transition-colors"
                       title="Copy Output"
                     >
-                      {copiedRawText ? <CheckCheck className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5 text-white/40 group-hover:text-white/80 transition-colors" />}
+                      {copiedRawText ? <CheckCheck className="w-3.5 h-3.5 text-primary" /> : <Copy className="w-3.5 h-3.5 text-on-surface-variant group-hover:text-on-surface transition-colors" />}
                     </button>
                   </div>
-                  <pre className="text-xs text-white/80 font-mono bg-black/30 p-3 rounded border border-white/5 max-h-28 overflow-y-auto custom-scrollbar overflow-x-hidden whitespace-pre-wrap break-words mt-1">
+                  <pre className="text-xs text-on-surface font-mono bg-surface-container-high p-3 border border-outline max-h-28 overflow-y-auto custom-scrollbar overflow-x-hidden whitespace-pre-wrap break-words mt-1">
                     {finalNodeOutput}
                   </pre>
                 </div>
               )}
             </>
           ) : (
-            <div className="flex items-center gap-3 text-white/30">
+            <div className="flex items-center gap-3 text-on-surface-variant">
               <span className="text-xs font-mono">[Info] System ready — run a workflow to see output here</span>
             </div>
           )}
@@ -1067,58 +1066,58 @@ export default function WorkflowCanvas({
 
       {showSaveToLibraryDialog && selectedNodeData && (
         <div className="absolute inset-0 bg-black/60 flex items-center justify-center z-[120] p-4">
-          <div className="w-full max-w-lg rounded-2xl border border-white/10 bg-[#1c1c1f] shadow-2xl">
-            <div className="border-b border-white/5 px-6 py-5">
-              <h3 className="text-lg font-semibold text-white/90">Save Node to Library</h3>
-              <p className="mt-1 text-sm text-white/50">
+          <div className="w-full max-w-lg border border-outline bg-surface-container">
+            <div className="border-b border-outline px-6 py-5">
+              <h3 className="text-lg font-semibold text-on-surface">Save Node to Library</h3>
+              <p className="mt-1 text-sm text-on-surface-variant">
                 This creates a standalone node template copy. Later edits to this workflow node will not update the saved library asset.
               </p>
             </div>
 
             <div className="space-y-4 px-6 py-5">
               <div>
-                <label className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-white/50">
+                <label className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-on-surface-variant">
                   Library Name
                 </label>
                 <input
                   type="text"
                   value={libraryAssetName}
                   onChange={(event) => setLibraryAssetName(event.target.value)}
-                  className="w-full rounded-xl border border-white/10 bg-[#121214] px-3 py-2.5 text-sm text-white outline-none transition-colors focus:border-primary"
+                  className="w-full border border-outline-variant bg-background px-3 py-2.5 text-sm text-on-surface outline-none transition-colors focus:border-primary focus:ring-1 focus:ring-primary"
                   placeholder="Reusable node name"
                 />
               </div>
 
               <div>
-                <label className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-white/50">
+                <label className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-on-surface-variant">
                   Description
                 </label>
                 <textarea
                   value={libraryAssetDescription}
                   onChange={(event) => setLibraryAssetDescription(event.target.value)}
-                  className="min-h-28 w-full rounded-xl border border-white/10 bg-[#121214] px-3 py-2.5 text-sm text-white outline-none transition-colors focus:border-primary"
+                  className="min-h-28 w-full border border-outline-variant bg-background px-3 py-2.5 text-sm text-on-surface outline-none transition-colors focus:border-primary focus:ring-1 focus:ring-primary"
                   placeholder="What this node does and when to reuse it"
                 />
               </div>
 
-              <div className="rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-xs text-white/55">
-                Saving <span className="font-semibold text-white/80">{selectedNodeData.node_id}</span> as a{' '}
-                <span className="font-semibold text-white/80">{selectedNodeData.node_type}</span> template.
+              <div className="border border-outline-variant bg-surface-container-high px-4 py-3 text-xs text-on-surface-variant">
+                Saving <span className="font-semibold text-on-surface">{selectedNodeData.node_id}</span> as a{' '}
+                <span className="font-semibold text-on-surface">{selectedNodeData.node_type}</span> template.
               </div>
             </div>
 
-            <div className="flex gap-3 border-t border-white/5 px-6 py-5">
+            <div className="flex gap-3 border-t border-outline px-6 py-5">
               <button
                 onClick={() => setShowSaveToLibraryDialog(false)}
                 disabled={isSavingToLibrary}
-                className="flex-1 rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-sm font-semibold text-white/75 transition-colors hover:bg-white/10 disabled:opacity-50"
+                className="flex-1 border border-outline bg-surface-container-high px-4 py-3 text-sm font-semibold text-on-surface transition-colors hover:bg-surface-container-highest disabled:opacity-50"
               >
                 Cancel
               </button>
               <button
                 onClick={handleSaveNodeToLibrary}
                 disabled={isSavingToLibrary}
-                className="flex-1 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-500 px-4 py-3 text-sm font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+                className="flex-1 bg-primary hover:bg-primary-dim text-on-primary border border-primary px-4 py-3 text-sm font-semibold transition-opacity disabled:opacity-50"
               >
                 {isSavingToLibrary ? 'Saving...' : 'Save to Library'}
               </button>
@@ -1130,10 +1129,10 @@ export default function WorkflowCanvas({
       {/* Edge Label Editor Modal */}
       {selectedEdgeId && (
         <div className="absolute inset-0 bg-black/50 flex items-center justify-center z-50">
-          <div className="bg-card border border-border rounded-xl p-4 shadow-2xl min-w-[300px]">
-            <h3 className="text-sm font-semibold text-foreground mb-3">Edit Connection Key</h3>
-            <p className="text-xs text-muted-foreground mb-3">
-              This key is used to access data in the target node: <code className="bg-muted px-1 rounded">inputs['{editingEdgeLabel}']</code>
+          <div className="bg-surface-container border border-outline p-4 min-w-[300px]">
+            <h3 className="text-sm font-semibold text-on-surface mb-3">Edit Connection Key</h3>
+            <p className="text-xs text-on-surface-variant mb-3">
+              This key is used to access data in the target node: <code className="bg-surface-container-high px-1 border border-outline-variant">inputs['{editingEdgeLabel}']</code>
             </p>
             <input
               type="text"
@@ -1147,19 +1146,19 @@ export default function WorkflowCanvas({
                 }
               }}
               autoFocus
-              className="w-full px-3 py-2 bg-input border border-border rounded-lg text-sm text-foreground mb-3 focus:ring-2 focus:ring-primary/50 focus:border-primary"
+              className="w-full px-3 py-2 bg-background border border-outline-variant text-sm text-on-surface mb-3 focus:ring-1 focus:ring-primary focus:border-primary"
               placeholder="e.g., user_data, products, response"
             />
             <div className="flex gap-2">
               <button
                 onClick={() => updateEdgeLabel(editingEdgeLabel)}
-                className="flex-1 px-3 py-2 bg-primary text-primary-foreground rounded-lg text-sm font-medium hover:bg-primary/90"
+                className="flex-1 px-3 py-2 bg-primary text-on-primary border border-primary text-sm font-medium hover:bg-primary-dim"
               >
                 Save
               </button>
               <button
                 onClick={deleteSelectedEdge}
-                className="px-3 py-2 bg-destructive text-destructive-foreground rounded-lg text-sm font-medium hover:bg-destructive/90"
+                className="px-3 py-2 bg-error text-[#ffffff] border border-error text-sm font-medium hover:bg-[#ff3333]"
               >
                 Delete
               </button>
@@ -1168,7 +1167,7 @@ export default function WorkflowCanvas({
                   setSelectedEdgeId(null);
                   setEditingEdgeLabel('');
                 }}
-                className="px-3 py-2 bg-muted text-muted-foreground rounded-lg text-sm font-medium hover:bg-muted/80"
+                className="px-3 py-2 bg-surface-container-high text-on-surface-variant border border-transparent text-sm font-medium hover:bg-surface-container"
               >
                 Cancel
               </button>
