@@ -1,6 +1,7 @@
 package llm
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -243,23 +244,58 @@ type generatedPythonNodeArgs struct {
 	DryRun       bool                   `json:"dry_run"`
 }
 
+type workflowDefinitionArg models.WorkflowDefinition
+
+func (a *workflowDefinitionArg) UnmarshalJSON(data []byte) error {
+	trimmed := bytes.TrimSpace(data)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		*a = workflowDefinitionArg(models.WorkflowDefinition{})
+		return nil
+	}
+
+	// Some model tool calls incorrectly stringify nested JSON objects.
+	if trimmed[0] == '"' {
+		var encoded string
+		if err := json.Unmarshal(trimmed, &encoded); err != nil {
+			return fmt.Errorf("decode stringified workflow_definition: %w", err)
+		}
+		trimmed = bytes.TrimSpace([]byte(encoded))
+	}
+
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return fmt.Errorf("workflow_definition must be a JSON object")
+	}
+
+	var def models.WorkflowDefinition
+	if err := json.Unmarshal(trimmed, &def); err != nil {
+		return fmt.Errorf("decode workflow_definition object: %w", err)
+	}
+
+	*a = workflowDefinitionArg(def)
+	return nil
+}
+
+func (a workflowDefinitionArg) definition() models.WorkflowDefinition {
+	return models.WorkflowDefinition(a)
+}
+
 type previewWorkflowArgs struct {
-	IntentSummary      string                    `json:"intent_summary"`
-	InitialContext     map[string]interface{}    `json:"initial_context"`
-	ReuseSourceType    string                    `json:"reuse_source_type"`
-	ReuseSourceID      string                    `json:"reuse_source_id"`
-	ReuseSourceName    string                    `json:"reuse_source_name"`
-	WorkflowDefinition models.WorkflowDefinition `json:"workflow_definition"`
+	IntentSummary      string                 `json:"intent_summary"`
+	InitialContext     map[string]interface{} `json:"initial_context"`
+	ReuseSourceType    string                 `json:"reuse_source_type"`
+	ReuseSourceID      string                 `json:"reuse_source_id"`
+	ReuseSourceName    string                 `json:"reuse_source_name"`
+	WorkflowDefinition workflowDefinitionArg  `json:"workflow_definition"`
 }
 
 type saveWorkflowArgs struct {
-	WorkflowID         string                    `json:"workflow_id"`
-	WorkflowDefinition models.WorkflowDefinition `json:"workflow_definition"`
+	WorkflowID         string                `json:"workflow_id"`
+	WorkflowDefinition workflowDefinitionArg `json:"workflow_definition"`
 }
 
 type updateWorkflowArgs struct {
-	WorkflowID         string                    `json:"workflow_id"`
-	WorkflowDefinition models.WorkflowDefinition `json:"workflow_definition"`
+	WorkflowID         string                `json:"workflow_id"`
+	WorkflowDefinition workflowDefinitionArg `json:"workflow_definition"`
 }
 
 type runWorkflowArgs struct {
@@ -462,7 +498,7 @@ func (d *Dispatcher) handlePreviewWorkflow(ctx context.Context, toolCall ToolCal
 
 	startedAt := time.Now()
 	message, err := d.workflowManager.CreateLLMThreadWorkflowPreview(ctx, threadID, userID, &models.CreateWorkflowPreviewRequest{
-		WorkflowDefinition: args.WorkflowDefinition,
+		WorkflowDefinition: args.WorkflowDefinition.definition(),
 		IntentSummary:      strings.TrimSpace(args.IntentSummary),
 		InitialContext:     args.InitialContext,
 		ReuseSourceType:    strings.TrimSpace(args.ReuseSourceType),
@@ -496,7 +532,7 @@ func (d *Dispatcher) handleSaveWorkflow(ctx context.Context, toolCall ToolCall, 
 		return nil, nil, fmt.Errorf("failed to parse save_workflow args: %w", err)
 	}
 
-	definition, err := d.normalizeWorkflowToolDefinition(args.WorkflowID, args.WorkflowDefinition, userID)
+	definition, err := d.normalizeWorkflowToolDefinition(args.WorkflowID, args.WorkflowDefinition.definition(), userID)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -539,7 +575,7 @@ func (d *Dispatcher) handleUpdateWorkflow(ctx context.Context, toolCall ToolCall
 		return nil, nil, fmt.Errorf("failed to parse update_workflow args: %w", err)
 	}
 
-	definition, err := d.normalizeWorkflowToolDefinition(args.WorkflowID, args.WorkflowDefinition, userID)
+	definition, err := d.normalizeWorkflowToolDefinition(args.WorkflowID, args.WorkflowDefinition.definition(), userID)
 	if err != nil {
 		return nil, nil, err
 	}

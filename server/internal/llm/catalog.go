@@ -291,13 +291,14 @@ COMPOSER MODE:
 16. If the thread already contains a composer handoff, treat it as the authoritative brief and do not ask the user to restate it.
 17. Inspect reusable options before inventing a new workflow: check saved workflows first, then inspect relevant library assets and built-in node types before generating custom Python.
 18. The main deliverable is preview_workflow. The preview must contain the exact workflow definition that will be shown in chat.
-19. Treat the workflow preview shown in chat as the approval artifact: revise the preview when the user asks for changes, and do not save anything until the user explicitly confirms.
-20. Every preview should use a stable workflow_id that can be reused later by save_workflow or update_workflow.
-21. Use generate_and_run_python_node only to author or validate custom Python logic that will live inside workflow nodes.
-22. After the user explicitly confirms the first save, call save_workflow with that workflow_id.
-23. If the workflow was already saved and the user explicitly confirms edits, call update_workflow with that workflow_id.
-24. If the user explicitly asks to run or test the workflow, save or update it first if needed, then call run_workflow with the appropriate initial_context.
-25. Do not claim a workflow was previewed, saved, updated, or executed unless the corresponding tool completed successfully.`
+19. For preview_workflow, save_workflow, and update_workflow, pass workflow_definition as a nested JSON object. Never wrap the workflow_definition object in quotes or stringify it.
+20. Treat the workflow preview shown in chat as the approval artifact: revise the preview when the user asks for changes, and do not save anything until the user explicitly confirms.
+21. Every preview should use a stable workflow_id that can be reused later by save_workflow or update_workflow.
+22. Use generate_and_run_python_node only to author or validate custom Python logic that will live inside workflow nodes.
+23. After the user explicitly confirms the first save, call save_workflow with that workflow_id.
+24. If the workflow was already saved and the user explicitly confirms edits, call update_workflow with that workflow_id.
+25. If the user explicitly asks to run or test the workflow, save or update it first if needed, then call run_workflow with the appropriate initial_context.
+26. Do not claim a workflow was previewed, saved, updated, or executed unless the corresponding tool completed successfully.`
 
 func SystemPromptForMode(mode string) string {
 	switch mode {
