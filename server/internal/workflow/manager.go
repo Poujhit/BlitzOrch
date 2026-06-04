@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"blitzorch/internal/logging"
@@ -46,13 +47,6 @@ func NewManager(db *gorm.DB) (*Manager, error) {
 
 // CreateWorkflow creates a new workflow from an API definition.
 func (m *Manager) CreateWorkflow(ctx context.Context, apiDef *models.WorkflowDefinition) (*models.WorkflowRuntime, error) {
-	// Validate basic requirements
-	for _, nodeDef := range apiDef.Nodes {
-		if nodeDef.NodeType == "python" && nodeDef.PythonCode == "" {
-			return nil, fmt.Errorf("node '%s' of type 'python' is missing 'python_code'", nodeDef.NodeID)
-		}
-	}
-
 	// Check for existing workflow
 	var existing models.Workflow
 	if err := m.db.WithContext(ctx).First(&existing, "id = ?", apiDef.WorkflowID).Error; err == nil {
@@ -67,16 +61,9 @@ func (m *Manager) CreateWorkflow(ctx context.Context, apiDef *models.WorkflowDef
 		return nil, err
 	}
 
-	// Convert to runtime for validation
-	workflow.Nodes = nodes
-	runtime, err := workflow.ToRuntime()
+	runtime, err := m.ValidateWorkflowDefinition(apiDef)
 	if err != nil {
-		return nil, fmt.Errorf("failed to create runtime workflow: %w", err)
-	}
-
-	// Validate DAG structure
-	if err := runtime.ValidateDAG(); err != nil {
-		return nil, fmt.Errorf("workflow validation failed: %w", err)
+		return nil, err
 	}
 
 	// Store in database
@@ -84,6 +71,13 @@ func (m *Manager) CreateWorkflow(ctx context.Context, apiDef *models.WorkflowDef
 		if err := tx.Create(workflow).Error; err != nil {
 			return fmt.Errorf("failed to save workflow: %w", err)
 		}
+
+		if len(nodes) > 0 {
+			if err := tx.Create(&nodes).Error; err != nil {
+				return fmt.Errorf("failed to save workflow nodes: %w", err)
+			}
+		}
+
 		return nil
 	})
 	if err != nil {
@@ -105,6 +99,146 @@ func (m *Manager) GetWorkflow(ctx context.Context, workflowID string) (*models.W
 	}
 
 	return m.dbWorkflowToAPIDefinition(&workflow)
+}
+
+func (m *Manager) GetWorkflowForUser(ctx context.Context, workflowID, userID string) (*models.WorkflowDefinition, error) {
+	var workflow models.Workflow
+	if err := m.db.WithContext(ctx).
+		Preload("Nodes").
+		First(&workflow, "id = ? AND user_id = ?", workflowID, userID).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, fmt.Errorf("workflow '%s' not found", workflowID)
+		}
+		return nil, fmt.Errorf("failed to retrieve workflow: %w", err)
+	}
+
+	return m.dbWorkflowToAPIDefinition(&workflow)
+}
+
+func (m *Manager) ValidateWorkflowDefinition(apiDef *models.WorkflowDefinition) (*models.WorkflowRuntime, error) {
+	if apiDef == nil {
+		return nil, fmt.Errorf("workflow definition is required")
+	}
+	if strings.TrimSpace(apiDef.WorkflowID) == "" {
+		return nil, fmt.Errorf("workflow_id is required")
+	}
+	if strings.TrimSpace(apiDef.Name) == "" {
+		return nil, fmt.Errorf("workflow name is required")
+	}
+	if len(apiDef.Nodes) == 0 {
+		return nil, fmt.Errorf("workflow '%s' must contain at least one node", apiDef.WorkflowID)
+	}
+
+	seenNodeIDs := make(map[string]struct{}, len(apiDef.Nodes))
+	for idx, nodeDef := range apiDef.Nodes {
+		nodeID := strings.TrimSpace(nodeDef.NodeID)
+		if nodeID == "" {
+			return nil, fmt.Errorf("node at index %d is missing node_id", idx)
+		}
+		if _, exists := seenNodeIDs[nodeID]; exists {
+			return nil, fmt.Errorf("workflow '%s' contains duplicate node_id '%s'", apiDef.WorkflowID, nodeID)
+		}
+		seenNodeIDs[nodeID] = struct{}{}
+
+		nodeType := strings.TrimSpace(nodeDef.NodeType)
+		if nodeType == "" {
+			return nil, fmt.Errorf("node '%s' is missing node_type", nodeID)
+		}
+
+		nodeTypeInfo, exists := models.GetNodeType(nodeType)
+		if !exists {
+			return nil, fmt.Errorf("node '%s' uses unsupported node_type '%s'", nodeID, nodeType)
+		}
+
+		if nodeType == "python" {
+			if strings.TrimSpace(nodeDef.PythonCode) == "" {
+				return nil, fmt.Errorf("node '%s' of type 'python' is missing python_code", nodeID)
+			}
+			continue
+		}
+
+		for key, field := range nodeTypeInfo.ConfigSpec {
+			if !field.Required {
+				continue
+			}
+			if nodeDef.Config == nil {
+				return nil, fmt.Errorf("node '%s' is missing required config '%s'", nodeID, key)
+			}
+			if !hasRequiredConfigValue(nodeDef.Config[key]) {
+				return nil, fmt.Errorf("node '%s' is missing required config '%s'", nodeID, key)
+			}
+		}
+	}
+
+	for _, nodeDef := range apiDef.Nodes {
+		for _, nextNodeID := range nodeDef.NextNodes {
+			nextNodeID = strings.TrimSpace(nextNodeID)
+			if nextNodeID == "" {
+				return nil, fmt.Errorf("node '%s' contains an empty next_nodes reference", nodeDef.NodeID)
+			}
+			if _, exists := seenNodeIDs[nextNodeID]; !exists {
+				return nil, fmt.Errorf("node '%s' points to missing next node '%s'", nodeDef.NodeID, nextNodeID)
+			}
+		}
+
+		for param, source := range nodeDef.Connections {
+			if strings.TrimSpace(param) == "" {
+				return nil, fmt.Errorf("node '%s' contains a connection with an empty input name", nodeDef.NodeID)
+			}
+
+			sourceNodeID := parseConnectionSourceNodeID(source)
+			if sourceNodeID == "" {
+				return nil, fmt.Errorf("node '%s' has invalid connection source %q", nodeDef.NodeID, source)
+			}
+			if _, exists := seenNodeIDs[sourceNodeID]; !exists {
+				return nil, fmt.Errorf("node '%s' references missing connection source node '%s'", nodeDef.NodeID, sourceNodeID)
+			}
+		}
+	}
+
+	workflow, nodes, err := m.apiDefinitionToDBModels(apiDef)
+	if err != nil {
+		return nil, err
+	}
+
+	workflow.Nodes = nodes
+	runtime, err := workflow.ToRuntime()
+	if err != nil {
+		return nil, fmt.Errorf("failed to create runtime workflow: %w", err)
+	}
+
+	if err := runtime.ValidateDAG(); err != nil {
+		return nil, fmt.Errorf("workflow validation failed: %w", err)
+	}
+
+	return runtime, nil
+}
+
+func hasRequiredConfigValue(value interface{}) bool {
+	switch typed := value.(type) {
+	case nil:
+		return false
+	case string:
+		return strings.TrimSpace(typed) != ""
+	default:
+		return true
+	}
+}
+
+func parseConnectionSourceNodeID(source string) string {
+	source = strings.TrimSpace(source)
+	if source == "" {
+		return ""
+	}
+
+	if idx := strings.LastIndex(source, ":"); idx != -1 {
+		source = source[:idx]
+	}
+	if idx := strings.Index(source, "."); idx != -1 {
+		source = source[:idx]
+	}
+
+	return strings.TrimSpace(source)
 }
 
 // GetWorkflowRuntime retrieves a workflow and returns it as a runtime struct.
@@ -157,16 +291,9 @@ func (m *Manager) UpdateWorkflow(ctx context.Context, apiDef *models.WorkflowDef
 		return nil, err
 	}
 
-	// Convert to runtime for validation
-	workflow.Nodes = nodes
-	runtime, err := workflow.ToRuntime()
+	runtime, err := m.ValidateWorkflowDefinition(apiDef)
 	if err != nil {
-		return nil, fmt.Errorf("failed to create runtime workflow: %w", err)
-	}
-
-	// Validate DAG structure
-	if err := runtime.ValidateDAG(); err != nil {
-		return nil, fmt.Errorf("workflow validation failed: %w", err)
+		return nil, err
 	}
 
 	// Update in database

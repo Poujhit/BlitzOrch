@@ -1,4 +1,4 @@
-// LLM Chat Types
+import type { WorkflowDefinition } from '@/types/api';
 
 export type LLMEventType =
   | 'thinking'
@@ -28,21 +28,14 @@ export interface AskUserPayload {
 
 export type LLMThreadMode = 'orchestrator' | 'composer';
 export type LLMThreadStatus = 'active' | 'archived';
+export type ChatMessageRole = 'user' | 'assistant';
 
-export interface ThinkingEvent extends LLMEvent {
-  type: 'thinking';
-  content: string;
-}
-
-export interface ThinkingDeltaEvent extends LLMEvent {
-  type: 'thinking_delta';
-  content: string;
-}
-
-export interface AnswerDeltaEvent extends LLMEvent {
-  type: 'answer_delta';
-  content: string;
-}
+export type WorkflowReuseSourceType =
+  | 'saved_workflow'
+  | 'library_workflow'
+  | 'library_node'
+  | 'built_in'
+  | 'generated_python';
 
 export interface ToolCallEvent extends LLMEvent {
   type: 'tool_call';
@@ -50,16 +43,6 @@ export interface ToolCallEvent extends LLMEvent {
     id: string;
     tool: string;
     arguments: Record<string, unknown>;
-  };
-}
-
-export interface ToolResultEvent extends LLMEvent {
-  type: 'tool_result';
-  content: {
-    tool_call_id: string;
-    output: unknown;
-    error?: string;
-    metadata?: ToolResultMetadata;
   };
 }
 
@@ -75,6 +58,19 @@ export interface ToolResultMetadata {
   flow_kind?: string;
   attempt?: number;
   max_attempts?: number;
+  reuse_source_type?: WorkflowReuseSourceType;
+  reuse_source_id?: string;
+  reuse_source_name?: string;
+}
+
+export interface ToolResultEvent extends LLMEvent {
+  type: 'tool_result';
+  content: {
+    tool_call_id: string;
+    output: unknown;
+    error?: string;
+    metadata?: ToolResultMetadata;
+  };
 }
 
 export interface CodeGenStartEvent extends LLMEvent {
@@ -111,23 +107,37 @@ export interface CodeGenRetryEvent extends LLMEvent {
   };
 }
 
-export interface FinalAnswerEvent extends LLMEvent {
-  type: 'final_answer';
-  content: string;
+export interface WorkflowPreview {
+  workflow_definition: WorkflowDefinition;
+  intent_summary?: string;
+  initial_context?: Record<string, unknown>;
+  reuse_source_type?: WorkflowReuseSourceType;
+  reuse_source_id?: string;
+  reuse_source_name?: string;
+  saved_workflow_id?: string;
+  saved_at?: string;
+  created_at: string;
 }
 
-export interface AskUserEvent extends LLMEvent {
-  type: 'ask_user';
-  content: AskUserPayload;
+export interface ComposerHandoff {
+  source_thread_id: string;
+  destination_thread_id?: string;
+  title: string;
+  intent_summary?: string;
+  workflow_goal: string;
+  constraints?: string[];
+  relevant_outputs?: Record<string, unknown>;
+  initial_context?: Record<string, unknown>;
+  suggested_workflow_outline?: string;
+  created_at: string;
 }
 
-export interface ErrorEvent extends LLMEvent {
-  type: 'error';
-  content: string;
+export interface PersistedThreadMessageMetadata {
+  events?: LLMEvent[];
+  memory_summary?: string;
+  preview?: WorkflowPreview | null;
+  handoff?: ComposerHandoff | null;
 }
-
-// Chat message model for the UI
-export type ChatMessageRole = 'user' | 'assistant';
 
 export interface ReplayChatMessage {
   role: ChatMessageRole;
@@ -139,12 +149,8 @@ export interface ChatMessage {
   role: ChatMessageRole;
   content: string;
   timestamp: Date;
-  events?: LLMEvent[];  // Raw events for assistant messages (tool calls, etc.)
-  isStreaming?: boolean;
-}
-
-export interface PersistedThreadMessageMetadata {
   events?: LLMEvent[];
+  isStreaming?: boolean;
 }
 
 export interface LLMThreadMessage {

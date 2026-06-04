@@ -4,86 +4,77 @@ export default {
   theme: {
     extend: {
       colors: {
-        border: 'hsl(var(--border))',
-        input: 'hsl(var(--input))',
-        ring: 'hsl(var(--ring))',
         background: 'hsl(var(--background))',
-        foreground: 'hsl(var(--foreground))',
         primary: {
           DEFAULT: 'hsl(var(--primary))',
-          foreground: 'hsl(var(--primary-foreground))',
+          dim: 'hsl(var(--primary-dim))',
+          foreground: 'hsl(var(--on-primary))',
         },
         secondary: {
           DEFAULT: 'hsl(var(--secondary))',
-          foreground: 'hsl(var(--secondary-foreground))',
-        },
-        destructive: {
-          DEFAULT: 'hsl(var(--destructive))',
-          foreground: 'hsl(var(--destructive-foreground))',
-        },
-        muted: {
-          DEFAULT: 'hsl(var(--muted))',
-          foreground: 'hsl(var(--muted-foreground))',
-        },
-        accent: {
-          DEFAULT: 'hsl(var(--accent))',
-          foreground: 'hsl(var(--accent-foreground))',
-        },
-        popover: {
-          DEFAULT: 'hsl(var(--popover))',
-          foreground: 'hsl(var(--popover-foreground))',
-        },
-        card: {
-          DEFAULT: 'hsl(var(--card))',
-          foreground: 'hsl(var(--card-foreground))',
-        },
-        success: {
-          DEFAULT: 'hsl(var(--success))',
-          foreground: 'hsl(var(--success-foreground))',
-        },
-        warning: {
-          DEFAULT: 'hsl(var(--warning))',
-          foreground: 'hsl(var(--warning-foreground))',
-        },
-        info: {
-          DEFAULT: 'hsl(var(--info))',
-          foreground: 'hsl(var(--info-foreground))',
         },
         surface: {
-          DEFAULT: 'hsl(var(--surface))',
-          foreground: 'hsl(var(--surface-foreground))',
+          DEFAULT: 'hsl(var(--background))',
+          container: {
+            DEFAULT: 'hsl(var(--surface-container))',
+            high: 'hsl(var(--surface-container-high))',
+            highest: 'hsl(var(--surface-container-highest))',
+          }
+        },
+        outline: {
+          DEFAULT: 'hsl(var(--outline))',
+          variant: 'hsl(var(--outline-variant))',
+        },
+        on: {
+          surface: 'hsl(var(--on-surface))',
+          'surface-variant': 'hsl(var(--on-surface-variant))',
+          primary: 'hsl(var(--on-primary))',
+        },
+        error: {
+          DEFAULT: 'hsl(var(--error))',
+          container: 'hsl(var(--error-container))',
+        },
+        /* Fallbacks for existing standard classes */
+        border: 'hsl(var(--outline))',
+        input: 'hsl(var(--surface-container))',
+        ring: 'hsl(var(--primary))',
+        foreground: 'hsl(var(--on-surface))',
+        destructive: {
+          DEFAULT: 'hsl(var(--error))',
+          foreground: 'hsl(var(--on-surface))',
+        },
+        muted: {
+          DEFAULT: 'hsl(var(--surface-container))',
+          foreground: 'hsl(var(--on-surface-variant))',
+        },
+        card: {
+          DEFAULT: 'hsl(var(--surface-container-high))',
+          foreground: 'hsl(var(--on-surface))',
+        },
+        popover: {
+          DEFAULT: 'hsl(var(--surface-container-highest))',
+          foreground: 'hsl(var(--on-surface))',
         },
       },
       boxShadow: {
+        DEFAULT: 'none',
+        sm: 'none',
+        md: 'none',
+        lg: 'none',
+        xl: 'none',
+        '2xl': 'none',
       },
       borderRadius: {
-        lg: 'var(--radius)',
-        md: 'calc(var(--radius) - 2px)',
-        sm: 'calc(var(--radius) - 4px)',
+        DEFAULT: '0px',
+        md: '0px',
+        lg: '0px',
+        sm: '0px',
+        full: '0px',
       },
       fontFamily: {
-        sans: [
-          'Inter',
-          '-apple-system',
-          'BlinkMacSystemFont',
-          'Segoe UI',
-          'Roboto',
-          'Oxygen',
-          'Ubuntu',
-          'Cantarell',
-          'Fira Sans',
-          'Droid Sans',
-          'Helvetica Neue',
-          'sans-serif',
-        ],
-        mono: [
-          'JetBrains Mono',
-          'Monaco',
-          'Consolas',
-          'Liberation Mono',
-          'Courier New',
-          'monospace',
-        ],
+        sans: ['Inter', 'sans-serif'],
+        mono: ['Space Grotesk', 'monospace'],
+        technical: ['Space Grotesk', 'monospace'],
       },
     },
   },

@@ -55,22 +55,20 @@ export default function RegisterPage() {
   return (
     <div className="min-h-screen flex bg-background">
       {/* Left side - Visual/Brand */}
-      <div className="hidden lg:flex lg:w-1/2 relative overflow-hidden bg-black/5 items-center justify-center">
-        {/* Background gradients */}
-        <div className="absolute top-0 left-0 w-full h-full bg-gradient-to-tr from-primary/20 via-background to-background" />
-        <div className="absolute top-[10%] -right-[10%] w-[70%] h-[70%] rounded-full bg-primary/20 blur-[120px]" />
-        <div className="absolute -bottom-[10%] -left-[10%] w-[60%] h-[60%] rounded-full bg-indigo-500/20 blur-[100px]" />
+      <div className="hidden lg:flex lg:w-1/2 relative overflow-hidden bg-surface-container items-center justify-center border-r border-outline border-dashed">
+        {/* Architectural grid background */}
+        <div className="absolute inset-0 z-0 bg-[linear-gradient(to_right,#80808012_1px,transparent_1px),linear-gradient(to_bottom,#80808012_1px,transparent_1px)] bg-[size:24px_24px]"></div>
 
         <div className="relative z-10 p-12 max-w-2xl">
           <div className="flex items-center gap-3 mb-8">
-            <div className="p-3 bg-primary/10 rounded-2xl border border-primary/20 shadow-sm backdrop-blur-md">
+            <div className="p-3 bg-surface-container-high border border-outline">
               <Workflow className="w-8 h-8 text-primary" />
             </div>
             <h1 className="text-4xl font-black tracking-tight text-foreground">BlitzOrch</h1>
           </div>
-          <h2 className="text-5xl font-bold leading-tight text-foreground mb-6">
+          <h2 className="text-5xl font-bold leading-tight text-on-surface mb-6 font-mono tracking-tight uppercase">
             Start building <br />
-            <span className="text-transparent bg-clip-text bg-gradient-to-r from-primary to-indigo-400">
+            <span className="text-primary">
               the future today
             </span>
           </h2>
@@ -79,15 +77,15 @@ export default function RegisterPage() {
           </p>
 
           <div className="grid grid-cols-2 gap-6">
-            <div className="p-6 rounded-2xl bg-surface/40 border border-border/30 backdrop-blur-md shadow-sm">
-              <Shield className="w-6 h-6 text-emerald-500 mb-4" />
-              <h3 className="font-semibold text-foreground mb-2">Secure & Reliable</h3>
-              <p className="text-sm text-muted-foreground">Built to handle mission-critical workloads reliably.</p>
+            <div className="p-6 bg-surface-container-high border border-outline">
+              <Shield className="w-6 h-6 text-primary mb-4" />
+              <h3 className="font-semibold text-on-surface mb-2 font-mono uppercase tracking-wider text-sm">Secure & Reliable</h3>
+              <p className="text-sm text-on-surface-variant font-mono text-[11px] uppercase">Mission-critical workloads.</p>
             </div>
-            <div className="p-6 rounded-2xl bg-surface/40 border border-border/30 backdrop-blur-md shadow-sm">
-              <Zap className="w-6 h-6 text-yellow-500 mb-4" />
-              <h3 className="font-semibold text-foreground mb-2">Scale Infinitely</h3>
-              <p className="text-sm text-muted-foreground">Distributed architecture grows with your needs.</p>
+            <div className="p-6 bg-surface-container-high border border-outline">
+              <Zap className="w-6 h-6 text-primary mb-4" />
+              <h3 className="font-semibold text-on-surface mb-2 font-mono uppercase tracking-wider text-sm">Scale Infinitely</h3>
+              <p className="text-sm text-on-surface-variant font-mono text-[11px] uppercase">Distributed architecture.</p>
             </div>
           </div>
         </div>
@@ -98,27 +96,27 @@ export default function RegisterPage() {
         <div className="w-full max-w-[440px] space-y-8">
           <div className="text-center lg:text-left">
             <div className="lg:hidden flex justify-center mb-8">
-              <div className="p-3 bg-primary/10 rounded-2xl border border-primary/20 shadow-sm">
+              <div className="p-3 bg-surface-container-high border border-outline">
                 <Workflow className="w-8 h-8 text-primary" />
               </div>
             </div>
-            <h2 className="text-3xl font-bold text-foreground tracking-tight">Create an account</h2>
-            <p className="mt-3 text-base text-muted-foreground">
-              Already have an account?{' '}
+            <h2 className="text-3xl font-bold text-on-surface font-mono uppercase tracking-tight">System Enrollment</h2>
+            <p className="mt-3 text-base text-on-surface-variant">
+              Already credentialed?{' '}
               <Link
                 to="/login"
                 state={location.state}
-                className="font-semibold text-primary hover:text-primary/80 transition-colors"
+                className="font-bold text-primary hover:text-primary/80 transition-colors border-b border-primary/30 hover:border-primary uppercase tracking-wider text-sm"
               >
-                Sign in instead
+                Authenticate
               </Link>
             </p>
           </div>
 
-          <form className="mt-10 space-y-5 bg-card p-8 sm:p-10 rounded-3xl shadow-lg border border-border/50" onSubmit={handleSubmit(onSubmit)}>
+          <form className="mt-10 space-y-5 bg-surface-container p-8 sm:p-10 border border-outline" onSubmit={handleSubmit(onSubmit)}>
 
             <div>
-              <label htmlFor="username" className="block text-sm font-medium text-foreground mb-2">
+              <label htmlFor="username" className="block text-xs font-bold text-on-surface mb-2 font-mono uppercase tracking-widest">
                 Username
               </label>
               <input
@@ -126,21 +124,21 @@ export default function RegisterPage() {
                 type="text"
                 autoComplete="username"
                 className={cn(
-                  "block w-full px-4 py-3.5 bg-input border-transparent rounded-xl text-foreground focus:ring-2 focus:ring-primary focus:border-transparent transition-all shadow-sm sm:text-sm placeholder:text-muted-foreground/50",
-                  errors.username && "ring-2 ring-destructive focus:ring-destructive"
+                  "block w-full px-4 py-3 bg-surface-container-high border border-outline-variant text-on-surface focus:border-primary outline-none transition-colors sm:text-sm placeholder:text-on-surface-variant/50 font-mono",
+                  errors.username && "border-error focus:border-error"
                 )}
-                placeholder="Choose a username"
+                placeholder="USERNAME"
               />
               {errors.username && (
-                <p className="mt-2 text-sm text-destructive flex items-center gap-1">
-                  <span className="inline-block w-1 h-1 rounded-full bg-destructive"></span>
+                <p className="mt-2 text-xs text-error font-mono uppercase flex items-center gap-1">
+                  <span className="inline-block w-1 h-1 bg-error"></span>
                   {errors.username.message}
                 </p>
               )}
             </div>
 
             <div>
-              <label htmlFor="email" className="block text-sm font-medium text-foreground mb-2">
+              <label htmlFor="email" className="block text-xs font-bold text-on-surface mb-2 font-mono uppercase tracking-widest">
                 Email Address
               </label>
               <input
@@ -148,21 +146,21 @@ export default function RegisterPage() {
                 type="email"
                 autoComplete="email"
                 className={cn(
-                  "block w-full px-4 py-3.5 bg-input border-transparent rounded-xl text-foreground focus:ring-2 focus:ring-primary focus:border-transparent transition-all shadow-sm sm:text-sm placeholder:text-muted-foreground/50",
-                  errors.email && "ring-2 ring-destructive focus:ring-destructive"
+                  "block w-full px-4 py-3 bg-surface-container-high border border-outline-variant text-on-surface focus:border-primary outline-none transition-colors sm:text-sm placeholder:text-on-surface-variant/50 font-mono",
+                  errors.email && "border-error focus:border-error"
                 )}
-                placeholder="you@company.com"
+                placeholder="USER@HOST"
               />
               {errors.email && (
-                <p className="mt-2 text-sm text-destructive flex items-center gap-1">
-                  <span className="inline-block w-1 h-1 rounded-full bg-destructive"></span>
+                <p className="mt-2 text-xs text-error font-mono uppercase flex items-center gap-1">
+                  <span className="inline-block w-1 h-1 bg-error"></span>
                   {errors.email.message}
                 </p>
               )}
             </div>
 
             <div>
-              <label htmlFor="password" className="block text-sm font-medium text-foreground mb-2">
+              <label htmlFor="password" className="block text-xs font-bold text-on-surface mb-2 font-mono uppercase tracking-widest">
                 Password
               </label>
               <div className="relative">
@@ -171,14 +169,14 @@ export default function RegisterPage() {
                   type={showPassword ? 'text' : 'password'}
                   autoComplete="new-password"
                   className={cn(
-                    "block w-full px-4 py-3.5 pr-12 bg-input border-transparent rounded-xl text-foreground focus:ring-2 focus:ring-primary focus:border-transparent transition-all shadow-sm sm:text-sm placeholder:text-muted-foreground/50",
-                    errors.password && "ring-2 ring-destructive focus:ring-destructive"
+                    "block w-full px-4 py-3 pr-12 bg-surface-container-high border border-outline-variant text-on-surface focus:border-primary outline-none transition-colors sm:text-sm placeholder:text-on-surface-variant/50 font-mono",
+                    errors.password && "border-error focus:border-error"
                   )}
-                  placeholder="Create a strong password"
+                  placeholder="KEY"
                 />
                 <button
                   type="button"
-                  className="absolute inset-y-0 right-0 pr-4 flex items-center text-muted-foreground hover:text-foreground transition-colors"
+                  className="absolute inset-y-0 right-0 pr-4 flex items-center text-on-surface-variant hover:text-primary transition-colors"
                   onClick={() => setShowPassword(!showPassword)}
                 >
                   {showPassword ? (
@@ -189,8 +187,8 @@ export default function RegisterPage() {
                 </button>
               </div>
               {errors.password && (
-                <p className="mt-2 text-sm text-destructive flex items-center gap-1">
-                  <span className="inline-block w-1 h-1 rounded-full bg-destructive"></span>
+                <p className="mt-2 text-xs text-error font-mono uppercase flex items-center gap-1">
+                  <span className="inline-block w-1 h-1 bg-error"></span>
                   {errors.password.message}
                 </p>
               )}
@@ -200,21 +198,21 @@ export default function RegisterPage() {
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="w-full flex justify-center items-center gap-2 py-3.5 px-4 border border-transparent rounded-xl shadow-lg text-sm font-semibold text-primary-foreground bg-primary hover:bg-primary/90 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary disabled:opacity-50 disabled:cursor-not-allowed transition-all transform active:scale-[0.98]"
+                className="w-full flex justify-center items-center gap-2 py-3 px-4 border border-primary text-sm font-bold uppercase tracking-widest text-primary hover:bg-primary hover:text-primary-foreground focus:outline-none disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
               >
                 {isSubmitting ? (
-                  <div className="w-5 h-5 border-2 border-primary-foreground/30 border-t-primary-foreground rounded-full animate-spin" />
+                  <div className="w-4 h-4 border-2 border-primary/30 border-t-primary rounded-full animate-spin" />
                 ) : (
                   <>
-                    Create Account
+                    INITIATE
                     <UserPlus className="h-4 w-4" />
                   </>
                 )}
               </button>
             </div>
 
-            <p className="text-xs text-center text-muted-foreground mt-4">
-              By registering, you agree to our Terms of Service and Privacy Policy.
+            <p className="text-[10px] text-center font-mono uppercase text-on-surface-variant mt-4">
+              By initiating, you conform to system directives.
             </p>
           </form>
         </div>

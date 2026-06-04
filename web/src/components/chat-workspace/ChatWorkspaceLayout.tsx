@@ -14,21 +14,21 @@ export function ChatWorkspaceLayout({ leftRail, centerPane, rightPane }: ChatWor
   return (
     <div className="h-screen w-full flex overflow-hidden bg-background">
       {/* Mobile Toggle & Header (Visible only on small screens) */}
-      <div className="lg:hidden absolute top-0 left-0 right-0 h-16 bg-card/80 backdrop-blur-xl border-b border-border/30 z-30 flex items-center px-4 justify-between">
+      <div className="lg:hidden absolute top-0 left-0 right-0 h-16 bg-surface-container border-b border-outline z-30 flex items-center px-4 justify-between">
         <button
           onClick={() => setMobileMenuOpen(true)}
-          className="p-2 text-muted-foreground hover:text-foreground transition-colors hover:bg-secondary/50 rounded-lg"
+          className="p-2 text-on-surface-variant hover:text-on-surface transition-colors hover:bg-secondary/50"
         >
           <Menu className="h-5 w-5" />
         </button>
-        <div className="font-bold tracking-tight text-foreground">BlitzOrch AI</div>
+        <div className="font-bold tracking-tight text-on-surface uppercase font-mono text-sm">BlitzOrch AI</div>
         <div className="w-9" /> {/* Spacer */}
       </div>
 
       {/* Left Rail (Desktop + Mobile Drawer) */}
       <div
         className={cn(
-          "fixed inset-y-0 left-0 z-40 w-[280px] xl:w-[300px] flex flex-col bg-card/80 backdrop-blur-xl border-r border-border/30 transform transition-transform duration-300 lg:relative lg:translate-x-0",
+          "fixed inset-y-0 left-0 z-40 w-[280px] xl:w-[300px] flex flex-col bg-surface-container border-r border-outline transform transition-transform duration-300 lg:relative lg:translate-x-0",
           mobileMenuOpen ? "translate-x-0" : "-translate-x-full"
         )}
       >
@@ -59,7 +59,7 @@ export function ChatWorkspaceLayout({ leftRail, centerPane, rightPane }: ChatWor
       </div>
 
       {/* Right Pane (Context) */}
-      <div className="hidden lg:flex w-[300px] xl:w-[340px] shrink-0 flex-col border-l border-border/30 bg-card/20 z-10 transition-all duration-300 overflow-hidden relative">
+      <div className="hidden lg:flex w-[300px] xl:w-[340px] shrink-0 flex-col border-l border-outline bg-surface-container-high z-10 transition-all duration-300 overflow-hidden relative">
         {rightPane}
       </div>
     </div>

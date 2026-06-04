@@ -45,17 +45,20 @@ type ToolResult struct {
 }
 
 type ToolResultMetadata struct {
-	Tool        string `json:"tool"`
-	Status      string `json:"status"`
-	Success     bool   `json:"success"`
-	ElapsedMs   int64  `json:"elapsed_ms,omitempty"`
-	NodeType    string `json:"node_type,omitempty"`
-	NodeID      string `json:"node_id,omitempty"`
-	InstanceID  string `json:"instance_id,omitempty"`
-	WorkflowID  string `json:"workflow_id,omitempty"`
-	FlowKind    string `json:"flow_kind,omitempty"`
-	Attempt     int    `json:"attempt,omitempty"`
-	MaxAttempts int    `json:"max_attempts,omitempty"`
+	Tool            string `json:"tool"`
+	Status          string `json:"status"`
+	Success         bool   `json:"success"`
+	ElapsedMs       int64  `json:"elapsed_ms,omitempty"`
+	NodeType        string `json:"node_type,omitempty"`
+	NodeID          string `json:"node_id,omitempty"`
+	InstanceID      string `json:"instance_id,omitempty"`
+	WorkflowID      string `json:"workflow_id,omitempty"`
+	FlowKind        string `json:"flow_kind,omitempty"`
+	Attempt         int    `json:"attempt,omitempty"`
+	MaxAttempts     int    `json:"max_attempts,omitempty"`
+	ReuseSourceType string `json:"reuse_source_type,omitempty"`
+	ReuseSourceID   string `json:"reuse_source_id,omitempty"`
+	ReuseSourceName string `json:"reuse_source_name,omitempty"`
 }
 
 type AskUserPayload struct {

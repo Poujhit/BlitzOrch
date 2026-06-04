@@ -40,12 +40,12 @@ export function NodePalette({ nodeTypes, onAddNode, className }: NodePaletteProp
     <div
       className={cn(
         'absolute right-6 top-24 z-10',
-        'bg-[#1c1c1f] rounded-3xl shadow-clay-dark border border-white/5',
+        'bg-surface-container border border-outline',
         'p-4 w-64',
         className
       )}
     >
-      <h4 className="text-xs font-semibold text-white mb-4 uppercase tracking-wider pl-2">
+      <h4 className="text-xs font-semibold text-on-surface mb-4 uppercase tracking-wider pl-2">
         Nodes
       </h4>
 
@@ -57,7 +57,7 @@ export function NodePalette({ nodeTypes, onAddNode, className }: NodePaletteProp
 
           return (
             <div key={category}>
-              <span className="text-[10px] uppercase text-white/40 font-bold tracking-widest pl-2 mb-2 block">
+              <span className="text-[10px] uppercase text-on-surface-variant font-bold tracking-widest pl-2 mb-2 block">
                 {label}
               </span>
               <div className="space-y-2">
@@ -70,19 +70,19 @@ export function NodePalette({ nodeTypes, onAddNode, className }: NodePaletteProp
                       onClick={() => onAddNode(node.type)}
                       title={node.description}
                       className={cn(
-                        'w-full flex items-center gap-3 p-1.5 rounded-full',
-                        'bg-white/5 hover:bg-white/10 transition-all text-left shadow-clay-dark-sm',
-                        'group focus:outline-none border border-white/5'
+                        'w-full flex items-center gap-3 p-1.5',
+                        'bg-surface-container-high hover:bg-surface-container-highest transition-all text-left',
+                        'group focus:outline-none border border-outline-variant'
                       )}
                     >
                       <div
-                        className="w-8 h-8 rounded-full flex items-center justify-center text-white flex-shrink-0 shadow-inner"
-                        style={{ backgroundColor: node.color || '#3b82f6', boxShadow: 'inset 0 2px 4px rgba(255,255,255,0.3)' }}
+                        className="w-8 h-8 flex items-center justify-center text-on-surface flex-shrink-0 border border-outline"
+                        style={{ backgroundColor: node.color || 'hsl(var(--primary))' }}
                       >
-                        <Icon className="h-4 w-4 drop-shadow-md" />
+                        <Icon className="h-4 w-4" />
                       </div>
                       <div className="min-w-0 flex-1 py-1">
-                        <span className="text-[13px] font-medium text-white/90 block truncate">
+                        <span className="text-[13px] font-medium text-on-surface block truncate">
                           {node.name}
                         </span>
                       </div>
@@ -95,7 +95,7 @@ export function NodePalette({ nodeTypes, onAddNode, className }: NodePaletteProp
         })}
 
         {nodeTypes.length === 0 && (
-          <div className="text-center py-4 text-xs text-white/40">
+          <div className="text-center py-4 text-xs text-on-surface-variant">
             Loading types...
           </div>
         )}

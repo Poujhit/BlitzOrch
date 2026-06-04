@@ -41,23 +41,23 @@ export function RunWithContextDialog({ onClose, onRun }: RunWithContextDialogPro
 
   return (
     <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-[100] p-6">
-      <div className="bg-card border border-border rounded-xl shadow-2xl w-full max-w-lg overflow-hidden animate-in fade-in zoom-in-95 duration-200">
-        <div className="flex items-center justify-between p-4 border-b border-border bg-muted/30">
+      <div className="bg-surface-container border border-outline w-full max-w-lg overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+        <div className="flex items-center justify-between p-4 border-b border-outline bg-surface-container-high">
           <div>
-            <h3 className="font-semibold text-lg text-foreground">Provide Initial Context</h3>
-            <p className="text-xs text-muted-foreground mt-1">
+            <h3 className="font-semibold text-lg text-on-surface">Provide Initial Context</h3>
+            <p className="text-xs text-on-surface-variant mt-1">
               Optional key-value JSON passed as inputs to the workflow's entry nodes.
             </p>
           </div>
           <button
             onClick={onClose}
-            className="p-2 hover:bg-secondary rounded-lg text-muted-foreground hover:text-foreground transition-colors"
+            className="p-2 hover:bg-surface-container text-on-surface-variant hover:text-on-surface transition-colors border border-transparent"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
-        <div className="p-4 bg-[#1e1e1e]">
+        <div className="p-4 bg-surface-container">
           <textarea
             ref={textareaRef}
             value={contextJson}
@@ -67,22 +67,22 @@ export function RunWithContextDialog({ onClose, onRun }: RunWithContextDialogPro
             }}
             onKeyDown={handleKeyDown}
             placeholder='{\n  "key": "value"\n}'
-            className="w-full h-48 bg-transparent text-[#d4d4d4] font-mono text-sm resize-none focus:outline-none focus:ring-1 focus:ring-primary/50 rounded p-2"
+            className="w-full h-48 bg-transparent text-on-surface font-mono text-sm resize-none focus:outline-none focus:ring-1 focus:ring-primary border border-outline-variant p-2"
             spellCheck={false}
           />
-          {error && <div className="mt-2 text-destructive text-sm font-medium">{error}</div>}
+          {error && <div className="mt-2 text-error text-sm font-medium">{error}</div>}
         </div>
 
-        <div className="p-4 border-t border-border bg-card flex justify-end gap-3">
+        <div className="p-4 border-t border-outline bg-surface-container flex justify-end gap-3">
           <button
             onClick={onClose}
-            className="px-4 py-2 hover:bg-secondary text-muted-foreground rounded-lg transition-colors font-medium text-sm"
+            className="px-4 py-2 hover:bg-surface-container-high text-on-surface-variant transition-colors font-medium text-sm border border-transparent"
           >
             Cancel
           </button>
           <button
             onClick={handleRun}
-            className="px-4 py-2 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors font-medium flex items-center gap-2 text-sm"
+            className="px-4 py-2 bg-primary text-on-primary border border-primary hover:bg-primary-dim transition-colors font-medium flex items-center gap-2 text-sm"
           >
             <Play className="h-4 w-4" fill="currentColor" />
             Run Workflow

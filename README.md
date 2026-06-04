@@ -37,6 +37,7 @@ BlitzOrch consists of several core components working together to provide a comp
 - **UI/UX & React-Ts Landing** - Extensively styled Dashboard views with Workflow Run history, SSE-stream logging, Full Screen node editors, and custom parameter payloads.
 
 ### ✨ New Node Types
+
 - **HTTP Node** - Make HTTP requests directly from workflows
 - **Transform Node** - JSONPath data transformations
 - **Conditional Node** - Branching logic using Python expressions
@@ -130,16 +131,16 @@ BlitzOrch is designed for **synchronous, fast-turnaround workflows** where you n
 
 ### 🚀 Performance Characteristics
 
-| Aspect                    | BlitzOrch (Event-Driven)| Traditional Orchestrators |
-| ------------------------- | ----------------------- | ------------------------- |
-| **Task Dispatch Latency** | < 100ms (NATS)          | 1-10 seconds              |
-| **Workflow Setup**        | Instant                 | Minutes (with scheduler)  |
-| **Memory Usage**          | Low (NATS + Memory)     | High (persistent storage) |
-| **Startup Time**          | < 5 seconds             | 1-5 minutes               |
-| **Best Execution Time**   | Seconds to minutes      | Minutes to hours          |
-| **State Persistence**     | Memory & NATS Streams   | Database & Metadata DB    |
-| **Scalability**           | K8s Parallel Workers    | Multi-node clusters       |
-| **Dependencies**          | NATS, SQLite, Go binary | Complex infrastructure    |
+| Aspect                    | BlitzOrch (Event-Driven) | Traditional Orchestrators |
+| ------------------------- | ------------------------ | ------------------------- |
+| **Task Dispatch Latency** | < 100ms (NATS)           | 1-10 seconds              |
+| **Workflow Setup**        | Instant                  | Minutes (with scheduler)  |
+| **Memory Usage**          | Low (NATS + Memory)      | High (persistent storage) |
+| **Startup Time**          | < 5 seconds              | 1-5 minutes               |
+| **Best Execution Time**   | Seconds to minutes       | Minutes to hours          |
+| **State Persistence**     | Memory & NATS Streams    | Database & Metadata DB    |
+| **Scalability**           | K8s Parallel Workers     | Multi-node clusters       |
+| **Dependencies**          | NATS, SQLite, Go binary  | Complex infrastructure    |
 
 ### 🎯 Perfect Fit Scenarios
 
@@ -318,7 +319,7 @@ Content-Type: application/json
 
 #### Get Workflow
 
-```http
+````http
 GET /workflows/{workflow_id}
 Authorization: Bearer <jwt_token>
 #### Get Workflow
@@ -326,7 +327,7 @@ Authorization: Bearer <jwt_token>
 ```http
 GET /workflows/{workflow_id}
 Authorization: Bearer <jwt_token>
-```
+````
 
 #### Update Workflow
 
@@ -816,3 +817,11 @@ For support and questions:
 ---
 
 **BlitzOrch** - Fast, Reliable, Scalable Workflow Orchestration 🚀
+
+Also there should be a clear distinction between the behaviour and tools of the modes.
+
+composer mode should help user build workflows - that is the main goal - using existing nodes from library or create new ones using the various nodes (python, transform, http, delay, etc) that are available, stich togther, propose to the user, - and if user approves it, this can be saved as an workflow and execte it (the agent should be able to do this also - save and execute it). if existing workflows are there that solves the user case, then use that itself. should not reinvent the wheel - for this the tools should be clear and help the composer mode to solve the user
+
+orchestrator mode - ReAct loop - basically user asks something, it should solve the user query right away with the all the available tools it can - make use of saved libraries workflow, nodes, existing nodes, workflows that the user have or create python nodes stitch together with other preset node types that might help solve the thing (transform, http, python, etc). and solve it. resuse the same thing if it's a follow up. if the user wants to save this as workflow then it should save this as workflow.
+
+what is the current behaviour for these modes right now - and this artificat thing an also this plan approve execute thing.

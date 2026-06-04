@@ -2,6 +2,8 @@ package workflow
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +14,8 @@ import (
 
 	"gorm.io/gorm"
 )
+
+const maxSimilarLibraryAssets = 3
 
 func (m *Manager) ListLibraryAssets(ctx context.Context, userID, assetType, status string) ([]*models.LibraryAssetSummary, error) {
 	assetType = strings.TrimSpace(assetType)
@@ -558,4 +562,203 @@ func cloneStrings(values []string) []string {
 	cloned := make([]string, len(values))
 	copy(cloned, values)
 	return cloned
+}
+
+func (m *Manager) findSimilarLibraryAssets(
+	ctx context.Context,
+	userID string,
+	assetType string,
+	name string,
+	nodeTemplate *models.LibraryNodeTemplatePayload,
+	workflowTemplate *models.LibraryWorkflowTemplatePayload,
+) ([]models.LibraryAssetMatchSummary, bool, error) {
+	assetType = strings.TrimSpace(assetType)
+	if err := validateLibraryAssetType(assetType); err != nil {
+		return nil, false, err
+	}
+
+	candidateFingerprint, err := buildCandidateLibraryAssetFingerprint(assetType, nodeTemplate, workflowTemplate)
+	if err != nil {
+		return nil, false, err
+	}
+
+	normalizedName := normalizeLibraryAssetName(name)
+	exactMatches := make([]models.LibraryAssetMatchSummary, 0, 1)
+	similarMatches := make([]models.LibraryAssetMatchSummary, 0, maxSimilarLibraryAssets)
+	seen := make(map[string]struct{}, maxSimilarLibraryAssets)
+
+	appendMatch := func(id, assetName, matchType string, isExact bool) {
+		if strings.TrimSpace(id) == "" {
+			return
+		}
+		if _, exists := seen[id]; exists {
+			return
+		}
+		seen[id] = struct{}{}
+		match := models.LibraryAssetMatchSummary{
+			ID:        id,
+			Name:      strings.TrimSpace(assetName),
+			AssetType: assetType,
+			MatchType: matchType,
+		}
+		if isExact {
+			exactMatches = append(exactMatches, match)
+			return
+		}
+		similarMatches = append(similarMatches, match)
+	}
+
+	switch assetType {
+	case models.LibraryAssetTypeNodeTemplate:
+		var nodes []models.LibraryNode
+		if err := m.db.WithContext(ctx).
+			Where("user_id = ? AND status = ?", userID, models.LibraryAssetStatusActive).
+			Order("updated_at DESC").
+			Find(&nodes).Error; err != nil {
+			return nil, false, fmt.Errorf("failed to list library nodes for similarity check: %w", err)
+		}
+
+		for _, node := range nodes {
+			matchType, isExact := libraryAssetMatchType(
+				normalizedName,
+				node.Name,
+				candidateFingerprint,
+				fingerprintLibraryAssetPayload(assetType, node.Template),
+			)
+			if matchType == "" {
+				continue
+			}
+			appendMatch(node.ID, node.Name, matchType, isExact)
+		}
+	case models.LibraryAssetTypeWorkflowTemplate:
+		var workflows []models.LibraryWorkflow
+		if err := m.db.WithContext(ctx).
+			Where("user_id = ? AND status = ?", userID, models.LibraryAssetStatusActive).
+			Order("updated_at DESC").
+			Find(&workflows).Error; err != nil {
+			return nil, false, fmt.Errorf("failed to list library workflows for similarity check: %w", err)
+		}
+
+		for _, workflow := range workflows {
+			matchType, isExact := libraryAssetMatchType(
+				normalizedName,
+				workflow.Name,
+				candidateFingerprint,
+				fingerprintLibraryAssetPayload(assetType, workflow.Definition),
+			)
+			if matchType == "" {
+				continue
+			}
+			appendMatch(workflow.ID, workflow.Name, matchType, isExact)
+		}
+	default:
+		return nil, false, fmt.Errorf("invalid library asset type '%s'", assetType)
+	}
+
+	matches := append(exactMatches, similarMatches...)
+	if len(matches) > maxSimilarLibraryAssets {
+		matches = matches[:maxSimilarLibraryAssets]
+	}
+
+	return matches, len(exactMatches) > 0, nil
+}
+
+func buildCandidateLibraryAssetFingerprint(
+	assetType string,
+	nodeTemplate *models.LibraryNodeTemplatePayload,
+	workflowTemplate *models.LibraryWorkflowTemplatePayload,
+) (string, error) {
+	switch assetType {
+	case models.LibraryAssetTypeNodeTemplate:
+		if nodeTemplate == nil {
+			return "", fmt.Errorf("node_template payload is required")
+		}
+		raw, _, _, err := marshalLibraryNodeTemplate(nodeTemplate)
+		if err != nil {
+			return "", err
+		}
+		return fingerprintLibraryAssetPayload(assetType, raw), nil
+	case models.LibraryAssetTypeWorkflowTemplate:
+		if workflowTemplate == nil {
+			return "", fmt.Errorf("workflow_template payload is required")
+		}
+		raw, _, err := marshalLibraryWorkflowTemplate(workflowTemplate)
+		if err != nil {
+			return "", err
+		}
+		return fingerprintLibraryAssetPayload(assetType, raw), nil
+	default:
+		return "", fmt.Errorf("invalid library asset type '%s'", assetType)
+	}
+}
+
+func libraryAssetMatchType(candidateName string, existingName string, candidateFingerprint string, existingFingerprint string) (string, bool) {
+	if candidateFingerprint != "" && candidateFingerprint == existingFingerprint {
+		return "exact_fingerprint", true
+	}
+
+	normalizedExistingName := normalizeLibraryAssetName(existingName)
+	if candidateName == "" || normalizedExistingName == "" {
+		return "", false
+	}
+	if candidateName == normalizedExistingName {
+		return "exact_name", false
+	}
+	if len(candidateName) >= 4 && len(normalizedExistingName) >= 4 {
+		if strings.Contains(candidateName, normalizedExistingName) || strings.Contains(normalizedExistingName, candidateName) {
+			return "similar_name", false
+		}
+	}
+
+	return "", false
+}
+
+func normalizeLibraryAssetName(value string) string {
+	value = strings.ToLower(strings.TrimSpace(value))
+	if value == "" {
+		return ""
+	}
+
+	var builder strings.Builder
+	builder.Grow(len(value))
+	lastDash := false
+	for _, r := range value {
+		switch {
+		case (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9'):
+			builder.WriteRune(r)
+			lastDash = false
+		default:
+			if !lastDash {
+				builder.WriteByte('-')
+				lastDash = true
+			}
+		}
+	}
+
+	return strings.Trim(builder.String(), "-")
+}
+
+func fingerprintLibraryAssetPayload(assetType string, raw models.RawJSON) string {
+	if len(raw) == 0 {
+		return ""
+	}
+
+	var decoded interface{}
+	normalized := []byte(raw)
+	if err := json.Unmarshal(raw, &decoded); err == nil {
+		if assetType == models.LibraryAssetTypeWorkflowTemplate {
+			if definition, ok := decoded.(map[string]interface{}); ok {
+				delete(definition, "workflow_id")
+				delete(definition, "user_id")
+				delete(definition, "created_at")
+				delete(definition, "updated_at")
+			}
+		}
+		if data, marshalErr := json.Marshal(decoded); marshalErr == nil {
+			normalized = data
+		}
+	}
+
+	sum := sha256.Sum256(normalized)
+	return hex.EncodeToString(sum[:])
 }

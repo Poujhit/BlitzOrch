@@ -91,14 +91,14 @@ func (h *APIHandler) RunLLM(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	history := buildLLMHistoryFromThread(thread.Messages)
+	history := buildLLMHistoryFromThread(thread.Mode, thread.Messages)
 	collector := newLLMThreadRunCollector(h.WorkflowManager, threadID, userID)
 
 	h.streamLLMEvents(
 		w,
 		r,
 		func(ctx context.Context, eventCh chan<- llm.Event) {
-			orchestrator.Run(ctx, query, history, userID, threadID, eventCh)
+			orchestrator.Run(ctx, query, history, userID, threadID, thread.Mode, eventCh)
 		},
 		collector,
 	)
@@ -165,7 +165,7 @@ func (h *APIHandler) RespondLLM(w http.ResponseWriter, r *http.Request) {
 		w,
 		r,
 		func(ctx context.Context, eventCh chan<- llm.Event) {
-			orchestrator.Resume(ctx, session, answer, userID, eventCh)
+			orchestrator.Resume(ctx, session, answer, userID, thread.Mode, eventCh)
 		},
 		collector,
 	)
@@ -257,6 +257,7 @@ func (h *APIHandler) newLLMOrchestrator() (*llm.Orchestrator, *llmOrchestratorIn
 	}
 
 	dispatcher := llm.NewDispatcher(
+		cfg,
 		h.WorkflowManager,
 		h.StateManager,
 		h.ExecutionCoordinator,
@@ -264,26 +265,6 @@ func (h *APIHandler) newLLMOrchestrator() (*llm.Orchestrator, *llmOrchestratorIn
 	)
 
 	return llm.NewOrchestrator(cfg, provider, dispatcher, h.LLMPausedSessions), nil
-}
-
-func buildLLMHistoryFromThread(messages []models.LLMThreadMessage) []llm.ChatMessage {
-	history := make([]llm.ChatMessage, 0, len(messages))
-	for _, msg := range messages {
-		content := strings.TrimSpace(msg.Content)
-		if content == "" {
-			continue
-		}
-		if msg.Role != "user" && msg.Role != "assistant" {
-			continue
-		}
-
-		history = append(history, llm.ChatMessage{
-			Role:    msg.Role,
-			Content: content,
-		})
-	}
-
-	return history
 }
 
 func newLLMThreadRunCollector(manager *workflow.Manager, threadID, userID string) *llmThreadRunCollector {
@@ -329,13 +310,14 @@ func (c *llmThreadRunCollector) Persist(ctx context.Context) error {
 
 	var metadata models.RawJSON
 	if len(c.events) > 0 {
-		payload, err := json.Marshal(map[string]interface{}{
-			"events": c.events,
+		payload, err := models.EncodePersistedThreadMessageMetadata(models.PersistedThreadMessageMetadata{
+			Events:        normalizePersistedThreadEvents(c.events),
+			MemorySummary: buildAssistantMemorySummary(c.content, c.events),
 		})
 		if err != nil {
 			return fmt.Errorf("failed to encode assistant metadata: %w", err)
 		}
-		metadata = models.RawJSON(payload)
+		metadata = payload
 	}
 
 	if _, err := c.manager.AppendLLMThreadMessage(ctx, c.threadID, c.userID, "assistant", content, metadata); err != nil {

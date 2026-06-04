@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Outlet, useLocation, useNavigate, useMatch } from 'react-router-dom';
 import { Menu, X, Loader2 } from 'lucide-react';
 import { useQuery, useMutation, useQueryClient } from 'react-query';
@@ -18,6 +18,12 @@ export function Layout() {
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [newThreadTitle, setNewThreadTitle] = useState('');
   const [newThreadMode, setNewThreadMode] = useState<LLMThreadMode>('orchestrator');
+
+  useEffect(() => {
+    const handleOpenCreateThread = () => setIsCreateOpen(true);
+    window.addEventListener('openCreateThread', handleOpenCreateThread);
+    return () => window.removeEventListener('openCreateThread', handleOpenCreateThread);
+  }, []);
 
   // Thread Data
   const { data: threads = [], isLoading: threadsLoading } = useQuery(
@@ -75,16 +81,11 @@ export function Layout() {
         />
       )}
 
-      {/* Global Sidebar (Unifies ThreadRail) */}
       <div
-        className={`fixed inset-y-0 flex flex-col z-50 w-72 shrink-0 bg-gradient-to-b from-card/80 to-background/95 backdrop-blur-xl border-r border-border/30 transition-transform duration-500 ease-out lg:translate-x-0 lg:static lg:inset-0 shadow-2xl overflow-hidden ${
+        className={`fixed inset-y-0 flex flex-col z-50 w-72 shrink-0 bg-surface-container border-r border-outline transition-transform duration-500 ease-out lg:translate-x-0 lg:static lg:inset-0 overflow-hidden ${
           sidebarOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
-        {/* Glow effect */}
-        <div className="absolute top-0 left-0 w-full h-full pointer-events-none -z-10">
-          <div className="absolute -top-[10%] -left-[20%] w-[140%] h-[40%] bg-primary/10 rounded-full blur-[80px]" />
-        </div>
 
         {/* The ThreadRail Component handles everything inside the sidebar */}
         <div className="flex-1 w-full h-full relative z-10">
@@ -106,10 +107,10 @@ export function Layout() {
       <div className="flex flex-col w-0 flex-1 overflow-hidden">
         {/* Mobile header */}
         <div className="lg:hidden sticky top-0 z-30">
-          <div className="flex items-center justify-between h-16 px-4 bg-card/80 backdrop-blur-xl border-b border-border/30">
+          <div className="flex items-center justify-between h-16 px-4 bg-surface-container border-b border-outline">
             <button
               onClick={() => setSidebarOpen(true)}
-              className="p-2 text-muted-foreground hover:text-foreground transition-colors hover:bg-secondary/50 rounded-lg"
+              className="p-2 text-on-surface-variant hover:text-on-surface transition-colors hover:bg-secondary/50"
             >
               <Menu className="h-5 w-5" />
             </button>
@@ -137,82 +138,82 @@ export function Layout() {
 
       {/* Global Thread Creation Modal */}
       {isCreateOpen && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm transition-opacity">
-          <div className="w-full max-w-lg rounded-[1.5rem] border border-border/40 bg-background p-6 shadow-2xl relative">
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 p-4 transition-opacity">
+          <div className="w-full max-w-lg border border-outline bg-surface-container p-6 relative">
             <button 
               onClick={() => setIsCreateOpen(false)}
-              className="absolute right-4 top-4 p-2 text-muted-foreground hover:bg-secondary/50 rounded-full"
+              className="absolute right-4 top-4 p-2 text-on-surface-variant hover:bg-secondary/20 hover:text-on-surface transition-colors"
             >
               <X className="w-5 h-5" />
             </button>
             <div className="mb-5">
-              <div className="text-xs font-semibold uppercase tracking-[0.2em] text-muted-foreground">New thread</div>
-              <h2 className="mt-2 text-2xl font-semibold text-foreground">Create a persistent chat thread</h2>
-              <p className="mt-1 text-sm text-muted-foreground">
-                Choose a title and fixed mode. Composer behavior is not custom yet; this sets the saved mode scaffold only.
+              <div className="text-sm font-bold uppercase font-mono tracking-widest text-primary mb-2">New thread</div>
+              <h2 className="text-3xl font-bold text-on-surface uppercase tracking-tight">Initiate Sequence</h2>
+              <p className="mt-2 text-base text-on-surface-variant font-mono">
+                Define the operational parameters for your new thread.
               </p>
             </div>
 
             <form onSubmit={handleCreateThread} className="space-y-5">
               <div className="space-y-2">
-                <label className="text-sm font-medium text-foreground" htmlFor="thread-title">
+                <label className="text-sm font-bold text-on-surface uppercase tracking-widest" htmlFor="thread-title">
                   Title
                 </label>
                 <input
                   id="thread-title"
                   value={newThreadTitle}
                   onChange={(e) => setNewThreadTitle(e.target.value)}
-                  placeholder="Quarterly planning thread"
-                  className="w-full rounded-2xl border border-border/50 bg-card/70 px-4 py-3 text-sm text-foreground outline-none transition-colors focus:border-primary/40"
+                  placeholder="CLASSIFIED OPERATION"
+                  className="w-full border border-outline-variant bg-surface-container-high px-4 py-3 text-base font-mono text-on-surface outline-none transition-colors focus:border-primary placeholder:text-on-surface-variant/50"
                   autoFocus
                 />
               </div>
 
-              <div className="space-y-2">
-                <div className="text-sm font-medium text-foreground">Mode</div>
+              <div className="space-y-3">
+                <div className="text-sm font-bold text-on-surface uppercase tracking-widest">Mode</div>
                 <div className="grid gap-3 sm:grid-cols-2">
                   <button
                     type="button"
                     onClick={() => setNewThreadMode('orchestrator')}
-                    className={`rounded-2xl border px-4 py-4 text-left transition-colors ${
+                    className={`border px-4 py-4 text-left transition-all ${
                       newThreadMode === 'orchestrator'
-                        ? 'border-primary/40 bg-primary/10'
-                        : 'border-border/50 bg-card/60 hover:border-primary/25 hover:bg-card'
+                        ? 'border-primary bg-primary/10 shadow-[inset_2px_0_0_0_hsl(var(--primary))]'
+                        : 'border-outline-variant bg-surface-container-high hover:border-outline hover:bg-surface-container-highest'
                     }`}
                   >
-                    <div className="text-sm font-semibold text-foreground">Orchestrator</div>
-                    <div className="mt-1 text-sm leading-relaxed text-muted-foreground">Use the current workflow-aware orchestration path.</div>
+                    <div className="text-base font-bold font-mono uppercase tracking-wider text-on-surface">Orchestrator</div>
+                    <div className="mt-2 text-sm font-mono leading-relaxed text-on-surface-variant">Solves tasks with direct tools & raw Python execution.</div>
                   </button>
                   <button
                     type="button"
                     onClick={() => setNewThreadMode('composer')}
-                    className={`rounded-2xl border px-4 py-4 text-left transition-colors ${
+                    className={`border px-4 py-4 text-left transition-all ${
                       newThreadMode === 'composer'
-                        ? 'border-primary/40 bg-primary/10'
-                        : 'border-border/50 bg-card/60 hover:border-primary/25 hover:bg-card'
+                        ? 'border-primary bg-primary/10 shadow-[inset_2px_0_0_0_hsl(var(--primary))]'
+                        : 'border-outline-variant bg-surface-container-high hover:border-outline hover:bg-surface-container-highest'
                     }`}
                   >
-                    <div className="text-sm font-semibold text-foreground">Composer</div>
-                    <div className="mt-1 text-sm leading-relaxed text-muted-foreground">Persist composer mode now; behavior stays the same for this feature.</div>
+                    <div className="text-base font-bold font-mono uppercase tracking-wider text-on-surface">Composer</div>
+                    <div className="mt-2 text-sm font-mono leading-relaxed text-on-surface-variant">Designs logical DAG workflows from intent.</div>
                   </button>
                 </div>
               </div>
 
-              <div className="flex justify-end gap-3 pt-4 border-t border-border/20">
+              <div className="flex justify-end gap-3 pt-6 mt-6">
                 <button
                   type="button"
                   onClick={() => setIsCreateOpen(false)}
-                  className="rounded-2xl border border-border/50 px-5 py-2.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
+                  className="border border-outline px-5 py-2.5 text-base font-bold font-mono text-on-surface-variant transition-colors hover:bg-surface-container-high hover:text-on-surface uppercase tracking-wider"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={createThreadMutation.isLoading}
-                  className="inline-flex items-center justify-center min-w-[120px] gap-2 rounded-2xl bg-primary px-5 py-2.5 text-sm font-bold text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-60"
+                  className="inline-flex items-center justify-center min-w-[120px] gap-2 border border-primary bg-primary px-5 py-2.5 text-base font-bold text-on-primary transition-colors hover:bg-primary-dim disabled:opacity-60 uppercase font-mono tracking-wider"
                 >
                   {createThreadMutation.isLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-                  Start Chat
+                  Initiate
                 </button>
               </div>
             </form>

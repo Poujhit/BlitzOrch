@@ -38,7 +38,7 @@ export default function WorkflowsPage() {
     <div className="max-w-5xl mx-auto space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500 py-12">
       {/* Header */}
       <div className="text-center space-y-4 mb-8">
-        <div className="inline-flex items-center justify-center p-4 bg-primary/10 rounded-3xl mb-4 border border-primary/20 shadow-[0_0_40px_theme('colors.primary.DEFAULT/0.2')]">
+        <div className="inline-flex items-center justify-center p-4 bg-primary/10 mb-4 border border-primary/20">
           <Workflow className="w-10 h-10 text-primary" />
         </div>
         <h1 className="text-4xl sm:text-5xl font-bold bg-clip-text text-transparent bg-gradient-to-br from-foreground to-foreground/70 tracking-tight">
@@ -52,13 +52,12 @@ export default function WorkflowsPage() {
       {/* Create New Workflow Button */}
       <button
         onClick={() => navigate('/canvas')}
-        className="group relative w-full block bg-gradient-to-br from-card to-card/50 backdrop-blur-xl border border-primary/30 rounded-3xl p-8 sm:p-10 hover:border-primary transition-all duration-500 overflow-hidden shadow-lg hover:shadow-2xl hover:shadow-primary/20 text-left"
+        className="group relative w-full block bg-gradient-to-br from-surface-container to-surface-container-high border border-outline-variant p-8 sm:p-10 hover:border-primary transition-all duration-500 overflow-hidden text-left"
       >
         <div className="absolute top-0 right-0 w-1/2 h-full bg-gradient-to-l from-primary/10 to-transparent pointer-events-none group-hover:from-primary/20 transition-colors duration-500" />
-        <div className="absolute -right-20 -bottom-20 w-80 h-80 bg-primary/10 rounded-full blur-[80px] group-hover:bg-primary/20 transition-colors duration-500 pointer-events-none" />
 
         <div className="relative z-10 flex flex-col sm:flex-row items-start sm:items-center gap-6">
-          <div className="p-5 bg-primary/10 text-primary rounded-3xl border border-primary/30 shadow-[inset_0_1px_1px_rgba(255,255,255,0.1)] group-hover:scale-110 transition-transform duration-500 flex-shrink-0">
+          <div className="p-5 bg-primary/10 text-primary border border-primary/30 group-hover:scale-110 transition-transform duration-500 flex-shrink-0">
             <Plus className="h-8 w-8" />
           </div>
           <div className="flex-1">
@@ -85,10 +84,10 @@ export default function WorkflowsPage() {
             <Loader2 className="h-8 w-8 text-primary animate-spin" />
           </div>
         ) : !workflows || workflows.length === 0 ? (
-          <div className="text-center py-16 bg-card/30 backdrop-blur-md border border-border/30 rounded-2xl">
-            <Workflow className="w-12 h-12 text-muted-foreground/40 mx-auto mb-4" />
-            <p className="text-muted-foreground text-lg">No workflows yet</p>
-            <p className="text-muted-foreground/70 text-sm mt-1">Create your first workflow to get started.</p>
+          <div className="text-center py-16 bg-surface-container-high border border-outline-variant">
+            <Workflow className="w-12 h-12 text-on-surface-variant mx-auto mb-4" />
+            <p className="text-on-surface text-lg">No workflows yet</p>
+            <p className="text-on-surface-variant text-sm mt-1">Create your first workflow to get started.</p>
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -96,41 +95,43 @@ export default function WorkflowsPage() {
               <button
                 key={wf.workflow_id}
                 onClick={() => navigate(`/canvas?id=${wf.workflow_id}`)}
-                className="group relative text-left bg-card/60 backdrop-blur-lg border border-border/40 rounded-2xl p-6 hover:border-primary/50 hover:shadow-xl hover:shadow-primary/5 transition-all duration-300 overflow-hidden"
+                className="group relative text-left bg-surface-container border border-outline-variant p-6 hover:border-primary transition-all duration-300 overflow-hidden"
               >
-                <div className="absolute inset-0 bg-gradient-to-br from-white/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
+                <div className="absolute inset-0 bg-primary/5 opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
 
-                <div className="relative z-10">
+                <div className="relative z-10 flex flex-col h-full">
                   <div className="flex items-start justify-between gap-3 mb-3">
-                    <h3 className="text-lg font-semibold text-foreground group-hover:text-primary transition-colors truncate">
+                    <h3 className="text-lg font-semibold text-on-surface group-hover:text-primary transition-colors truncate">
                       {wf.name || wf.workflow_id}
                     </h3>
-                    <button
-                      onClick={(e) => handleDelete(e, wf.workflow_id)}
-                      className="p-1.5 rounded-lg text-muted-foreground/50 hover:text-destructive hover:bg-destructive/10 transition-colors flex-shrink-0 opacity-0 group-hover:opacity-100"
-                      title="Delete workflow"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        navigate(`/workflows/${wf.workflow_id}/runs`);
-                      }}
-                      className="p-1.5 rounded-lg text-muted-foreground/50 hover:text-primary hover:bg-primary/10 transition-colors flex-shrink-0 opacity-0 group-hover:opacity-100"
-                      title="View Runs"
-                    >
-                      <History className="w-4 h-4" />
-                    </button>
+                    <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                      <button
+                        onClick={(e) => handleDelete(e, wf.workflow_id)}
+                        className="p-1.5 text-on-surface-variant hover:text-error hover:bg-error/10 transition-colors flex-shrink-0 border border-transparent"
+                        title="Delete workflow"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          navigate(`/workflows/${wf.workflow_id}/runs`);
+                        }}
+                        className="p-1.5 text-on-surface-variant hover:text-primary hover:bg-primary/10 transition-colors flex-shrink-0 border border-transparent"
+                        title="View Runs"
+                      >
+                        <History className="w-4 h-4" />
+                      </button>
+                    </div>
                   </div>
 
                   {wf.description && (
-                    <p className="text-sm text-muted-foreground line-clamp-2 mb-3">
+                    <p className="text-sm text-on-surface-variant line-clamp-2 mb-3 flex-1">
                       {wf.description}
                     </p>
                   )}
 
-                  <div className="flex items-center gap-4 text-xs text-muted-foreground/60">
+                  <div className="flex items-center gap-4 text-xs text-on-surface-variant mt-auto">
                     <span className="flex items-center gap-1">
                       <Box className="w-3.5 h-3.5" />
                       {(wf.nodes?.length || 0)} node{(wf.nodes?.length || 0) !== 1 ? 's' : ''}
@@ -141,7 +142,7 @@ export default function WorkflowsPage() {
                         {new Date(wf.updated_at).toLocaleDateString()}
                       </span>
                     )}
-                    <span className="ml-auto font-mono text-[10px] bg-secondary/50 px-2 py-0.5 rounded">
+                    <span className="ml-auto font-mono text-[10px] bg-surface-container-high px-2 py-0.5 border border-outline-variant">
                       {wf.workflow_id}
                     </span>
                   </div>
@@ -153,24 +154,24 @@ export default function WorkflowsPage() {
       </div>
 
       {/* Template Suggestions */}
-      <div className="pt-8 border-t border-border/30">
-        <h3 className="text-lg font-semibold text-foreground mb-6 px-2">Quick Start Templates</h3>
+      <div className="pt-8 border-t border-outline">
+        <h3 className="text-lg font-semibold text-on-surface mb-6 px-2">Quick Start Templates</h3>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div className="bg-card/30 border border-border/30 rounded-2xl p-6 opacity-60 cursor-not-allowed">
+          <div className="bg-surface-container border border-outline-variant p-6 opacity-60 cursor-not-allowed">
             <div className="flex items-center gap-3 mb-3">
-              <Zap className="w-5 h-5 text-amber-500" />
-              <h4 className="font-medium text-foreground">Data Processing</h4>
+              <Zap className="w-5 h-5 text-primary" />
+              <h4 className="font-medium text-on-surface">Data Processing</h4>
             </div>
-            <p className="text-sm text-muted-foreground">Extract, transform, and load routine with built-in error handling.</p>
-            <div className="mt-4 text-xs font-medium text-muted-foreground bg-secondary/50 inline-block px-2 py-1 rounded">Coming Soon</div>
+            <p className="text-sm text-on-surface-variant">Extract, transform, and load routine with built-in error handling.</p>
+            <div className="mt-4 text-xs font-medium text-on-surface-variant bg-surface-container-high border border-outline-variant inline-block px-2 py-1 uppercase tracking-wider">Coming Soon</div>
           </div>
-          <div className="bg-card/30 border border-border/30 rounded-2xl p-6 opacity-60 cursor-not-allowed">
+          <div className="bg-surface-container border border-outline-variant p-6 opacity-60 cursor-not-allowed">
             <div className="flex items-center gap-3 mb-3">
-              <Box className="w-5 h-5 text-indigo-500" />
-              <h4 className="font-medium text-foreground">API Integration</h4>
+              <Box className="w-5 h-5 text-primary" />
+              <h4 className="font-medium text-on-surface">API Integration</h4>
             </div>
-            <p className="text-sm text-muted-foreground">Fetch data from external APIs and sync to a database.</p>
-            <div className="mt-4 text-xs font-medium text-muted-foreground bg-secondary/50 inline-block px-2 py-1 rounded">Coming Soon</div>
+            <p className="text-sm text-on-surface-variant">Fetch data from external APIs and sync to a database.</p>
+            <div className="mt-4 text-xs font-medium text-on-surface-variant bg-surface-container-high border border-outline-variant inline-block px-2 py-1 uppercase tracking-wider">Coming Soon</div>
           </div>
         </div>
       </div>

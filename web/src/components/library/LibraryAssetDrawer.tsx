@@ -5,7 +5,6 @@ import toast from 'react-hot-toast';
 import { X, Save, Archive, RefreshCcw, Box, GitBranch, Loader2 } from 'lucide-react';
 
 import apiClient from '@/lib/api';
-import { cn } from '@/lib/utils';
 import type {
   CreateLibraryAssetRequest,
   LibraryAssetDetail,
@@ -187,7 +186,7 @@ export function LibraryAssetDrawer({ isOpen, onClose, assetToEdit, createType, o
         onSaved();
         onClose();
       },
-      onError: (error) => toast.error(getApiErrorMessage(error, 'Failed to create library asset')),
+      onError: (error) => { toast.error(getApiErrorMessage(error, 'Failed to create library asset')); },
     }
   );
 
@@ -200,7 +199,7 @@ export function LibraryAssetDrawer({ isOpen, onClose, assetToEdit, createType, o
         onSaved();
         onClose();
       },
-      onError: (error) => toast.error(getApiErrorMessage(error, 'Failed to update library asset')),
+      onError: (error) => { toast.error(getApiErrorMessage(error, 'Failed to update library asset')); },
     }
   );
 
@@ -212,7 +211,7 @@ export function LibraryAssetDrawer({ isOpen, onClose, assetToEdit, createType, o
         onSaved();
         onClose();
       },
-      onError: (error) => toast.error(getApiErrorMessage(error, 'Failed to archive library asset')),
+      onError: (error) => { toast.error(getApiErrorMessage(error, 'Failed to archive library asset')); },
     }
   );
 
@@ -254,7 +253,7 @@ export function LibraryAssetDrawer({ isOpen, onClose, assetToEdit, createType, o
       <div className="flex items-center justify-between px-6 py-5 border-b border-white/5 bg-black/20">
         <div className="flex items-center gap-3">
           <div className={`p-2 rounded-xl ${formState.assetType === 'node_template' ? 'bg-sky-500/10 text-sky-400' : 'bg-emerald-500/10 text-emerald-400'}`}>
-             {formState.assetType === 'node_template' ? <Box className="h-5 w-5" /> : <GitBranch className="h-5 w-5" />}
+            {formState.assetType === 'node_template' ? <Box className="h-5 w-5" /> : <GitBranch className="h-5 w-5" />}
           </div>
           <div>
             <h3 className="font-semibold text-white text-base tracking-wide flex items-center gap-2">
@@ -320,7 +319,7 @@ export function LibraryAssetDrawer({ isOpen, onClose, assetToEdit, createType, o
                 />
               </div>
             </div>
-            
+
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-white/60 uppercase tracking-wider">Function Name</label>
               <input
@@ -330,7 +329,7 @@ export function LibraryAssetDrawer({ isOpen, onClose, assetToEdit, createType, o
                 className="w-full bg-black/40 border border-white/10 rounded-xl px-4 py-2 text-sm text-white focus:outline-none focus:border-primary/50 transition-colors"
               />
             </div>
-            
+
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-white/60 uppercase tracking-wider">Python Code</label>
               <textarea
@@ -342,22 +341,22 @@ export function LibraryAssetDrawer({ isOpen, onClose, assetToEdit, createType, o
             </div>
 
             <div className="grid grid-cols-2 gap-4">
-               <div className="space-y-1.5">
-                 <label className="text-xs font-semibold text-white/60 uppercase tracking-wider">Input Schema (JSON)</label>
-                 <textarea
-                   value={formState.inputSchemaText}
-                   onChange={(e) => setField('inputSchemaText', e.target.value)}
-                   className="min-h-[120px] w-full bg-[#1e1e1e] border border-white/10 rounded-xl px-3 py-2 font-mono text-[11px] text-[#d4d4d4] focus:outline-none focus:border-primary/50 transition-colors"
-                 />
-               </div>
-               <div className="space-y-1.5">
-                 <label className="text-xs font-semibold text-white/60 uppercase tracking-wider">Output Schema (JSON)</label>
-                 <textarea
-                   value={formState.outputSchemaText}
-                   onChange={(e) => setField('outputSchemaText', e.target.value)}
-                   className="min-h-[120px] w-full bg-[#1e1e1e] border border-white/10 rounded-xl px-3 py-2 font-mono text-[11px] text-[#d4d4d4] focus:outline-none focus:border-primary/50 transition-colors"
-                 />
-               </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-white/60 uppercase tracking-wider">Input Schema (JSON)</label>
+                <textarea
+                  value={formState.inputSchemaText}
+                  onChange={(e) => setField('inputSchemaText', e.target.value)}
+                  className="min-h-[120px] w-full bg-[#1e1e1e] border border-white/10 rounded-xl px-3 py-2 font-mono text-[11px] text-[#d4d4d4] focus:outline-none focus:border-primary/50 transition-colors"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-white/60 uppercase tracking-wider">Output Schema (JSON)</label>
+                <textarea
+                  value={formState.outputSchemaText}
+                  onChange={(e) => setField('outputSchemaText', e.target.value)}
+                  className="min-h-[120px] w-full bg-[#1e1e1e] border border-white/10 rounded-xl px-3 py-2 font-mono text-[11px] text-[#d4d4d4] focus:outline-none focus:border-primary/50 transition-colors"
+                />
+              </div>
             </div>
 
             <div className="space-y-1.5">
@@ -378,7 +377,7 @@ export function LibraryAssetDrawer({ isOpen, onClose, assetToEdit, createType, o
                 className="min-h-[80px] w-full bg-[#1e1e1e] border border-white/10 rounded-xl px-3 py-2 font-mono text-[11px] text-[#d4d4d4] focus:outline-none focus:border-primary/50 transition-colors"
               />
             </div>
-            
+
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-white/60 uppercase tracking-wider">Metadata (JSON)</label>
               <textarea

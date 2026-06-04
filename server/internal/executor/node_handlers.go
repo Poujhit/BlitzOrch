@@ -308,6 +308,67 @@ func parseBooleanResult(output interface{}) bool {
 	return s == "true" || s == "1" || s == "yes" || s == "on"
 }
 
+func summarizeTaskError(raw interface{}, fallback string) string {
+	switch errVal := raw.(type) {
+	case string:
+		if trimmed := strings.TrimSpace(errVal); trimmed != "" {
+			return trimmed
+		}
+	case map[string]interface{}:
+		if msg, ok := errVal["message"].(string); ok {
+			if trimmed := strings.TrimSpace(msg); trimmed != "" {
+				return trimmed
+			}
+		}
+		if encoded, err := json.Marshal(errVal); err == nil {
+			return string(encoded)
+		}
+	case nil:
+		// Fall through to the fallback.
+	default:
+		if text := strings.TrimSpace(fmt.Sprint(errVal)); text != "" && text != "<nil>" {
+			return text
+		}
+	}
+
+	return fallback
+}
+
+func buildTaskFailureOutput(result *NATSTaskResult) map[string]interface{} {
+	if result == nil {
+		return nil
+	}
+
+	output := make(map[string]interface{})
+	if result.Error != nil {
+		output["error"] = result.Error
+	}
+	if strings.TrimSpace(result.Stdout) != "" {
+		output["stdout"] = result.Stdout
+	}
+	if strings.TrimSpace(result.Stderr) != "" {
+		output["stderr"] = result.Stderr
+	}
+	if result.ExecutionTimeMS > 0 {
+		output["execution_time_ms"] = result.ExecutionTimeMS
+	}
+	if result.TaskID != "" {
+		output["task_id"] = result.TaskID
+	}
+	if result.InstanceID != "" {
+		output["instance_id"] = result.InstanceID
+	}
+	if result.Type != "" {
+		output["type"] = result.Type
+	}
+
+	if len(output) == 0 {
+		return nil
+	}
+
+	return output
+}
+
 // DelayNodeHandler executes a delay node.
 type DelayNodeHandler struct{}
 
@@ -360,9 +421,6 @@ func (h *PythonNodeHandler) Execute(ctx context.Context, req *models.NodeExecuti
 		return result.Output, nil, models.NodeStatusCompleted
 	}
 
-	errMsg := "execution failed"
-	if e, ok := result.Error.(string); ok {
-		errMsg = e
-	}
-	return nil, errors.New(errMsg), models.NodeStatusFailed
+	errMsg := summarizeTaskError(result.Error, "execution failed")
+	return buildTaskFailureOutput(result), errors.New(errMsg), models.NodeStatusFailed
 }

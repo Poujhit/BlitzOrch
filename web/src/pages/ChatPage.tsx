@@ -12,17 +12,23 @@ import {
   Edit2,
   Check,
   Plus,
+  AlertTriangle,
 } from 'lucide-react';
 
 import apiClient from '@/lib/api';
 import type {
   AskUserPayload,
+  ComposerHandoff,
   LLMEvent,
+  LLMThreadMode,
   LLMThreadMessage,
+  WorkflowPreview,
   ToolResultMetadata,
 } from '@/types/llm';
 import { AskUserCard } from '@/components/chat/AskUserCard';
+import { ComposerHandoffCard } from '@/components/chat/ComposerHandoffCard';
 import { ToolCallCard } from '@/components/chat/ToolCallCard';
+import { WorkflowPreviewCard } from '@/components/chat/WorkflowPreviewCard';
 import { StepIndicator, type StepIndicatorItem } from '@/components/chat/StepIndicator';
 import { ConversationPane } from '@/components/chat-workspace/ConversationPane';
 import { ContextPane } from '@/components/chat-workspace/ContextPane';
@@ -33,6 +39,8 @@ interface ChatMsg {
   role: 'user' | 'assistant';
   content: string;
   timestamp: Date;
+  preview?: WorkflowPreview | null;
+  handoff?: ComposerHandoff | null;
   startedAtMs?: number;
   elapsedMs?: number;
   events: LLMEvent[];
@@ -52,6 +60,8 @@ function createChatMessage(role: 'user' | 'assistant', content = '', isStreaming
     role,
     content,
     timestamp: new Date(),
+    preview: null,
+    handoff: null,
     startedAtMs: isStreaming ? Date.now() : undefined,
     events: [],
     isStreaming,
@@ -63,12 +73,35 @@ function hydrateThreadMessages(messages: LLMThreadMessage[]): ChatMsg[] {
   return messages.map((message) => ({
     id: message.id,
     role: message.role,
-    content: message.content || '',
+    content: getHydratedMessageContent(message),
     timestamp: new Date(message.created_at),
+    preview: message.metadata?.preview ?? null,
+    handoff: message.metadata?.handoff ?? null,
     events: message.metadata?.events ?? [],
     isStreaming: false,
     thinkingContent: '',
   }));
+}
+
+function getHydratedMessageContent(message: LLMThreadMessage): string {
+  if (message.metadata?.preview || message.metadata?.handoff) {
+    return '';
+  }
+
+  if (message.content) {
+    return message.content;
+  }
+
+  if (message.role !== 'assistant') {
+    return '';
+  }
+
+  const hasAskUserPrompt = (message.metadata?.events ?? []).some((event) => event.type === 'ask_user');
+  if (hasAskUserPrompt) {
+    return '';
+  }
+
+  return message.metadata?.memory_summary ?? '';
 }
 
 function applyLLMEvent(message: ChatMsg, event: LLMEvent): ChatMsg {
@@ -113,6 +146,46 @@ function getApiErrorMessage(error: unknown, fallback: string) {
   return fallback;
 }
 
+function getModeAppearance(mode: LLMThreadMode | null | undefined) {
+  if (mode === 'composer') {
+    return {
+      badgeClass: 'border-amber-400/30 bg-amber-500/10 text-amber-200',
+      headerClass: 'bg-amber-500/5',
+      inputShellClass: 'focus-within:border-amber-400/40',
+      iconShellClass: 'border-amber-400/20 bg-amber-500/10 shadow-[0_18px_45px_-32px_rgba(245,158,11,0.55)]',
+      iconColorClass: 'text-amber-300',
+      assistantIconClass: 'border-amber-400/20 bg-amber-500/10',
+      assistantIconColorClass: 'text-amber-300',
+      emptyTitle: 'What workflow should I build?',
+      emptyDescription: 'Composer reuses saved workflows, library assets, and built-in node types first, then assembles the workflow and shows the exact config in chat before saving.',
+      suggestions: [
+        'Build a workflow that reuses my Slack alert template for failed ETL jobs',
+        'Create a webhook intake workflow using saved assets where possible',
+        'Compose a CSV to Airtable workflow and only use Python if needed',
+      ],
+      inputPlaceholder: 'Describe the workflow you want to build...',
+    };
+  }
+
+  return {
+    badgeClass: 'border-primary/30 bg-primary/10 text-primary',
+    headerClass: 'bg-background/50',
+    inputShellClass: 'focus-within:border-primary/40',
+    iconShellClass: 'border-primary/10 bg-primary/10 shadow-[0_18px_45px_-32px_rgba(34,211,238,0.55)]',
+    iconColorClass: 'text-primary',
+    assistantIconClass: 'border-primary/20 bg-primary/10',
+    assistantIconColorClass: 'text-primary',
+    emptyTitle: 'What would you like to do?',
+    emptyDescription: 'This orchestrator thread solves tasks directly, reuses prior workflow context on follow-ups, and can hand off solved work to composer when you ask to turn it into a workflow.',
+    suggestions: [
+      'List all my workflows',
+      'Fetch the top Hacker News posts',
+      'Run my saved data pipeline workflow',
+    ],
+    inputPlaceholder: 'Message BlitzOrch...',
+  };
+}
+
 export default function ChatPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -145,6 +218,8 @@ export default function ChatPage() {
   );
 
   const selectedThread = threadDetail ?? threads.find((thread) => thread.id === threadId) ?? null;
+  const activeMode = selectedThread?.mode ?? threadDetail?.mode ?? null;
+  const modeAppearance = getModeAppearance(activeMode);
 
   useEffect(() => {
     if (threadDetail) {
@@ -180,17 +255,24 @@ export default function ChatPage() {
     }
   }, [input]);
 
-  const syncThread = useCallback(
-    async (targetThreadId: string) => {
-      const latest = await apiClient.getLLMThread(targetThreadId);
-      queryClient.setQueryData(['llmThread', targetThreadId], latest);
+  const applyThreadDetailUpdate = useCallback(
+    async (detail: Awaited<ReturnType<typeof apiClient.getLLMThread>>) => {
+      queryClient.setQueryData(['llmThread', detail.id], detail);
       await queryClient.invalidateQueries(['llmThreads']);
 
-      if (threadId === targetThreadId) {
-        setMessages(hydrateThreadMessages(latest.messages ?? []));
+      if (threadId === detail.id) {
+        setMessages(hydrateThreadMessages(detail.messages ?? []));
       }
     },
     [queryClient, threadId]
+  );
+
+  const syncThread = useCallback(
+    async (targetThreadId: string) => {
+      const latest = await apiClient.getLLMThread(targetThreadId);
+      applyThreadDetailUpdate(latest);
+    },
+    [applyThreadDetailUpdate]
   );
 
   const updateThreadMutation = useMutation(
@@ -453,9 +535,9 @@ export default function ChatPage() {
               />
             ) : (
               <>
-                <div className="border-b border-border/30 px-4 py-3 lg:px-5 flex items-center gap-3 bg-background/50 backdrop-blur-md sticky top-0 z-10">
+                <div className={`border-b border-border/30 px-4 py-3 lg:px-5 flex items-center gap-3 backdrop-blur-md sticky top-0 z-10 ${modeAppearance.headerClass}`}>
                   <h1 className="truncate text-xl font-bold tracking-tight text-foreground lg:text-2xl">{selectedThread?.title || threadDetail?.title}</h1>
-                  <span className="rounded-full border border-border/50 bg-muted/50 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground hidden sm:inline-block">
+                  <span className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.16em] hidden sm:inline-block ${modeAppearance.badgeClass}`}>
                     {selectedThread?.mode || threadDetail?.mode}
                   </span>
                 </div>
@@ -464,19 +546,15 @@ export default function ChatPage() {
                   <div className="flex min-h-full w-full flex-col">
                     {messages.length === 0 ? (
                       <div className="flex flex-1 flex-col items-center justify-center px-4 py-10 text-center">
-                        <div className="mb-4 rounded-2xl border border-primary/10 bg-primary/10 p-4 shadow-[0_18px_45px_-32px_rgba(34,211,238,0.55)]">
-                          <Bot className="h-10 w-10 text-primary" />
+                        <div className={`mb-4 rounded-2xl border p-4 ${modeAppearance.iconShellClass}`}>
+                          <Bot className={`h-10 w-10 ${modeAppearance.iconColorClass}`} />
                         </div>
-                        <h2 className="mb-2 text-2xl font-semibold text-foreground">What would you like to do?</h2>
+                        <h2 className="mb-2 text-2xl font-semibold text-foreground">{modeAppearance.emptyTitle}</h2>
                         <p className="max-w-xl text-sm leading-relaxed text-muted-foreground">
-                          This {selectedThread?.mode || threadDetail?.mode} thread will persist its messages, tool steps, and assistant responses across refreshes.
+                          {modeAppearance.emptyDescription}
                         </p>
                         <div className="mt-5 grid w-full max-w-2xl gap-2 sm:grid-cols-3">
-                          {[
-                            'List all my workflows',
-                            'Fetch the top Hacker News posts',
-                            'Run my data pipeline workflow',
-                          ].map((suggestion) => (
+                          {modeAppearance.suggestions.map((suggestion) => (
                             <button
                               key={suggestion}
                               onClick={() => {
@@ -496,6 +574,7 @@ export default function ChatPage() {
                           <MessageBubble
                             key={msg.id}
                             message={msg}
+                            mode={activeMode ?? undefined}
                             askUserStates={askUserStates}
                             onAskUserSubmit={handleAskUserSubmit}
                             onEdit={(content) => {
@@ -518,13 +597,13 @@ export default function ChatPage() {
                   )}
 
                   <form onSubmit={handleSubmit} className="w-full">
-                    <div className="flex items-end gap-3 rounded-[1.4rem] border border-border/40 bg-card/90 p-3 shadow-[0_18px_48px_-32px_rgba(0,0,0,0.85)] backdrop-blur-sm transition-colors focus-within:border-primary/40">
+                    <div className={`flex items-end gap-3 rounded-[1.4rem] border border-border/40 bg-card/90 p-3 shadow-[0_18px_48px_-32px_rgba(0,0,0,0.85)] backdrop-blur-sm transition-colors ${modeAppearance.inputShellClass}`}>
                       <textarea
                         ref={textareaRef}
                         value={input}
                         onChange={(e) => setInput(e.target.value)}
                         onKeyDown={handleKeyDown}
-                        placeholder={canChat ? 'Message BlitzOrch...' : 'Select or restore a thread to continue'}
+                        placeholder={canChat ? modeAppearance.inputPlaceholder : 'Select or restore a thread to continue'}
                         rows={1}
                         disabled={!canChat || isLoading}
                         className="min-h-[40px] max-h-[200px] flex-1 resize-none bg-transparent py-2 text-sm leading-relaxed text-foreground placeholder-muted-foreground focus:outline-none focus-visible:ring-0 focus-visible:ring-offset-0"
@@ -553,6 +632,7 @@ export default function ChatPage() {
       <div className="hidden lg:flex w-80 shrink-0 flex-col h-full border-l border-border/30 bg-card/10">
         <ContextPane
           selectedThread={selectedThread}
+          threadDetail={threadDetail}
           onRenameThread={handleRenameThread}
           onArchiveToggle={handleArchiveToggle}
           onDeleteThread={handleDeleteThread}
@@ -562,29 +642,19 @@ export default function ChatPage() {
   );
 }
 
-function ChatEmptyState({
-  title,
-  description,
-  actionLabel,
-  onAction,
-}: {
-  title: string;
-  description: string;
-  actionLabel?: string;
-  onAction?: () => void;
-}) {
+function ChatEmptyState({ title, description, actionLabel, onAction }: { title: string; description: string; actionLabel?: string; onAction?: () => void; }) {
   return (
     <div className="flex flex-1 flex-col items-center justify-center px-6 text-center">
-      <div className="mb-4 rounded-2xl border border-primary/10 bg-primary/10 p-4 shadow-[0_18px_45px_-32px_rgba(34,211,238,0.55)]">
+      <div className="mb-6 border border-primary bg-surface-container-high p-4">
         <Bot className="h-10 w-10 text-primary" />
       </div>
-      <h2 className="text-2xl font-semibold text-foreground">{title}</h2>
-      <p className="mt-2 max-w-xl text-sm leading-relaxed text-muted-foreground">{description}</p>
+      <h2 className="text-3xl font-bold tracking-tight text-on-surface uppercase font-mono">{title}</h2>
+      <p className="mt-4 max-w-2xl text-base leading-relaxed text-on-surface-variant font-mono">{description}</p>
       {actionLabel && onAction && (
         <button
           type="button"
           onClick={onAction}
-          className="mt-6 inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+          className="mt-8 inline-flex items-center gap-2 border border-primary bg-primary px-6 py-3 text-base font-bold uppercase tracking-widest text-on-primary transition-colors hover:bg-primary-dim"
         >
           <Plus className="h-4 w-4" />
           {actionLabel}
@@ -616,7 +686,7 @@ function renderInlineMarkdown(text: string) {
       parts.push(
         <code
           key={`code-${match.index}`}
-          className="rounded bg-black/10 px-1.5 py-0.5 font-mono text-[0.92em] text-foreground"
+          className="bg-surface-container-high px-1.5 py-0.5 font-mono text-[0.92em] text-primary border border-outline-variant"
         >
           {token.slice(1, -1)}
         </code>
@@ -694,7 +764,7 @@ function renderMarkdownBlock(text: string, keyPrefix: string) {
       blocks.push(
         <ul
           key={`${keyPrefix}-list-${index}`}
-          className="list-disc space-y-1 pl-5 text-sm leading-relaxed text-foreground marker:text-muted-foreground"
+          className="list-disc space-y-2 pl-5 text-base leading-[1.7] text-on-surface marker:text-on-surface-variant my-3"
         >
           {items.map((item, itemIndex) => (
             <li key={`${keyPrefix}-list-item-${itemIndex}`}>{renderInlineMarkdown(item)}</li>
@@ -731,7 +801,7 @@ function renderMarkdownBlock(text: string, keyPrefix: string) {
     blocks.push(
       <div
         key={`${keyPrefix}-paragraph-${index}`}
-        className="whitespace-pre-wrap text-sm leading-relaxed text-foreground"
+        className="whitespace-pre-wrap break-words text-base leading-[1.7] text-on-surface my-3"
       >
         {paragraphLines.map((paragraphLine, paragraphIndex) => (
           <React.Fragment key={`${keyPrefix}-paragraph-line-${paragraphIndex}`}>
@@ -745,13 +815,13 @@ function renderMarkdownBlock(text: string, keyPrefix: string) {
 
   if (blocks.length === 0) {
     return (
-      <div className="whitespace-pre-wrap text-sm leading-relaxed text-foreground">
+      <div className="whitespace-pre-wrap break-words text-base leading-[1.7] text-on-surface my-3">
         {renderInlineMarkdown(text)}
       </div>
     );
   }
 
-  return <div className="space-y-3">{blocks}</div>;
+  return <div className="space-y-4">{blocks}</div>;
 }
 
 function renderMarkdownTable(lines: string[], key: string) {
@@ -760,12 +830,12 @@ function renderMarkdownTable(lines: string[], key: string) {
   const rows = rowLines.map(parseMarkdownTableRow);
 
   return (
-    <div key={key} className="overflow-x-auto rounded-xl border border-border/40 bg-black/5">
-      <table className="min-w-full border-collapse text-sm text-foreground">
-        <thead className="bg-black/10">
+    <div key={key} className="overflow-x-auto border border-outline-variant bg-surface-container my-4">
+      <table className="min-w-full border-collapse text-base text-on-surface">
+        <thead className="bg-surface-container-high border-b border-outline">
           <tr>
             {headers.map((header, index) => (
-              <th key={`${key}-header-${index}`} className="border-b border-border/40 px-3 py-2 text-left font-semibold">
+              <th key={`${key}-header-${index}`} className="border-b border-outline-variant px-4 py-3 text-left font-semibold">
                 {renderInlineMarkdown(header)}
               </th>
             ))}
@@ -773,9 +843,9 @@ function renderMarkdownTable(lines: string[], key: string) {
         </thead>
         <tbody>
           {rows.map((row, rowIndex) => (
-            <tr key={`${key}-row-${rowIndex}`} className="border-t border-border/30">
+            <tr key={`${key}-row-${rowIndex}`} className="border-t border-outline-variant hover:bg-surface-container-high/50 transition-colors">
               {row.map((cell, cellIndex) => (
-                <td key={`${key}-cell-${rowIndex}-${cellIndex}`} className="px-3 py-2 align-top text-muted-foreground">
+                <td key={`${key}-cell-${rowIndex}-${cellIndex}`} className="px-4 py-3 align-top text-on-surface-variant">
                   {renderInlineMarkdown(cell)}
                 </td>
               ))}
@@ -798,15 +868,15 @@ function parseMarkdownTableRow(line: string) {
 function getHeadingClassName(level: number) {
   switch (level) {
     case 1:
-      return 'text-2xl font-semibold tracking-tight text-foreground';
+      return 'text-3xl font-bold tracking-tight text-on-surface mt-8 mb-4';
     case 2:
-      return 'text-xl font-semibold tracking-tight text-foreground';
+      return 'text-2xl font-bold tracking-tight text-on-surface mt-6 mb-3 border-b border-outline-variant pb-2';
     case 3:
-      return 'text-lg font-semibold text-foreground';
+      return 'text-xl font-bold text-on-surface mt-5 mb-2';
     case 4:
-      return 'text-base font-semibold text-foreground';
+      return 'text-lg font-bold text-on-surface mt-4 mb-2';
     default:
-      return 'text-sm font-semibold uppercase tracking-[0.16em] text-foreground';
+      return 'text-base font-bold uppercase tracking-wider text-on-surface mt-4 mb-2';
   }
 }
 
@@ -825,13 +895,13 @@ function renderAssistantContent(content: string) {
     }
 
     segments.push(
-      <div key={`code-${match.index}`} className="overflow-x-auto rounded-xl border border-border/50 bg-black/40">
+      <div key={`code-${match.index}`} className="overflow-x-auto border border-outline bg-surface-container my-4">
         {language && (
-          <div className="border-b border-border/40 px-3 py-2 text-[11px] uppercase tracking-wider text-muted-foreground">
-            {language}
+          <div className="border-b border-outline-variant bg-surface-container-high px-4 py-2 flex items-center justify-between">
+            <span className="text-[11px] font-mono text-primary uppercase tracking-wider">{language}</span>
           </div>
         )}
-        <pre className="whitespace-pre-wrap p-3 font-mono text-xs leading-relaxed text-foreground">
+        <pre className="whitespace-pre-wrap p-4 font-mono text-sm leading-[1.6] text-on-surface custom-scrollbar">
           <code>{code}</code>
         </pre>
       </div>
@@ -850,7 +920,7 @@ function renderAssistantContent(content: string) {
     return <div>{renderMarkdownBlock(content, 'content')}</div>;
   }
 
-  return <div className="space-y-3">{segments}</div>;
+  return <div className="space-y-4">{segments}</div>;
 }
 
 function getAskUserPrompt(events: LLMEvent[]): AskUserPayload | null {
@@ -866,11 +936,13 @@ function getAskUserPrompt(events: LLMEvent[]): AskUserPayload | null {
 
 const MessageBubble = memo(function MessageBubble({
   message,
+  mode,
   askUserStates,
   onAskUserSubmit,
   onEdit,
 }: {
   message: ChatMsg;
+  mode?: LLMThreadMode;
   askUserStates: Record<string, AskUserSessionState>;
   onAskUserSubmit: (prompt: AskUserPayload, answer: string) => void;
   onEdit: (content: string) => void;
@@ -885,17 +957,17 @@ const MessageBubble = memo(function MessageBubble({
 
   if (message.role === 'user') {
     return (
-      <div className="group flex flex-col items-end gap-1">
-        <div className="flex items-center gap-2">
+      <div className="group flex flex-col items-end gap-1 w-full">
+        <div className="flex w-full items-center justify-end gap-2">
           <button
             onClick={() => onEdit(message.content)}
-            className="rounded-md p-1.5 text-muted-foreground opacity-0 transition-opacity hover:bg-muted hover:text-foreground group-hover:opacity-100"
+            className="shrink-0 rounded-md p-1.5 text-muted-foreground opacity-0 transition-opacity hover:bg-muted hover:text-foreground group-hover:opacity-100"
             title="Edit message"
           >
             <Edit2 className="h-3.5 w-3.5" />
           </button>
-          <div className="max-w-[75%] rounded-2xl rounded-br-md bg-secondary px-4 py-3 text-secondary-foreground shadow-sm">
-            <p className="whitespace-pre-wrap text-sm">{message.content}</p>
+          <div className="max-w-[85%] border border-outline-variant bg-surface-container-highest px-5 py-4 text-on-surface">
+            <p className="whitespace-pre-wrap break-all text-base leading-[1.6]">{message.content}</p>
           </div>
         </div>
       </div>
@@ -912,13 +984,16 @@ const MessageBubble = memo(function MessageBubble({
   );
   const askUserPrompt = getAskUserPrompt(message.events);
   const askUserState = askUserPrompt?.session_id ? askUserStates[askUserPrompt.session_id] : undefined;
+  const modeAppearance = getModeAppearance(mode);
+  const preview = message.preview ?? null;
+  const handoff = message.handoff ?? null;
 
   return (
     <div className="group flex items-start gap-4">
-      <div className="mt-1 flex-shrink-0 rounded-xl border border-primary/20 bg-primary/10 p-2 shadow-sm">
-        <Bot className="h-4 w-4 text-primary" />
+      <div className={`mt-1 flex-shrink-0 border p-2.5 ${modeAppearance.assistantIconClass}`}>
+        <Bot className={`h-5 w-5 ${modeAppearance.assistantIconColorClass}`} />
       </div>
-      <div className="min-w-0 flex-1 space-y-3 pt-1">
+      <div className="min-w-0 flex-1 space-y-4 pt-1">
         {message.elapsedMs != null && !message.isStreaming && (
           <div className="text-[11px] uppercase tracking-[0.16em] text-muted-foreground">
             Total time: {formatPromptElapsed(message.elapsedMs)}
@@ -927,7 +1002,19 @@ const MessageBubble = memo(function MessageBubble({
 
         {message.thinkingContent && <ThinkingBlock content={message.thinkingContent} isStreaming={message.isStreaming} />}
 
-        {toolEvents.length > 0 && <ToolCallsSection events={toolEvents} />}
+        {toolEvents.length > 0 && (
+          <ToolCallsSection
+            events={toolEvents}
+          />
+        )}
+
+        {preview && (
+          <WorkflowPreviewCard preview={preview} />
+        )}
+
+        {handoff && (
+          <ComposerHandoffCard handoff={handoff} />
+        )}
 
         {askUserPrompt && (
           <AskUserCard
@@ -941,17 +1028,24 @@ const MessageBubble = memo(function MessageBubble({
 
         {message.content && (
           <div className="relative">
-            <div className="text-sm leading-relaxed text-foreground">{renderAssistantContent(message.content)}</div>
+            {message.content.includes('LLM request failed') ? (
+              <div className="flex items-start gap-3 border border-error bg-error-container/10 p-4 text-sm leading-[1.6] text-error overflow-hidden">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                <div className="whitespace-pre-wrap break-all min-w-0">{message.content.replace(/^⚠\s*/, '')}</div>
+              </div>
+            ) : (
+              <div className="text-base leading-[1.7] text-on-surface">{renderAssistantContent(message.content)}</div>
+            )}
           </div>
         )}
 
         {message.content && !message.isStreaming && (
-          <div className="flex items-center gap-2 pt-1 opacity-0 transition-opacity group-hover:opacity-100">
+          <div className="flex items-center gap-2 pt-2">
             <button
               onClick={handleCopy}
-              className="flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              className="flex items-center gap-1.5 border border-outline-variant bg-surface-container-high px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider text-on-surface-variant transition-colors hover:border-primary hover:text-primary active:scale-95"
             >
-              {copied ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
+              {copied ? <Check className="h-3.5 w-3.5 text-primary" /> : <Copy className="h-3.5 w-3.5" />}
               {copied ? 'Copied!' : 'Copy'}
             </button>
           </div>
@@ -994,7 +1088,7 @@ function ThinkingBlock({ content, isStreaming }: { content: string; isStreaming:
   }, [content, isOpen, isStreaming]);
 
   return (
-    <div className="mb-2 overflow-hidden rounded-xl border border-border/40 bg-muted/30">
+    <div className="mb-4 overflow-hidden border border-outline-variant bg-surface-container">
       <button onClick={() => setIsOpen(!isOpen)} className="flex w-full items-center gap-2 px-3 py-2 text-xs transition-colors hover:bg-muted/50">
         {isOpen ? (
           <ChevronDown className="h-4 w-4 text-muted-foreground" />
@@ -1010,7 +1104,7 @@ function ThinkingBlock({ content, isStreaming }: { content: string; isStreaming:
       {isOpen && (
         <div
           ref={contentRef}
-          className="custom-scrollbar max-h-64 overflow-y-auto rounded-b-xl border-t border-border/40 bg-background/30 px-4 py-3 font-mono text-xs leading-relaxed text-muted-foreground"
+          className="custom-scrollbar max-h-64 overflow-y-auto border-t border-outline-variant bg-background px-5 py-4 font-mono text-sm leading-[1.6] text-on-surface-variant"
         >
           {content}
         </div>
@@ -1019,7 +1113,11 @@ function ThinkingBlock({ content, isStreaming }: { content: string; isStreaming:
   );
 }
 
-const ToolCallsSection = memo(function ToolCallsSection({ events }: { events: LLMEvent[] }) {
+const ToolCallsSection = memo(function ToolCallsSection({
+  events,
+}: {
+  events: LLMEvent[];
+}) {
   const pairs: { call: LLMEvent; result?: LLMEvent; lifecycleEvents: LLMEvent[] }[] = [];
   const resultMap = new Map<string, LLMEvent>();
   const codeGenEventMap = new Map<string, LLMEvent[]>();
@@ -1065,7 +1163,7 @@ const ToolCallsSection = memo(function ToolCallsSection({ events }: { events: LL
   });
 
   return (
-    <div className={groupedSteps ? 'space-y-3 rounded-2xl border border-border/30 bg-card/40 p-3' : 'space-y-1.5'}>
+    <div className={groupedSteps ? 'space-y-3 border border-outline-variant bg-surface-container p-4' : 'space-y-2'}>
       {groupedSteps && (
         <div className="space-y-2">
           <div className="text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">Step Flow</div>
@@ -1073,7 +1171,12 @@ const ToolCallsSection = memo(function ToolCallsSection({ events }: { events: LL
         </div>
       )}
       {pairs.map((pair, idx) => (
-        <ToolCallCard key={idx} call={pair.call} result={pair.result} lifecycleEvents={pair.lifecycleEvents} />
+        <ToolCallCard
+          key={idx}
+          call={pair.call}
+          result={pair.result}
+          lifecycleEvents={pair.lifecycleEvents}
+        />
       ))}
     </div>
   );
@@ -1081,6 +1184,29 @@ const ToolCallsSection = memo(function ToolCallsSection({ events }: { events: LL
 
 function getStepLabel(toolName?: string) {
   switch (toolName) {
+    case 'get_workflow_definition':
+      return 'Workflow';
+    case 'list_library_assets':
+      return 'Library';
+    case 'get_library_asset':
+      return 'Asset';
+    case 'list_node_types':
+      return 'Built-ins';
+    case 'preview_workflow':
+      return 'Preview';
+    case 'save_workflow':
+      return 'Save';
+    case 'update_workflow':
+      return 'Update';
+    case 'run_workflow':
+      return 'Run';
+    case 'handoff_to_composer':
+      return 'Handoff';
+    case 'web_search':
+      return 'Search';
+    case 'fetch_webpage':
+    case 'read_webpage':
+      return 'Read';
     case 'execute_http':
       return 'HTTP';
     case 'execute_python':
@@ -1093,10 +1219,8 @@ function getStepLabel(toolName?: string) {
       return 'Codegen';
     case 'execute_delay':
       return 'Delay';
-    case 'run_workflow':
-      return 'Workflow';
     case 'list_workflows':
-      return 'Discovery';
+      return 'Workflows';
     default:
       return toolName ? toolName.replace('execute_', '').split('_').join(' ') : 'Tool';
   }

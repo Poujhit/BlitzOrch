@@ -28,19 +28,19 @@ export function AskUserCard({
   }, [submittedAnswer]);
 
   return (
-    <div className="rounded-2xl border border-amber-300/30 bg-amber-500/5 p-4 shadow-sm">
+    <div className="border border-outline bg-surface-container p-4">
       <div className="flex items-start gap-3">
-        <div className="rounded-xl border border-amber-300/30 bg-amber-500/10 p-2 text-amber-700 dark:text-amber-300">
+        <div className="border border-primary bg-primary/10 p-2 text-primary">
           <MessageSquareMore className="h-4 w-4" />
         </div>
         <div className="min-w-0 flex-1 space-y-3">
           <div className="space-y-1">
-            <div className="text-[11px] uppercase tracking-[0.18em] text-muted-foreground">
+            <div className="label-sm text-on-surface-variant">
               Clarification needed
             </div>
-            <div className="text-sm font-medium leading-relaxed text-foreground">{prompt.question}</div>
+            <div className="text-sm font-medium leading-relaxed text-on-surface">{prompt.question}</div>
             {prompt.context && (
-              <div className="text-sm leading-relaxed text-muted-foreground">{prompt.context}</div>
+              <div className="text-sm leading-relaxed text-on-surface-variant">{prompt.context}</div>
             )}
           </div>
 
@@ -52,10 +52,10 @@ export function AskUserCard({
                   type="button"
                 disabled={isSubmitting || isResolved}
                   onClick={() => setAnswer(option)}
-                  className={`rounded-full border px-3 py-1.5 text-xs transition-colors ${
+                  className={`border px-3 py-1.5 label-md transition-colors ${
                     answer === option
-                      ? 'border-primary/40 bg-primary/10 text-foreground'
-                      : 'border-border/50 bg-background/60 text-muted-foreground hover:text-foreground'
+                      ? 'border-primary bg-primary text-on-primary'
+                      : 'border-outline bg-surface-container text-on-surface-variant hover:text-on-surface hover:border-outline-variant'
                   } disabled:cursor-not-allowed disabled:opacity-60`}
                 >
                   {option}
@@ -71,25 +71,25 @@ export function AskUserCard({
               onChange={(e) => setAnswer(e.target.value)}
               placeholder="Type your answer..."
               rows={3}
-              className="w-full resize-y rounded-xl border border-border/50 bg-background/80 px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:border-primary/40 focus:outline-none disabled:cursor-not-allowed disabled:opacity-70"
+              className="w-full resize-y border border-outline-variant bg-surface-container px-3 py-2 text-sm text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none disabled:cursor-not-allowed disabled:opacity-70"
             />
             <div className="flex items-center justify-between gap-3">
-              <div className="min-h-5 text-xs text-destructive">
+              <div className="min-h-5 text-xs text-error">
                 {errorMessage}
               </div>
               <button
                 type="button"
                 disabled={!canSubmit || isSubmitting || isResolved || !answer.trim()}
                 onClick={() => onSubmit(answer)}
-                className="inline-flex items-center gap-2 rounded-xl bg-primary px-3 py-2 text-sm font-medium text-primary-foreground transition-opacity disabled:cursor-not-allowed disabled:opacity-50"
+                className="inline-flex items-center gap-2 bg-primary hover:bg-primary-dim px-3 py-2 label-md text-on-primary transition-opacity disabled:cursor-not-allowed disabled:opacity-50 border border-primary"
               >
                 {isSubmitting && <Loader2 className="h-4 w-4 animate-spin" />}
                 {isResolved ? 'Submitted' : 'Submit answer'}
               </button>
             </div>
             {submittedAnswer && (
-              <div className="text-xs text-muted-foreground">
-                Submitted answer: <span className="text-foreground">{submittedAnswer}</span>
+              <div className="text-xs text-on-surface-variant">
+                Submitted answer: <span className="text-on-surface">{submittedAnswer}</span>
               </div>
             )}
           </div>

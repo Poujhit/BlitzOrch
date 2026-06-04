@@ -1,4 +1,4 @@
-import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, FlaskConical, Loader2, RotateCcw, Save, XCircle } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, FlaskConical, Loader2, RotateCcw, XCircle } from 'lucide-react';
 import { memo, useMemo, useState, type ReactNode } from 'react';
 import type { LLMEvent, ToolResultMetadata } from '@/types/llm';
 
@@ -32,10 +32,13 @@ type GeneratedCodeOutput = {
   dry_run?: boolean;
   validation?: Record<string, unknown>;
   execution?: Record<string, unknown>;
-  save_to_library?: unknown;
 };
 
-export const CodeCard = memo(function CodeCard({ call, result, lifecycleEvents = [] }: Props) {
+export const CodeCard = memo(function CodeCard({
+  call,
+  result,
+  lifecycleEvents = [],
+}: Props) {
   const [isOpen, setIsOpen] = useState(true);
   const callContent = call.content as ToolCallContent;
   const resultContent = result?.content as ToolResultContent | undefined;
@@ -47,7 +50,6 @@ export const CodeCard = memo(function CodeCard({ call, result, lifecycleEvents =
   const code = String(output.generated_code ?? args.code ?? '');
   const validation = toRecord(output.validation);
   const execution = toRecord(output.execution);
-  const saveState = toRecord(output.save_to_library);
   const isDone = !!result;
   const errorText = resultContent?.error;
 
@@ -68,27 +70,26 @@ export const CodeCard = memo(function CodeCard({ call, result, lifecycleEvents =
   const executionSuccess = execution?.success === true;
   const executionAttempted = execution?.attempted === true;
   const executionSkipped = execution?.skipped === true || execution?.attempted === false;
-
   return (
-    <div className="my-1 overflow-hidden rounded-2xl border border-sky-500/20 bg-card/70 shadow-sm">
-      <button
+    <div className="my-1 border border-outline bg-surface-container">
+        <button
         onClick={() => setIsOpen(!isOpen)}
-        className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs transition-colors hover:bg-sky-500/5"
+        className="flex w-full items-center gap-2 px-4 py-3 text-left text-sm transition-colors hover:bg-surface-container-high"
       >
         {isOpen ? (
-          <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" />
+          <ChevronDown className="h-4 w-4 text-on-surface-variant" />
         ) : (
-          <ChevronRight className="h-3.5 w-3.5 text-muted-foreground" />
+          <ChevronRight className="h-4 w-4 text-on-surface-variant" />
         )}
-        <FlaskConical className="h-3.5 w-3.5 text-sky-400" />
-        <span className="font-medium text-foreground">Generated Python</span>
-        <span className="rounded bg-sky-500/10 px-1.5 py-0.5 font-mono text-[10px] text-sky-300">
+        <FlaskConical className="h-4 w-4 text-primary" />
+        <span className="font-medium text-on-surface">Generated Python</span>
+        <span className="border border-outline bg-surface-container-high px-1.5 py-0.5 label-sm text-on-surface-variant">
           attempt {attempt}/{maxAttempts}
         </span>
         {metadata?.elapsed_ms != null && (
-          <span className="text-[10px] text-muted-foreground">{formatElapsed(metadata.elapsed_ms)}</span>
+          <span className="text-[10px] text-on-surface-variant">{formatElapsed(metadata.elapsed_ms)}</span>
         )}
-        {!isDone && <Loader2 className="ml-auto h-3 w-3 animate-spin text-muted-foreground" />}
+        {!isDone && <Loader2 className="ml-auto h-3 w-3 animate-spin text-on-surface-variant" />}
         {isDone && (
           <StatusPill
             validationFailed={validationFailed}
@@ -100,23 +101,23 @@ export const CodeCard = memo(function CodeCard({ call, result, lifecycleEvents =
       </button>
 
       {isOpen && (
-        <div className="space-y-3 border-t border-sky-500/10 px-3 pb-3 pt-3">
-          <div className="flex flex-wrap gap-2 text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
-            <span className="rounded bg-black/5 px-1.5 py-0.5">{metadata?.status ?? 'running'}</span>
-            <span className="rounded bg-black/5 px-1.5 py-0.5">codegen flow</span>
-            {output.dry_run === true && <span className="rounded bg-black/5 px-1.5 py-0.5">dry run</span>}
-            {output.function_name && <span className="rounded bg-black/5 px-1.5 py-0.5">{String(output.function_name)}</span>}
+        <div className="space-y-4 border-t border-outline px-4 pb-4 pt-4">
+          <div className="flex flex-wrap gap-2 label-sm text-on-surface-variant">
+            <span className="border border-outline bg-surface-container-high px-1.5 py-0.5">{metadata?.status ?? 'running'}</span>
+            <span className="border border-outline bg-surface-container-high px-1.5 py-0.5">codegen flow</span>
+            {output.dry_run === true && <span className="border border-outline bg-surface-container-high px-1.5 py-0.5">dry run</span>}
+            {output.function_name && <span className="border border-outline bg-surface-container-high px-1.5 py-0.5">{String(output.function_name)}</span>}
           </div>
 
           {String(output.description ?? args.description ?? '').trim() && (
-            <div className="rounded-xl border border-border/30 bg-black/5 p-3 text-sm text-muted-foreground">
+            <div className="border border-outline bg-surface-container-high p-4 text-sm leading-[1.6] text-on-surface-variant">
               {String(output.description ?? args.description)}
             </div>
           )}
 
           {code && (
             <Section label="Generated Code">
-              <pre className="custom-scrollbar max-h-72 overflow-auto rounded-xl border border-border/40 bg-black/40 p-3 font-mono text-xs leading-relaxed text-foreground">
+              <pre className="custom-scrollbar max-h-96 overflow-auto border border-outline bg-surface-container p-4 font-mono text-sm leading-[1.6] text-on-surface">
                 <code>{code}</code>
               </pre>
             </Section>
@@ -131,13 +132,13 @@ export const CodeCard = memo(function CodeCard({ call, result, lifecycleEvents =
             />
             {validation && (
               <div className="space-y-2">
-                {validation.error && <Message tone="error">{String(validation.error)}</Message>}
+                {Boolean(validation.error) && <Message tone="error">{String(validation.error)}</Message>}
                 {validation.execution_time_ms != null && (
-                  <div className="text-xs text-muted-foreground">
+                  <div className="text-xs text-on-surface-variant">
                     Speedrun: {formatElapsed(Number(validation.execution_time_ms))}
                   </div>
                 )}
-                {validation.inferred_schema && (
+                {Boolean(validation.inferred_schema) && (
                   <JsonPanel label="Inferred Schema" value={validation.inferred_schema} />
                 )}
                 {validation.output !== undefined && (
@@ -156,12 +157,12 @@ export const CodeCard = memo(function CodeCard({ call, result, lifecycleEvents =
             />
             {execution && (
               <div className="space-y-2">
-                {execution.reason && <Message tone="info">{String(execution.reason)}</Message>}
-                {execution.error && <Message tone="error">{String(execution.error)}</Message>}
+                {Boolean(execution.reason) && <Message tone="info">{String(execution.reason)}</Message>}
+                {Boolean(execution.error) && <Message tone="error">{String(execution.error)}</Message>}
                 {execution.result !== undefined && (
                   <JsonPanel label="Execution Result" value={execution.result} />
                 )}
-                {execution.details && (
+                {Boolean(execution.details) && (
                   <JsonPanel label="Execution Details" value={execution.details} />
                 )}
               </div>
@@ -170,13 +171,13 @@ export const CodeCard = memo(function CodeCard({ call, result, lifecycleEvents =
 
           <Section label="Retry State">
             <div className="space-y-2">
-              {lifecycle.start?.prior_error_summary && (
+              {Boolean(lifecycle.start?.prior_error_summary) && (
                 <Message tone="warning">
-                  Correcting prior attempt: {String(lifecycle.start.prior_error_summary)}
+                  Correcting prior attempt: {String(lifecycle.start?.prior_error_summary)}
                 </Message>
               )}
-              {lifecycle.result?.error_summary && !lifecycle.retry && (
-                <Message tone="error">{String(lifecycle.result.error_summary)}</Message>
+              {Boolean(lifecycle.result?.error_summary) && !lifecycle.retry && (
+                <Message tone="error">{String(lifecycle.result?.error_summary)}</Message>
               )}
               {lifecycle.retry && (
                 <Message tone="warning">
@@ -184,7 +185,7 @@ export const CodeCard = memo(function CodeCard({ call, result, lifecycleEvents =
                 </Message>
               )}
               {!lifecycle.start?.prior_error_summary && !lifecycle.result?.error_summary && !lifecycle.retry && (
-                <div className="text-xs text-muted-foreground">No retry needed.</div>
+                <div className="text-xs text-on-surface-variant">No retry needed.</div>
               )}
             </div>
           </Section>
@@ -199,7 +200,7 @@ export const CodeCard = memo(function CodeCard({ call, result, lifecycleEvents =
                 {(output.dependencies ?? args.dependencies ?? []).map((dependency) => (
                   <span
                     key={String(dependency)}
-                    className="rounded-full border border-border/40 bg-black/5 px-2 py-1 font-mono text-[11px] text-muted-foreground"
+                    className="border border-outline bg-surface-container-high px-2 py-1 font-mono text-[11px] text-on-surface-variant"
                   >
                     {String(dependency)}
                   </span>
@@ -207,22 +208,6 @@ export const CodeCard = memo(function CodeCard({ call, result, lifecycleEvents =
               </div>
             </Section>
           ) : null}
-
-          <Section label="Save To Library">
-            <div className="flex flex-wrap items-center gap-3 rounded-xl border border-amber-500/20 bg-amber-500/5 p-3">
-              <button
-                type="button"
-                disabled
-                className="inline-flex cursor-not-allowed items-center gap-2 rounded-lg border border-amber-500/20 bg-amber-500/10 px-3 py-2 text-xs font-medium text-amber-200 opacity-70"
-              >
-                <Save className="h-3.5 w-3.5" />
-                Save to Library (Deferred)
-              </button>
-              <div className="text-xs text-muted-foreground">
-                {String(saveState?.message ?? 'Save to Library is deferred in this feature.')}
-              </div>
-            </div>
-          </Section>
         </div>
       )}
     </div>
@@ -232,7 +217,7 @@ export const CodeCard = memo(function CodeCard({ call, result, lifecycleEvents =
 function Section({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div>
-      <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">{label}</div>
+      <div className="mb-1 label-sm text-on-surface-variant">{label}</div>
       {children}
     </div>
   );
@@ -250,14 +235,14 @@ function StatusPill({
   errorText?: string;
 }) {
   if (executionSuccess) {
-    return <Pill className="ml-auto bg-emerald-500/10 text-emerald-300">completed</Pill>;
+    return <Pill className="ml-auto border border-primary text-primary bg-primary/10">completed</Pill>;
   }
 
   if (validationFailed || errorText || executionAttempted) {
-    return <Pill className="ml-auto bg-red-500/10 text-red-300">needs retry</Pill>;
+    return <Pill className="ml-auto border border-error text-error bg-error-container/10">needs retry</Pill>;
   }
 
-  return <Pill className="ml-auto bg-sky-500/10 text-sky-300">validating</Pill>;
+  return <Pill className="ml-auto border border-outline text-on-surface-variant bg-surface-container-high">validating</Pill>;
 }
 
 function StageBanner({
@@ -272,14 +257,14 @@ function StageBanner({
   label: string;
 }) {
   const className = success
-    ? 'border-emerald-500/20 bg-emerald-500/5 text-emerald-300'
+    ? 'border-primary bg-primary/10 text-primary'
     : failure
-      ? 'border-red-500/20 bg-red-500/5 text-red-300'
-      : 'border-border/30 bg-black/5 text-muted-foreground';
+      ? 'border-error bg-error-container/10 text-error'
+      : 'border-outline bg-surface-container-high text-on-surface-variant';
 
   return (
-    <div className={`inline-flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs ${className}`}>
-      {success ? <CheckCircle2 className="h-3.5 w-3.5" /> : failure ? <XCircle className="h-3.5 w-3.5" /> : pending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RotateCcw className="h-3.5 w-3.5" />}
+    <div className={`inline-flex items-center gap-2 border px-3 py-2 text-sm ${className}`}>
+      {success ? <CheckCircle2 className="h-4 w-4" /> : failure ? <XCircle className="h-4 w-4" /> : pending ? <Loader2 className="h-4 w-4 animate-spin" /> : <RotateCcw className="h-4 w-4" />}
       {label}
     </div>
   );
@@ -287,15 +272,15 @@ function StageBanner({
 
 function Message({ tone, children }: { tone: 'error' | 'warning' | 'info'; children: ReactNode }) {
   const styles = {
-    error: 'border-red-500/20 bg-red-500/5 text-red-300',
-    warning: 'border-amber-500/20 bg-amber-500/5 text-amber-200',
-    info: 'border-border/30 bg-black/5 text-muted-foreground',
+    error: 'border-error bg-error-container/10 text-error',
+    warning: 'border-primary bg-primary/10 text-primary',
+    info: 'border-outline bg-surface-container-high text-on-surface-variant',
   } as const;
 
   return (
-    <div className={`flex items-start gap-2 rounded-xl border p-3 text-xs ${styles[tone]}`}>
-      {tone === 'error' || tone === 'warning' ? <AlertTriangle className="mt-0.5 h-3.5 w-3.5 flex-shrink-0" /> : <FlaskConical className="mt-0.5 h-3.5 w-3.5 flex-shrink-0" />}
-      <div className="whitespace-pre-wrap leading-relaxed">{children}</div>
+    <div className={`flex items-start gap-2 border p-4 text-sm ${styles[tone]}`}>
+      {tone === 'error' || tone === 'warning' ? <AlertTriangle className="mt-0.5 h-4 w-4 flex-shrink-0" /> : <FlaskConical className="mt-0.5 h-4 w-4 flex-shrink-0" />}
+      <div className="whitespace-pre-wrap leading-[1.6]">{children}</div>
     </div>
   );
 }
@@ -303,8 +288,8 @@ function Message({ tone, children }: { tone: 'error' | 'warning' | 'info'; child
 function JsonPanel({ label, value }: { label?: string; value: unknown }) {
   return (
     <div>
-      {label && <div className="mb-1 text-[10px] uppercase tracking-wider text-muted-foreground">{label}</div>}
-      <pre className="custom-scrollbar max-h-56 overflow-auto rounded-xl border border-border/40 bg-black/5 p-3 font-mono text-xs text-muted-foreground">
+      {label && <div className="mb-2 label-sm text-on-surface-variant">{label}</div>}
+      <pre className="custom-scrollbar max-h-72 overflow-auto border border-outline bg-surface-container-high p-4 font-mono text-sm leading-[1.6] text-on-surface-variant">
         {JSON.stringify(value, null, 2)}
       </pre>
     </div>
@@ -312,7 +297,7 @@ function JsonPanel({ label, value }: { label?: string; value: unknown }) {
 }
 
 function Pill({ className, children }: { className: string; children: ReactNode }) {
-  return <span className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${className}`}>{children}</span>;
+  return <span className={`px-1.5 py-0.5 label-sm ${className}`}>{children}</span>;
 }
 
 function toRecord(value: unknown): Record<string, unknown> | undefined {

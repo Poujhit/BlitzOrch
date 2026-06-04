@@ -73,24 +73,24 @@ function TaskNode({ id, data, selected }: TaskNodeProps) {
   const getStatusStyles = () => {
     switch (data.status) {
       case 'running':
-        return 'border-blue-400/60 shadow-[0_0_15px_rgba(59,130,246,0.4)]';
+        return 'border-primary';
       case 'completed':
-        return 'border-green-400/60 shadow-[0_0_12px_rgba(34,197,94,0.3)]';
+        return 'border-primary';
       case 'failed':
-        return 'border-red-400/60 shadow-[0_0_12px_rgba(239,68,68,0.3)]';
+        return 'border-error';
       default:
-        return 'border-white/5';
+        return 'border-outline-variant';
     }
   };
 
   const getStatusIcon = () => {
     switch (data.status) {
       case 'running':
-        return <Loader2 className="h-4 w-4 text-blue-400 animate-spin" />;
+        return <Loader2 className="h-4 w-4 text-primary animate-spin" />;
       case 'completed':
-        return <CheckCircle className="h-4 w-4 text-green-400" />;
+        return <CheckCircle className="h-4 w-4 text-primary" />;
       case 'failed':
-        return <AlertCircle className="h-4 w-4 text-red-400" />;
+        return <AlertCircle className="h-4 w-4 text-error" />;
       default:
         return null;
     }
@@ -101,28 +101,24 @@ function TaskNode({ id, data, selected }: TaskNodeProps) {
   return (
     <div
       className={cn(
-        'group flex items-center gap-3 pr-2 pl-1.5 py-1.5 rounded-full bg-[#1c1c1f] shadow-lg border transition-all duration-300 min-w-[200px]',
+        'group flex items-center gap-3 pr-2 pl-1.5 py-1.5 bg-surface-container border transition-all duration-300 min-w-[200px]',
         getStatusStyles(),
         data.status === 'running' && 'animate-pulse',
-        selected && 'ring-2 ring-primary ring-offset-2 ring-offset-[#161616]'
+        selected && 'ring-1 ring-primary ring-offset-1 ring-offset-background'
       )}
     >
       {/* Input Handle (Left) */}
       <Handle
         type="target"
         position={Position.Left}
-        className="!w-2.5 !h-2.5 !bor !border-border !bg-[#1c1c1f] !-left-1.5"
+        className="!w-2.5 !h-2.5 !border !border-outline !bg-surface-container !-left-1.5"
       />
 
       {/* Icon with glow */}
       <div className="relative flex-shrink-0">
         <div
-          className="absolute inset-0 rounded-full blur-md opacity-40 mix-blend-screen"
+          className="relative w-8 h-8 flex items-center justify-center text-white border border-outline z-10"
           style={{ backgroundColor: typeInfo.color }}
-        />
-        <div
-          className="relative w-8 h-8 rounded-full flex items-center justify-center text-white shadow-inner border border-white/10 z-10"
-          style={{ backgroundColor: typeInfo.color, boxShadow: 'inset 0 2px 4px rgba(255,255,255,0.3)' }}
         >
           <IconComponent className="h-4 w-4 drop-shadow-md" />
         </div>
@@ -130,10 +126,10 @@ function TaskNode({ id, data, selected }: TaskNodeProps) {
 
       {/* Node Info */}
       <div className="flex-1 min-w-0 py-1">
-        <span className="text-sm font-semibold text-white/90 truncate block tracking-wide">
+        <span className="text-sm font-semibold text-on-surface truncate block tracking-wide">
           {data.function_name || data.node_id || typeInfo.name}
         </span>
-        <span className="text-[10px] text-white/40 uppercase tracking-widest block truncate">
+        <span className="label-sm text-on-surface-variant block truncate mt-0.5">
           {typeInfo.name}
         </span>
       </div>
@@ -150,7 +146,7 @@ function TaskNode({ id, data, selected }: TaskNodeProps) {
             data.onConfigure?.(id);
           }}
           className={cn(
-            'p-1.5 rounded-full hover:bg-white/10 text-white/40 hover:text-white transition-colors',
+            'p-1.5 border border-transparent hover:border-outline hover:bg-surface-container-high text-on-surface-variant hover:text-on-surface transition-colors',
             isExecuting && !selected && 'hidden'
           )}
           title="Configure"
@@ -163,7 +159,7 @@ function TaskNode({ id, data, selected }: TaskNodeProps) {
             data.onDelete?.(id);
           }}
           className={cn(
-            'p-1.5 rounded-full hover:bg-red-500/20 text-white/40 hover:text-red-400 transition-colors',
+            'p-1.5 border border-transparent hover:border-error hover:bg-error-container/10 text-on-surface-variant hover:text-error transition-colors',
             isExecuting && !selected && 'hidden'
           )}
           title="Delete"
@@ -179,7 +175,7 @@ function TaskNode({ id, data, selected }: TaskNodeProps) {
         <Handle
           type="source"
           position={Position.Right}
-          className="!w-2.5 !h-2.5 !border !border-border !bg-[#1c1c1f] !-right-1.5"
+          className="!w-2.5 !h-2.5 !border !border-outline !bg-surface-container !-right-1.5"
         />
       )}
     </div>
@@ -194,14 +190,14 @@ function ConditionalHandles() {
         type="source"
         position={Position.Right}
         id="true"
-        className="!w-2.5 !h-2.5 !border !border-green-500/50 !bg-green-500 !relative !transform-none !right-0"
+        className="!w-2.5 !h-2.5 !border !border-primary !bg-primary !relative !transform-none !right-0"
         title="True branch"
       />
       <Handle
         type="source"
         position={Position.Right}
         id="false"
-        className="!w-2.5 !h-2.5 !border !border-red-500/50 !bg-red-500 !relative !transform-none !right-0"
+        className="!w-2.5 !h-2.5 !border !border-error !bg-error !relative !transform-none !right-0"
         title="False branch"
       />
     </div>
